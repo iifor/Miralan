@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { wellChime } from './well-chime';
-import { color, type ColorKey } from '@/content/palette';
+import { color, PAPER_GLOW, type ColorKey } from '@/content/palette';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 
 // Build in local space so ornaments stay aligned far from the world origin.
 // Only the moving parts get a separate draw, shared across all nearby gates.
-export function gateway(well: boolean, variant: number, tint: ColorKey): {
+export function gateway(
+  well: boolean,
+  variant: number,
+  tint: ColorKey,
+): {
   frame: THREE.BufferGeometry;
   seal: THREE.BufferGeometry;
   y: number;
@@ -25,8 +29,8 @@ export function gateway(well: boolean, variant: number, tint: ColorKey): {
   const post = (x: number, y: number, z: number, r: number, b: number, h: number, c: ColorKey, a = 0) =>
     put(new THREE.CylinderGeometry(r, b, h, 10), x, y, z, c, a);
   if (variant === -1) return wellChime();
-  const r = well ? 0.48 : 1.38,
-    y = well ? 1.54 : 1.66;
+  const r = well ? 0.45 : 1.38,
+    y = well ? 1.595 : 1.66;
   function grotto() {
     for (const side of [-1, 1]) {
       stone(side * 1.92, 0.39, 0, 0.8, 1.32, 0.88, 'slateTile', -0.11 * side);
@@ -175,6 +179,23 @@ export function gateway(well: boolean, variant: number, tint: ColorKey): {
   }
   put(new THREE.TorusGeometry(r, well ? 0.038 : 0.058, 6, 48), 0, y, 0, tint);
   put(new THREE.TorusGeometry(r * 0.82, 0.022, 5, 44), 0, y, 0, 'yellow');
+  if (well) {
+    // Gild both faces, including the edges seen between two paper lamps.
+    const fillet = new THREE.TorusGeometry(r, 0.009, 4, 44);
+    for (const side of [-1, 1]) {
+      g.mesh(
+        fillet,
+        new THREE.Matrix4().makeTranslation(0, y, side * 0.037),
+        color('yellow') + PAPER_GLOW,
+        ALWAYS_COLOR,
+      );
+      for (let i = 0; i < 4; i++) {
+        const a = Math.PI * (0.25 + 0.5 * i);
+        gem(r * Math.sin(a), y + r * Math.cos(a), side * 0.033, 0.039, 0.061, 'cream', -a);
+      }
+    }
+    fillet.dispose();
+  }
   const frame = g.build();
   g = new GeometryBuilder();
   gem(0, 0, 0, 0.16 * r, 0.405 * r, tint);

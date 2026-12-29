@@ -125,17 +125,27 @@ function lamp(home:boolean) {
   rod([0,-0.17,0],[0,0.023,0],0.013,'bark');
   rod([0,-0.69,0],[0,-0.805,0],0.014,trim);
   part(new THREE.OctahedronGeometry(.048),'yellow',0,-0.775,0,true);
+  if(home) lampTails(part,trim);
+  return build();
+}
+function lampTails(part:ReturnType<typeof sculpt>['part'],trim:ColorKey) {
   for(const s of [-1,1])
     part(new THREE.CylinderGeometry(.017,.037,.19,6).rotateZ(.16*s),trim,.025*s,-.883,0);
+}
+function looseEnds(){
+  const {part,build}=sculpt();
+  lampTails(part,'red');
   return build();
 }
 function envelope(){
   const {rod,part,build}=sculpt();
-  rod([0,0,0],[0,-.22,0],.012,'red');
-  part(new THREE.BoxGeometry(.32,.2,.023),'cream',0,-.274,0);
+  rod([0,0,0],[0,-.22,0],.009,'red');
+  for(const s of [-1,1])rod([0,-.11,0],[.101*s,-.18,0],.009,'red');
+  part(new THREE.BoxGeometry(.353,.217,.023),'cream',0,-.274,0);
   for(const z of [-.015,.015]){
-    for(const dx of [-.135,.135])rod([dx,-.19,z],[0,-.288,z],.008,'bark');
-    part(new THREE.BoxGeometry(.045,.045,.019).rotateZ(.78),'red',0,-.289,z);
+    for(const dx of [-.161,.161])rod([dx,-.18,z],[0,-.288,z],.01,'bark');
+    part(new THREE.BoxGeometry(.067,.067,.019).rotateZ(.78),'red',0,-.289,z);
+    part(new THREE.BoxGeometry(.019,.019,.024).rotateZ(.78),'yellow',0,-.289,z,true);
   }
   return build();
 }
@@ -298,6 +308,7 @@ export class JourneySigns implements System {
   private home=this.mesh('anchor',lamp(true));
   private ferryLamp=this.mesh('ferry',lamp(true));
   private letter=this.mesh('letter',lamp(false));
+  private loose=this.mesh('loose-ends',looseEnds(),this.letter);
   private mail=this.mesh('mail',envelope(),this.letter);
   private post=this.mesh('post',hook());
   private bright=this.mesh('sun',carving('sun'));
@@ -336,11 +347,12 @@ export class JourneySigns implements System {
     this.root.name='journey:signs';
     this.tail.position.x=-.35;
     this.fin.position.x=-.35;
-    this.mail.position.set(.055,-.6,.01);
+    // Tie both loose ends around the letter. The seal is visible on either bank.
+    this.mail.position.set(0,-.681,0);
   }
   private atWell(l:CityLayout,light:THREE.Mesh,side:number) {
     const {x,z}=l.square;
-    light.position.set(x+.64*side,groundAt(l,x,z)+2.17,z);
+    light.position.set(x+.828*side,groundAt(l,x,z)+2.17,z);
     light.scale.setScalar(.94);
     light.visible=true;
   }
@@ -348,7 +360,8 @@ export class JourneySigns implements System {
     const {lamp,errand:e}=this.notes.book;
     const post=this.notes.book.letter;
     this.mail.visible=!!e?.reply && (!post || (!!post.to && !post.opened));
-    this.mail.rotation.set(.1*Math.sin(this.t*2.3),.66*Math.sin(this.t*1.7),.13*Math.cos(this.t*2));
+    this.loose.visible=!this.mail.visible;
+    this.mail.rotation.set(-.047+.055*Math.sin(this.t*2.3),.32*Math.sin(this.t*1.7),.08*Math.cos(this.t*2));
     // A gate can be approached from the country before the city scene takes over.
     const here=(id:string)=>city?.id===id?city:!city?this.ctx.cities.byId(id):undefined;
     const p=this.ctx.player.position;
@@ -386,6 +399,7 @@ export class JourneySigns implements System {
     const y=groundAt(l,x,z);
     this.post.position.set(x,y,z);
     this.post.rotation.y=Math.atan2(-dz,dx);
+    this.letter.rotation.y=this.post.rotation.y;
     this.letter.position.set(x-.8*dz,y+2.91,z+.8*dx);
     this.letter.scale.setScalar(1.31);
     this.letter.visible=this.post.visible=true;
@@ -637,6 +651,7 @@ export class JourneySigns implements System {
     this.showWater(dt);
     if(s instanceof WildScene) this.showStone(s);
     const city=s instanceof CityScene?s.layout:undefined;
+    this.letter.rotation.y=0;
     this.lamps(city);
     this.home.rotation.z=.054*Math.sin(this.t*2.2);
     this.letter.rotation.z=.074*Math.sin(this.t*2.35+1.5);

@@ -188,3 +188,14 @@ export class WellVane {
     leaf.rotation.set(0.023 * rough + strike, this.yaw, -this.lean + strike * 0.54, 'YXZ');
   }
 }
+
+/** The seal is legible on both faces. Follow the shorter turn when a
+ * visitor crosses behind the well. */
+export function turnWell(yaw: number, x: number, z: number, dt: number, t: number) {
+  const d = x * x + z * z;
+  if (d < 0.32) return yaw;
+  const next =
+    d < 16 * 16 ? Math.atan2(x, z) + 0.14 * Math.sin(t * 1.2) : Math.PI / 4 + 0.42 * Math.sin(t * 1.2);
+  const delta = wrap((next - yaw) * 2) / 2;
+  return wrap(yaw + delta * (dt < 0 ? 1 : 1 - Math.exp(-dt * 4)));
+}

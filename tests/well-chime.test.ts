@@ -1,7 +1,7 @@
 import { Box3, Mesh, Object3D, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { gateway } from '@/systems/dungeon/gateways';
-import { WellVane } from '@/systems/dungeon/well-chime';
+import { WellVane, turnWell } from '@/systems/dungeon/well-chime';
 
 it('keeps a cold, ringing and released vane attached between the underside of the beam and the stone rim', () => {
   const gate = gateway(true, -1, 'teal'),
@@ -42,4 +42,29 @@ it('turns the head towards the answer, only while it is still being followed', (
     if (i === 210) expect(facing().z).toBeLessThan(-0.97);
   }
   expect(facing().x).toBeGreaterThan(0.94);
+});
+
+it('keeps deep seals clear of the roof and legible from opposite approaches', () => {
+  const gate = gateway(true, 2, 'purple');
+  const frame = new Mesh(gate.frame);
+  const seal = new Mesh(gate.seal);
+  frame.add(seal);
+  const bounds = new Box3();
+  let yaw = Math.PI / 4;
+  for (let i = 0; i <= 72; i++) {
+    const a = (Math.PI * i) / 36;
+    yaw = turnWell(yaw, 2 * Math.sin(a), 2 * Math.cos(a), i ? 1 / 8 : Infinity, i / 8);
+    expect(Math.abs(Math.cos(a - yaw))).toBeGreaterThan(0.92);
+    expect(Math.abs(turnWell(yaw, -2 * Math.sin(a), -2 * Math.cos(a), 0.01, i / 8) - yaw)).toBeLessThan(0.03);
+    frame.rotation.y = yaw;
+    frame.position.y = 0.033 * Math.sin(a * 2);
+    seal.position.y = gate.y + 0.017 * Math.cos(a * 2);
+    seal.rotation.z = a;
+    bounds.setFromObject(frame, true);
+    expect(bounds.min.y).toBeGreaterThan(1.04);
+    expect(bounds.max.y).toBeLessThan(2.15);
+    expect(Math.max(-bounds.min.x, bounds.max.x)).toBeLessThan(0.52);
+  }
+  frame.geometry.dispose();
+  seal.geometry.dispose();
 });

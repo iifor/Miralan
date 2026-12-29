@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { gateway } from './gateways';
-import { WellVane } from './well-chime';
+import { WellVane, turnWell } from './well-chime';
 import { createWeather, type WeatherAt } from '@/world/climate/weather';
 import { calendarClock } from '@/world/climate/calendar';
 import { makeInkMaterial } from '@/engine/render/ink-material';
@@ -195,10 +195,14 @@ export class Dungeons implements System {
     gate.add(dial);
     if (spray) gate.add(spray);
     const vane = clue ? new WellVane() : undefined;
-    let wind: readonly [number, number] = [1, 0], sampled = -Infinity;
-    const unlisten = vane && this.ctx.events.on('well:listen', ({at}) => {
-      if (at.x === pos.x && at.z === pos.z) vane.ring(this.ctx.state.clock);
-    });
+    let wind: readonly [number, number] = [1, 0],
+      sampled = -Infinity;
+    let lastTurn = -Infinity;
+    const unlisten =
+      vane &&
+      this.ctx.events.on('well:listen', ({ at }) => {
+        if (at.x === pos.x && at.z === pos.z) vane.ring(this.ctx.state.clock);
+      });
     const tick = (clock: number) => {
       const distance = this.ctx.player.position.distanceToSquared(pos);
       if (!clue && distance < (this.nearest?.distance ?? 48 ** 2)) this.nearest = { variant, seed, distance };
@@ -210,18 +214,20 @@ export class Dungeons implements System {
         if (Math.abs(sampled - clock) > 0.7) {
           sampled = clock;
           this.weather ??= createWeather(this.ctx.wilderness);
-          wind = this.weather(calendarClock(this.ctx.state, !!this.ctx.net),pos.x,pos.z).wind;
+          wind = this.weather(calendarClock(this.ctx.state, !!this.ctx.net), pos.x, pos.z).wind;
         }
         vane.update(dial, clock, wind, this.trail.bearingAt(pos));
         return;
       }
       const t = clock + (seed % 103) * 0.37;
       if (well) {
-        gate.position.y = pos.y + 0.066 * Math.sin(t * 2.1);
-        gate.rotation.y = Math.PI / 4 + 0.46 * Math.sin(t * 1.2);
+        gate.position.y = pos.y + 0.033 * Math.sin(t * 2.1);
+        const p = this.ctx.player.position;
+        gate.rotation.y = turnWell(gate.rotation.y, p.x - pos.x, p.z - pos.z, clock - lastTurn, t);
+        lastTurn = clock;
       }
       dial.rotation.z = t * 0.32;
-      dial.position.y = y + 0.036 * Math.sin(t * 1.85);
+      dial.position.y = y + (well ? 0.017 : 0.036) * Math.sin(t * 1.85);
       if (spray) spray.position.y = -((t * 2.55) % 0.6);
     };
     this.animated.add(tick);
@@ -355,7 +361,8 @@ export class Dungeons implements System {
     const { input, player } = this.ctx;
     const visit: Visit = {
       variant,
-      mask: knowsRealm(this.ctx.state, variant) ? 7
+      mask: knowsRealm(this.ctx.state, variant)
+        ? 7
         : knownRelics(loadRealmProgress(`${this.ctx.state.id}:${this.ctx.state.seed}`)[variant]),
       origin: player.position.clone(),
       ready: false,
@@ -380,7 +387,9 @@ export class Dungeons implements System {
       chamber.reset();
       this.ctx.events.emit('realm:heard', { variant });
       // Revisits keep their souvenirs. The three lamps still belong to this crossing.
-      chamber.echoes.forEach((e, i) => { if (visit.mask & (1 << i)) e.collect(-1); });
+      chamber.echoes.forEach((e, i) => {
+        if (visit.mask & (1 << i)) e.collect(-1);
+      });
       this.lastMap = '';
       this.progress.value = 4;
       input.clear();
@@ -399,8 +408,8 @@ export class Dungeons implements System {
       this.panel.dataset.guide = String(this.guided);
       this.panel.querySelector('.realm-guidance')!.textContent = this.guided ? '收起引路' : '循光引路';
     }
-    const hide=!this.guided || !chamber.canSwitch;
-    if (this.change.hidden!==hide)this.change.hidden=hide;
+    const hide = !this.guided || !chamber.canSwitch;
+    if (this.change.hidden !== hide) this.change.hidden = hide;
     if (this.guided) this.drawMap(chamber);
     const { hint, progress } = chamber;
     const goal = this.guided ? chamber.goal : chamber.open ? '穿过归门' : '唤醒三盏境灯';
@@ -441,7 +450,7 @@ export class Dungeons implements System {
     g.save();
     g.lineWidth = 1.15;
     g.lineJoin = 'round';
-    g.strokeStyle = room.destination>=3 ? '#ddadff' : room.open ? '#91ffdc' : '#ffda87';
+    g.strokeStyle = room.destination >= 3 ? '#ddadff' : room.open ? '#91ffdc' : '#ffda87';
     g.setLineDash([2.3, 1.35]);
     g.beginPath();
     g.moveTo(p.x, p.z);
@@ -460,9 +469,9 @@ export class Dungeons implements System {
         g.fillRect(tile.x - 3, tile.z - 1.1, 6, 2.2);
       }
     }
-    for (const [i,e] of room.echoes.entries()) {
+    for (const [i, e] of room.echoes.entries()) {
       if (!e.found && !(room.sighted & (1 << i))) continue;
-      if (room.destination===i+3) dot(e.at.x, e.at.z, 4.8, '#deabff7e');
+      if (room.destination === i + 3) dot(e.at.x, e.at.z, 4.8, '#deabff7e');
       g.save();
       g.translate(e.at.x, e.at.z);
       g.rotate(Math.PI / 4);
@@ -514,7 +523,7 @@ export class Dungeons implements System {
     if (input.pressed('dismissTrail')) this.guided = v.instance.guided = !this.guided;
     if (input.pressed('prevWeapon')) v.instance.switchGoal();
     const result = v.instance.step(input, dt);
-    const mask = v.instance.echoes.reduce((m, e, i) => e.found ? m | (1 << i) : m, 0);
+    const mask = v.instance.echoes.reduce((m, e, i) => (e.found ? m | (1 << i) : m), 0);
     if (mask !== v.mask) {
       v.mask = mask;
       saveRealmProgress(`${this.ctx.state.id}:${this.ctx.state.seed}`, v.variant, false, 0, mask);
@@ -542,8 +551,12 @@ export class Dungeons implements System {
     if (complete || found > 0) {
       const record = saveRealmProgress(worldKey, v.variant, complete, found, v.mask);
       let rewardText = '';
-      if (complete && record.relics >= 3 && !knowsRealm(this.ctx.state, v.variant)
-        && (v.variant === 0 || v.variant === 1 || v.variant === 2)) {
+      if (
+        complete &&
+        record.relics >= 3 &&
+        !knowsRealm(this.ctx.state, v.variant) &&
+        (v.variant === 0 || v.variant === 1 || v.variant === 2)
+      ) {
         if (this.ctx.apply({ kind: 'claimRealm', variant: v.variant }).ok) {
           rewardText = ' · 属性点 +2 / 墨 +30';
           text = '在村井边翻开「井中回声」，能留下一道水痕。　L 手记';
