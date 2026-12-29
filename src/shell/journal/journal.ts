@@ -1,6 +1,7 @@
 import type { GameContext, System } from '@/game/types';
 import type { KeyValue } from '@/world/store';
 import { alignFish, type Thread } from '@/world/journey';
+import {canMake} from '@/world/company';
 import type { CharacterPanel } from '../character-panel';
 import { FieldNotes } from './field';
 import { leaves, pageFor, today, action, escapeText } from './pages';
@@ -66,10 +67,10 @@ export class JournalSystem implements System {
         return;
       }
       const vertical=e.code==='ArrowUp'||e.code==='ArrowDown';
-      const road=(e.target as Element).closest('.tj-roads button');
+      const road=(e.target as Element).closest('.tj-roads button, .tj-souvenirs button');
       if(road && (horizontal || vertical)){
         e.preventDefault();
-        const choices=Array.from(el.querySelectorAll<HTMLButtonElement>('.tj-roads button'));
+        const choices=Array.from(road.parentElement!.querySelectorAll<HTMLButtonElement>('button'));
         const index=choices.indexOf(road as HTMLButtonElement);
         const delta=e.code==='ArrowLeft'||e.code==='ArrowUp'?-1:1;
         choices[(index+delta+choices.length)%choices.length]?.focus();
@@ -136,6 +137,32 @@ export class JournalSystem implements System {
   private perform(key:string) {
     const f=this.field, b=f.book;
     if(key==='close') return this.close();
+    if(key.startsWith('person-')){
+      const i=Number(key.slice(7));
+      if(f.company.people[i]){
+        f.company.reading=i;
+        f.company.making=undefined;
+        this.render('main');
+      }
+      return;
+    }
+    if(key==='visit'){
+      if(f.company.pin())return this.close();
+      return this.message('旧址一时找不到了，改日再访吧。');
+    }
+    if(key.startsWith('make-')){
+      const k=key.slice(5);
+      if(canMake(f.book,k)){
+        f.company.making=k;
+        this.render('main');
+        this.el.querySelector('.tj-hint')?.scrollIntoView({block:'nearest'});
+      }
+      return;
+    }
+    if(key==='leave' && f.company.making){
+      if(f.company.leave(f.company.making))return this.close();
+      return this.message('院子里有了变化，回到门前再看一眼。');
+    }
     if(key==='wind-open'||key==='wind-back'){
       f.wind.reading=key==='wind-open';
       return this.render('main');
@@ -379,6 +406,7 @@ export class JournalSystem implements System {
   }
   private show(page?:Thread) {
     if(this.el.open || this.ctx.input.suspended || this.ctx.dungeons?.active || this.ctx.arena?.inside || !this.ctx.combat.alive) return;
+    this.field.company.stop();
     if(this.field.wind.flight){
       this.field.wind.stop();
       this.field.wind.reading=true;
@@ -404,6 +432,8 @@ export class JournalSystem implements System {
     if(relock)this.ctx.events.emit('journal:paper',{touch:'fold'});
     window.clearTimeout(this.nameTimer);
     this.field.readingReport=undefined;
+    this.field.company.reading=undefined;
+    this.field.company.making=undefined;
     this.field.wind.reading=false;
     this.field.spring.preview=undefined;
     this.field.clearRecipient();
@@ -418,9 +448,13 @@ export class JournalSystem implements System {
   }
   update(dt:number) {
     const {input,state}=this.ctx;
-    if (input.suspended) return;
+    if (input.suspended) {
+      this.field.company.stop();
+      return;
+    }
     if (input.consume('journal') || (state.observing && input.consume('character'))) this.show();
     else if(!this.panel.open) this.field.update(dt);
+    else this.field.company.stop();
   }
   dispose() {
     window.clearTimeout(this.nameTimer);

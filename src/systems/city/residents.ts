@@ -1,4 +1,6 @@
 import { NEWCOMER_SETTLE_SECONDS, npcInfected } from '@/world/infection';
+import type { Road } from '@/world/company';
+import {greetResident,stillSpeaking} from '@/systems/player/conversation';
 import { perfCounter } from '@/game/perf-counters';
 import { startsPeaceful } from '@/world/city/origin';
 import { partySize } from '@/world/counterattack';
@@ -54,6 +56,7 @@ import {
 
 interface ResidentSpot {
   id?: string;
+  porch?:{x:number;y:number;z:number;slot:number};
   since?: number;
   x: number;
   y: number;
@@ -72,7 +75,10 @@ function atTownHouse(layout: CityLayout, b: CityLayout['buildings'][number], slo
   const offset = slot % 2 ? -1.25 : 0.95;
   at.x += Math.cos(b.angle) * offset;
   at.z -= Math.sin(b.angle) * offset;
-  return { ...at, y: groundAt(layout, at.x, at.z), angle: b.angle };
+  const frame=doorFront(b,.13);
+  const jamb=(slot%2?-1:1)*.925;
+  const porch={x:frame.x+Math.cos(b.angle)*jamb,y:b.base,z:frame.z-Math.sin(b.angle)*jamb,slot};
+  return { ...at, y: groundAt(layout, at.x, at.z), angle: b.angle,porch };
 }
 
 export function townResidents(layout: CityLayout): ResidentSpot[] {
@@ -285,6 +291,8 @@ export class Residents {
   private spots: ResidentSpot[] = empty;
   private readonly attention = new WeakMap<ResidentSpot, NpcAttention>();
   private conversation?: { spot: ResidentSpot; face: number; until: number };
+  private readonly strides=new WeakMap<ResidentSpot,{clock:number;angle:number;homeward:boolean}>();
+  private alongside?:{spot:ResidentSpot;until:number};
   private readonly visitors: NpcVisitors;
   private readonly stopCounters = [
     perfCounter('town residents', () => this.actors.size),
@@ -533,22 +541,55 @@ export class Residents {
     const p = player.position;
     const visitor = {id: 0, x:p.x,y:p.y,z:p.z,eyeY:player.eye.y};
     let nearest;
+    let cost=Infinity;
     for (const [spot, actor] of this.actors) {
       if(friend && (residentId(spot)!==friend.id || this.face(spot)!==friend.face))continue;
       const at = actor.root.position;
       const d = at.distanceTo(p);
+      // In a crowd, turn towards the intended speaker without stepping
+      // into them. A passer-by just behind shouldn't steal the next tap.
+      const aim=((at.x-p.x)*player.forward.x+(at.z-p.z)*player.forward.z)/Math.max(.01,d);
+      if(d>1.6 && aim<-.1)continue;
+      const score=d+(1-aim)*1.65;
+      if(score>=cost)continue;
       const fighter = this.fighters.get(spot);
       if (d > reach || !actor.root.visible || !fighter?.alive || fighter.busy || fighter.down ||
           npcInfected(this.ctx.state.infectedPeople, residentId(spot)) ||
           this.ctx.state.infectedPeople.get(residentId(spot))?.returnFrom ||
           !this.visitors.canSee(at,visitor)) continue;
-      if (d > 1.6 && (at.x-p.x)*player.forward.x + (at.z-p.z)*player.forward.z < -0.1*d) continue;
-      reach = d;
+      cost=score;
       const face = this.face(spot);
-      nearest = { id: residentId(spot), face, name: this.nameOf(spot), at,
-        greet: () => { this.conversation = { spot, face, until: this.ctx.state.clock + 6.3 }; } };
+      const stride=this.strides.get(spot);
+      const id=residentId(spot);
+      const moving=stride && this.ctx.state.clock-stride.clock<0.18;
+      const topic=this.topic(spot,!!(moving&&stride.homeward));
+      nearest = { id, face, name: this.nameOf(spot), at,topic,
+        walk:moving && d<=3.6 && this.conversation?.spot!==spot ? {at,angle:stride.angle,kind:topic,
+          step:()=>{
+            if(this.actors.get(spot)!==actor || this.fighters.get(spot)!==fighter || !actor.root.visible ||
+              !fighter.alive || fighter.busy || fighter.down || face!==this.face(spot) ||
+              npcInfected(this.ctx.state.infectedPeople,id) || this.ctx.state.infectedPeople.get(id)?.returnFrom)
+              return false;
+            // Suppress only the contact greeting. The outing and collision
+            // solver remain in charge, even on a crowded corner.
+            this.alongside={spot,until:this.ctx.state.clock+0.08};
+            return true;
+          }}:undefined,
+        greet: () => {
+          const until=this.ctx.state.clock+6.3;
+          this.conversation={spot,face,until};
+          greetResident(this.ctx,at,until);
+        } };
     }
     return nearest;
+  }
+
+  private topic(spot:ResidentSpot,homeward:boolean):Road{
+    const {activity}=this.schedule(spot);
+    if(homeward||activity==='sleep')return 'home';
+    if(activity==='meal')return 'meal';
+    if(activity==='patrol'||occupation(spot)==='guard')return 'patrol';
+    return this.routes.get(spot)?.outing.task??(occupation(spot)==='mage'?'mage':'street');
   }
 
   /** A familiar person's doorstep stays findable when a crowd is culled. No
@@ -556,7 +597,7 @@ export class Residents {
   doorstep(friend:{id:string;face:number}) {
     const spot=this.population().find(s=>residentId(s)===friend.id);
     if(!spot || this.face(spot)!==friend.face || npcInfected(this.ctx.state.infectedPeople,friend.id))return;
-    return {x:spot.x,z:spot.z};
+    return {x:spot.x,y:spot.y,z:spot.z,angle:spot.angle,porch:spot.porch};
   }
 
   private modelFor(spot: ResidentSpot) {
@@ -836,6 +877,7 @@ export class Residents {
         if (clock < line.until && distSq < 25 && !fighter.busy && !fighter.down && fighter.alive &&
             this.ctx.combat.alive && !this.ctx.state.infectedAt && this.face(spot) === line.face) {
           attention.hold(clock);
+          stillSpeaking(this.ctx,actor.root.position);
           const desired = Math.atan2(player.x - fighter.position.x, player.z - fighter.position.z);
           actor.root.rotation.y = fighter.facing = attentionYaw(actor.root.rotation.y, desired, dt);
           actor.workPose(undefined, clock);
@@ -871,9 +913,18 @@ export class Residents {
         actor.update(dt, false, heading === undefined ? 'idle' : 'walk', undefined, animDistSq);
         continue;
       }
+      const together=this.alongside?.spot===spot && this.alongside.until>clock;
+      if(together)attention.release(clock);
       const heading = attention.target ? undefined : fighter.battles.alarms.resumeRoutine(fighter, pose, dt, ground, this.visitors.people);
       actor.root.position.copy(fighter.position);
-      if (distSq <= 25 * 25 || attention.target) {
+      if(distSq<9*9 && heading!==undefined){
+        let stride=this.strides.get(spot);
+        if(!stride)this.strides.set(spot,stride={clock,angle:heading,homeward:false});
+        stride.clock=clock;
+        stride.angle=heading;
+        stride.homeward='homeward' in pose && pose.homeward===true;
+      }
+      if (!together && (distSq <= 25 * 25 || attention.target)) {
         attention.update(
           clock,
           dt,

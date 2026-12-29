@@ -233,7 +233,7 @@ export function* planOutingSteps(
 }
 
 export function residentPose(home: ResidentHome, job: Occupation, outing: Outing, phase: number, duration = SHIFT):
-  Waypoint & { angle: number; motion: ResidentMotion; task?: ActivitySite['task'] } {
+  Waypoint & { angle: number; motion: ResidentMotion; task?: ActivitySite['task']; homeward?:boolean } {
   const spec = jobs[job];
   const trip = outing.distance / spec.speed;
   // A short outing can be repeated; each shift ends at home before the next destination is chosen.
@@ -270,5 +270,6 @@ export function residentPose(home: ResidentHome, job: Occupation, outing: Outing
     z: a.z + (b.z - a.z) * t,
     angle: Math.atan2(b.x - a.x, b.z - a.z) + (back ? Math.PI : 0),
     motion: 'walk' as const,
+    homeward: back,
   };
 }

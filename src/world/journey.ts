@@ -1,6 +1,7 @@
 // Personal field notes. These are observations, never a source of inventory, XP or ownership.
 // Save stable site ids and re-resolve their position/control against the live world on use.
 import { FISH_SPECIES, type FishKind } from '@/content/fish';
+import { RUINS } from '@/content/templates';
 import { TUNING } from '@/content/tuning';
 import type { Identity } from './wording';
 import type { WorldState } from './state';
@@ -9,8 +10,9 @@ import type { Wilderness } from './wilderness/generator';
 import { ruinInCell, type Ruin } from './wilderness/ruins';
 import type { Point } from './objectives';
 import { knownRibbon, readWinds, type WindBook } from './wind-line';
+import { canMake, COMPANION_LIMIT, ROADS, type Companion } from './company';
 
-export type Thread = 'tide' | 'light' | 'fish' | 'stone' | 'echo' | 'front' | 'spring';
+export type Thread = 'tide' | 'light' | 'fish' | 'stone' | 'echo' | 'front' | 'spring' | 'friend';
 export type Focus = 'auto' | 'roam' | Thread;
 export type Lamp = 'home' | 'drift';
 export type Sight = 'sun' | 'pool' | 'spring';
@@ -59,6 +61,7 @@ export type Watermark = {
   realm:number;city:string;village:string;season:number;night:boolean;who:Identity;
 };
 export type Errand = Witness & {
+  joint?:true;
   // Gate index, or the well. A gate number of zero is a real choice.
   at?: number | 'well';
   door?:string;
@@ -73,7 +76,10 @@ export interface Journal extends WindBook {
   solved: boolean;
   lamp?: { mode: Lamp; city: string; village: string };
   errand?: Errand;
+  invitedBy?:Witness;
   letter?: Letter;
+  friends?: Companion[];
+  visiting?: number;
   fish: FishKind[];
   paper?: FishKind;
   crossing?:{city:string; aim:FrontAim; as:Side};
@@ -91,7 +97,7 @@ export interface Journal extends WindBook {
 export const SIGHT_RADIUS = 12;
 export const WELL_REACH = 4.2;
 export const CONTINENT_GOAL = 3;
-export const THREADS: readonly Thread[] = ['tide', 'light', 'fish', 'stone', 'echo', 'front','spring'];
+export const THREADS: readonly Thread[] = ['tide', 'light', 'fish', 'stone', 'echo', 'front','spring','friend'];
 const SPRING = /^w-?\d{1,6}_-?\d{1,6}$/;
 const springState=(x:unknown):x is SpringReading=>x==='held'||x==='clear'||x==='dry'||x==='seeping';
 const CITY = /^c-?\d{1,6}_-?\d{1,6}$/;
@@ -162,6 +168,7 @@ export function readJournal(raw?: unknown): Journal {
   const e = record(r.errand);
   if (short(e.id) && short(e.name) && short(e.village) && CITY.test(short(e.city)) && Number.isSafeInteger(e.face)) {
     const job: Errand = { id: short(e.id), face: Number(e.face), name: short(e.name), city: short(e.city), village: short(e.village) };
+    if(e.joint===true && job.id!=='pool')job.joint=true;
     if (e.at === 'well' || (typeof e.at === 'number' && Number.isInteger(e.at) && e.at >= 0 && e.at < 4)) {
       job.at = e.at;
       if(typeof e.at==='number' && typeof e.door==='string' && /^[东西南北]门$/.test(e.door))job.door=e.door;
@@ -172,6 +179,12 @@ export function readJournal(raw?: unknown): Journal {
       (job.at!==undefined && e.toward==='voice')))
       job.toward=e.toward;
     book.errand = job;
+  }
+  if(!book.errand){
+    const {id,face,name,city,village}=record(r.invitedBy);
+    if(typeof id==='string' && /^resident:[^\s]{1,100}$/.test(id) && Number.isSafeInteger(face) &&
+      short(name)&&CITY.test(short(city))&&short(village))
+      book.invitedBy={id,face:Number(face),name:short(name),city:short(city),village:short(village)};
   }
   for (const f of items(r.fish)) {
     const species = FISH_SPECIES.find(s => s.key === f);
@@ -185,6 +198,29 @@ export function readJournal(raw?: unknown): Journal {
   }
   if(book.focus==='stone' && (r.stoneAim==='new' || book.stones.some(s=>s.id===r.stoneAim)))
     book.stoneAim=String(r.stoneAim);
+  for(const [i,entry] of items(r.friends).slice(0,COMPANION_LIMIT).entries()){
+    const {id,face,name,city,village,season,night,kind,gift,specimen,thanked}=record(entry);
+    const road=ROADS.find(k=>k===kind);
+    if(!road||typeof id!=='string'||!/^resident:[^\s]{1,100}$/.test(id)||!short(name)||!CITY.test(short(city))||!short(village)||
+      !Number.isSafeInteger(face)||typeof night!=='boolean'||!(season===0||season===1||season===2||season===3))continue;
+    const friend:Companion={id,name:short(name),village:short(village),city:short(city),face:Number(face),kind:road,season,night};
+    const friends=book.friends??=[];
+    if(friends.some(other=>sameWitness(other,friend)))continue;
+    const fish=book.fish.find(k=>k===specimen);
+    const {template,light}=record(record(entry).print);
+    if(gift==='stone' && typeof template==='number' && Number.isInteger(template) && RUINS[template] &&
+      (light==='sun'||light==='moon'||light==='both') &&
+      (book.stones.some(s=>s.light==='both'||s.light===light)||(light!=='both'&&book.stones.length===32)))
+        friend.print={template,light};
+    if(canMake(book,gift)&&(gift!=='fish'||fish)&&(gift!=='stone'||friend.print)){
+      friend.gift=gift;
+      if(gift==='fish')friend.specimen=fish;
+      if(thanked===true)friend.thanked=true;
+    }
+    if(i===r.visiting && focus==='friend')book.visiting=friends.length;
+    friends.push(friend);
+  }
+  if(book.focus==='friend'&&book.visiting===undefined)book.focus='auto';
   if(book.errand?.reply && r.letter && typeof r.letter==='object' && !Array.isArray(r.letter)) {
     const raw=record(r.letter);
     const letter:Letter={};
@@ -273,6 +309,7 @@ export function hasLamp(book: Journal, mode: Lamp, fullRealm: boolean): boolean 
 }
 
 export function focusOf(b: Journal, who: Identity): Focus {
+  if(b.focus==='friend' && (who==='ink'||!b.friends?.[b.visiting??-1]))return 'auto';
   if (b.focus === 'front' && who === 'traveller') return 'auto';
   if (b.focus !== 'auto') return b.focus;
   if (who === 'traveller' && b.rubbings.length === 2 && !b.lamp) return 'tide';

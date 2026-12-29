@@ -150,6 +150,30 @@
 .tj-landscape.tj-river-art { background-image:url('./waterways.webp'); }
 .tj-landscape.tj-village-art { background-image:url('./neighbours.webp'); }
 .tj-landscape.tj-mail-art { background-image:url('./mail.webp'); }
+.tj-landscape.tj-walk-art { background-image:url('./companions.webp'); }
+.tj-landscape.tj-lanes-art { background-image:url('./lanes.webp'); }
+.tj-landscape:is(.tj-walk-art,.tj-lanes-art) {
+  mask-image:radial-gradient(ellipse 77% 78% at 50% 50%, black 50%, #000d 70%, transparent 86%),linear-gradient(to right,transparent,#000 6% 94%,transparent),linear-gradient(transparent 1.8%,#000 10% 91%,transparent 98%);
+  mask-composite:intersect;
+}
+.tj-souvenirs {display:flex;align-items:flex-start;justify-content:space-evenly;gap:12px;margin-block:7px;}
+.tj-souvenirs button {display:grid;justify-items:center;gap:3px;font-size:17px;color:var(--leaf-dark);padding:4px 8px;}
+.tj-souvenirs svg {height:clamp(58px,10vh,102px);width:auto;}
+.tj-souvenirs button[aria-pressed=true] {box-shadow:0 2px 0 currentColor;color:var(--red);}
+.tj-leaf .tj-token {font:17px/1.6 var(--serif);margin:10px 0;color:#874321;text-align:center;}
+.tj-bind:has(.tj-souvenirs) .tj-landscape {max-width:min(100%,51vh);margin-block:5px;}
+.tj-bind:has(.tj-souvenirs) .tj-note {font-size:17px;line-height:1.55;margin-top:10px;}
+.tj-bind:has(.tj-souvenirs) .tj-hint {margin-top:8px;}
+@media(max-height:665px){
+  .tj-bind:has(.tj-souvenirs) .tj-landscape {max-width:clamp(150px,39vh,240px);margin-block:1px 0;}
+  .tj-bind .tj-souvenirs button {font-size:15px;padding-inline:3px;}
+}
+@media(max-height:510px){
+  .tj-bind:has(.tj-souvenirs) .tj-landscape {display:none;}
+}
+@media(max-height:784px) and (min-width:761px){
+  .tj-bind:has(nav button:nth-child(8)) nav button {padding-block:4px;line-height:1.15;margin-bottom:1px;}
+}
 .tj-landscape.tj-spring-art { background-image:url('./springs.webp'); }
 .tj-banks {display:flex;justify-content:center;gap:7%;padding:12px 0;color:#794e33;}
 .tj-banks figure {width:min(46%,222px);margin:0;text-align:center;}
@@ -327,4 +351,42 @@
     linear-gradient(to right, transparent 23.5%, #fcf2d3 23.5% 24.5%, transparent 24.5% 77.5%, #fcf2d3 77.5% 78.5%, transparent 78.5%),
     linear-gradient(to right, transparent var(--tj-pull,0%), #fcf3d5a8 var(--tj-pull,0%)),
     linear-gradient(to right, #a58859 24%, #34857b 24% 78%, #c45339 78%);
+}
+.hud-prompt.tj-speaking {
+  width: max-content;
+  max-width: min(610px,72vw);
+  min-width:min(335px,56vw);
+  padding:12px clamp(14px,2.2vw,34px) 11px;
+  border-radius:3px 8px;
+  text-align:center;
+  text-wrap:balance;
+  bottom:clamp(29px,7vh,75px);
+  font-size:14px;
+  line-height:1.55;
+}
+.tj-voice {
+  display:block;
+  font:clamp(17px,2.3vh,21px)/1.55 var(--serif);
+  letter-spacing:.035em;
+  white-space:pre-line;
+  text-wrap:pretty;
+}
+.tj-voice:not(:last-child) {
+  border-bottom:1px solid #9877484f;
+  padding-bottom:6px;
+  margin-bottom:7px;
+}
+.hud-prompt.tj-speaking::before,.hud-prompt.tj-speaking::after {
+  content:'';
+  position:absolute;
+  width:5px;
+  height:5px;
+  transform:rotate(45deg);
+  background:#ac562f;
+}
+.hud-prompt.tj-speaking::before {top:10px;left:10px;}
+.hud-prompt.tj-speaking::after {bottom:10px;right:10px;}
+@media(max-height:630px) {
+  .hud-prompt.tj-speaking {padding:8px 17px;bottom:21px;font-size:13px;}
+  .tj-voice:not(:last-child){margin-bottom:3px;padding-bottom:3px;}
 }

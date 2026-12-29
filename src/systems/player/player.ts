@@ -1,5 +1,7 @@
 import { humanPlayerModel, inkPlayerModel } from '@/content/player-model-roster';
 import { windups } from '@/systems/tools/role-trigger';
+import { companionStep } from './companion';
+import {partner} from './conversation';
 import { NativeModelActors } from '@/systems/figures/native-model-actors';
 // First-person body and camera. Movement abilities (glide, grapple, mount) will be added as
 // separate modules that adjust velocity here, not as branches inside this file.
@@ -231,6 +233,12 @@ export class PlayerSystem implements System, PlayerApi {
   get dashing(): boolean {
     return this.dashT > 0;
   }
+  facePoint(point:{x:number;z:number}):void{
+    const p=this.position;
+    if(Math.hypot(p.x-point.x,p.z-point.z)<.05)return;
+    this.walkYaw=this.yaw=Math.atan2(p.x-point.x,p.z-point.z);
+    this.hasPrevCam=false;
+  }
 
   dash(dir: THREE.Vector3, distance: number, seconds: number): void {
     this.dashVel
@@ -414,6 +422,15 @@ export class PlayerSystem implements System, PlayerApi {
     const { input } = this.ctx;
     const look = input.takeLook();
     this.yaw += look.yaw;
+    const alongside=this.knockT<=0 && !this.pilotBoat && !windups.has(this.ctx) && this.strikeUntil<=this.ctx.state.clock
+      ?companionStep(this.ctx):undefined;
+    if(alongside?.look!==undefined){
+      if(look.yaw||look.pitch)alongside.freeLook();
+      else{
+        const arc=alongside.look-this.yaw;
+        this.yaw+=THREE.MathUtils.clamp(Math.atan2(Math.sin(arc),Math.cos(arc))*(1-Math.exp(-3*dt)),-dt*1.45,dt*1.45);
+      }
+    }
     if (this.resting) {
       const view = REST_VIEW[this.resting];
       const yawLimit = THREE.MathUtils.lerp(
@@ -469,6 +486,7 @@ export class PlayerSystem implements System, PlayerApi {
     // forward (fx, fz); right is (-fz, fx)
     this.wish.set(fx * mz - fz * mx, 0, fz * mz + fx * mx);
     if (this.wish.lengthSq() > 1) this.wish.normalize();
+    if(alongside)this.wish.set(alongside.x,0,alongside.z);
 
     const p = this.position;
     const wet = !this.flying && this.ctx.combat.alive && p.y < WATER_LEVEL - 0.03;
@@ -518,7 +536,7 @@ export class PlayerSystem implements System, PlayerApi {
       this.gliding = false;
       this.fly(dt);
     } else if (this.ctx.combat.alive) this.walk(dt, turnToWalk,
-      striking && this.grounded && !swim ? combatStepSpeed(role.key, input.held('sprint')) : Infinity);
+      striking && this.grounded && !swim ? combatStepSpeed(role.key, input.held('sprint')) : Infinity,alongside?.speed);
     this.groundSteps.advance(p.x - startX, p.z - startZ, dt, this.yaw, role?.key);
     // A fall can enter deep water during moveBody, after the initial depth check.
     if (this.waterMode === 'swimming') {
@@ -531,6 +549,9 @@ export class PlayerSystem implements System, PlayerApi {
         this.walkYaw = faceView ? this.yaw : walkHeading(this.walkYaw, dx / dt, dz / dt, dt);
       }
     } else if (!this.grounded || this.resting) this.walkYaw = this.yaw;
+    const chatting=partner(this.ctx);
+    if(chatting&&!striking && !this.wish.lengthSq()&&this.speed<.2)
+      this.walkYaw=walkHeading(this.walkYaw,chatting.target.x-p.x,chatting.target.z-p.z,dt);
     if (this.flying || this.waterMode === 'swimming') this.stepOffset = 0;
     else {
       this.stepOffset =
@@ -576,7 +597,7 @@ export class PlayerSystem implements System, PlayerApi {
     );
   }
 
-  private walk(dt: number, turnToWalk: boolean, attackPace: number): void {
+  private walk(dt: number, turnToWalk: boolean, attackPace: number, alongside?:number): void {
     const { input } = this.ctx;
     const b = this.body;
     const swim = this.waterMode === 'swimming';
@@ -589,12 +610,12 @@ export class PlayerSystem implements System, PlayerApi {
     const basePace = swim ? P.swimSpeed : landSpeed * drag;
     const inkSprint = inkOnTurf ? P.inkTurfSprintSpeed : P.inkSprintSpeed;
     const sprintFactor = ink ? inkSprint / P.inkWalkSpeed : swim ? 1.25 : P.sprintSpeed / P.walkSpeed;
-    const pace = Math.min(attackPace, basePace * (sprint ? sprintFactor : 1));
+    const pace = Math.min(attackPace, alongside??basePace * (sprint ? sprintFactor : 1));
     const speed = pace * (this.slowT > 0 ? this.slowFactor : 1);
     // while shoved the body slides with the push; the player can't steer against it
     // Ease through the first and last fraction of a step. Keep full braking
     // when coming out of a sprint, and leave swimming and knockback alone.
-    const walking = !ink && !sprint && !swim && this.speed <= P.walkSpeed + 0.001;
+    const walking = alongside!==undefined||(!ink && !sprint && !swim && this.speed <= P.walkSpeed + 0.001);
     const groundAccel = walking ? (this.wish.lengthSq() ? P.walkAcceleration : P.walkBraking) : P.accelGround;
     const accel = this.knockT > 0 ? 0 : b.onGround ? groundAccel : P.accelAir;
     if (swim && this.thirdPerson && this.knockT <= 0) {

@@ -294,6 +294,7 @@ export function chosenObjective(f:FieldNotes, s:Situation, fallback: Objective):
   // A real threat or a dropped purse can interrupt a walk without erasing the player's pin.
   if ((s.drop?.ink && (focus==='auto' || distance(f.ctx.player.position,s.drop)<24)) || c?.escaping || (c?.threat?.count && !s.traveller && villageControl(c).owner===s.faction) ||
       s.nearbyWell?.threat.count) return fallback;
+  if(f.company?.active)return {text:'',target:null};
   const echo=f.ctx.dungeons?.trail?.destination;
   if (echo) {
     const player=f.ctx.player;
@@ -306,6 +307,18 @@ export function chosenObjective(f:FieldNotes, s:Situation, fallback: Objective):
     return {text:ferry.name+'外 · '+(distance(ferry.pos,f.ctx.player.position)>4?'走近渡灯可换乘':'可在灯边歇脚，或往城里走'),target:null};
   }
   if(focus==='spring')return followSpring(f);
+  if(focus==='friend'){
+    const w=f.company.visiting;
+    if(!w)return fallback;
+    if(f.city?.layout.id!==w.city){
+      const town=f.ctx.cities.entranceOf(w.city);
+      return leave(f,'回'+w.village+'看望'+w.name,town?approach(f.ctx,town):null);
+    }
+    const home=f.company.address(w);
+    if(!home)return {text:'没寻到'+w.name+'的住处 · L 看同路人',target:null};
+    if(f.company.atDoor(w))return {text:w.gift?'到了'+w.name+'家门前 · L 收起路线':'留件小物，或接着走 · L 看同路人',target:null};
+    return {text:'去'+w.name+'家门前看看',target:home};
+  }
   if(f.justRestored && !b.crossing && (focus==='auto'||focus==='front')){
     const moment=f.who==='ink'?'听听墨池的动静':f.night?'看看谁家先点灯':'看看谁先回家';
     return {text:moment+' · L 翻看村庄旧记',target:null};
@@ -382,7 +395,7 @@ export function chosenObjective(f:FieldNotes, s:Situation, fallback: Objective):
         if(home && distance(f.ctx.player.position,home)>6)
           return {text:'去'+e.name+'家门口看看，也可请邻里转告',target:home};
         const neighbour=c.listener(32);
-        if(neighbour)return {text:'请'+neighbour.name+'帮忙捎句话',target:neighbour.at};
+        if(neighbour)return {text:'请'+f.speaker({...neighbour,city:l.id,village:l.name})+'帮忙捎句话',target:neighbour.at};
       }
     }
     return {text:e.toward==='well'?'在井边按 T 留言':'暂时没人应声 · 也可在井边按 T 留言',target:l.square};

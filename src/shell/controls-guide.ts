@@ -28,7 +28,8 @@ const interaction: ControlEntry[] = [
 ];
 const system: ControlEntry[] = [
   ['L', '听潮手记', '挑一条线索跟随，也可以收起指引，自由走走'],
-  ['T', '察看与交谈', '在村井边看石鱼，遇到居民可以搭话，在水边静看鱼群'],
+  ['T', '察看与写生', '在村井边看石鱼，或停在水边，等鱼群靠近'],
+  ['按住 T', '放纸鸢', '在开阔处翻到「游鱼小记」的鱼鸢页，选「迎风放鸢」。松手放飞，再按 T 收线'],
   ['H', '收起指引', '野外收起听井罗盘，墨境中切换引路萤光和路线图'],
   ['Q', '墨境中换路', '引路开启时，可换一盏境灯，或重访曾经看见的紫光'],
   ['U', '释放鼠标', '点击画面恢复操作'],
@@ -58,6 +59,11 @@ export function controlsGuide(inkModel: WildModelKey | null, role: ModelKey | un
   const job = !ink && role ? heroProfession(role) : undefined;
   const combat = observing ? [] : ink ? ink.combat : [...(role ? roleControlEntries(role) : []), ...equipment];
   const world: ControlEntry[] = observing || ink ? [altar] : [...interaction];
+  if (!ink) world.push(
+    ['T', '和村民说话', '靠近一位空闲的居民，轻按一次搭话。走开就能婉拒托付'],
+    ['按住 T', '和赶路的人同行', '站稳后按住，松手或按 WASD 道别'],
+  );
+  if(observing)world.push(['E / F','交互 / 第二个动作','靠近村井、船只和传送阵时查看提示']);
   if (!observing && !online) world.push(
     ['Enter', '原地起身', '单人在敌村或被敌人击倒时，准备好再起身'],
     ['Y', '退到村门外', '在村里倒下时或起身保护期内可用。掉落的墨留在原处'],

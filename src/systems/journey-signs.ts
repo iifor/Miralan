@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { color, LANTERN_BASE, PAPER_GLOW, type ColorKey } from '@/content/palette';
+import { PAPER_GLOW, type ColorKey } from '@/content/palette';
 import { rubbingFor, type Cut } from '@/content/rubbings';
 import { FISH_SPECIES, type FishKind } from '@/content/fish';
 import { ENEMIES } from '@/content/enemies';
@@ -7,7 +7,8 @@ import { ALTAR_GUARDS } from '@/world/city/liberation';
 import { fishStone } from '@/content/spring';
 import { bankStone,springLevel } from './wilderness/spring-bank';
 import { BOULDER } from './wilderness/stone-shape';
-import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
+import {sculpt,carving} from './journey-carvings';
+import {DoorGifts} from './door-gifts';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { GameContext, System } from '@/game/types';
 import {knowsRealm, villageReport, type Journal} from '@/world/journey';
@@ -25,87 +26,9 @@ import type { WindFlight } from '@/shell/journal/wind';
 
 const TAU = Math.PI*2;
 
-/** Small painted carvings with their own local origin, including in the far charts. */
-function sculpt(shine=LANTERN_BASE+.25) {
-  const g=new GeometryBuilder();
-  const pose=new THREE.Matrix4();
-  function part(shape:THREE.BufferGeometry,key:ColorKey,x=0,y=0,z=0,lit=false) {
-    g.meshSmooth(shape, pose.makeTranslation(x,y,z), color(key)+(lit?shine:0), ALWAYS_COLOR);
-    shape.dispose();
-  }
-  function rod(a:number[],b:number[],radius:number,key:ColorKey,lit=false) {
-    const start=new THREE.Vector3().fromArray(a), end=new THREE.Vector3().fromArray(b);
-    const axis=end.clone().sub(start);
-    const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),axis.clone().normalize());
-    const mid=start.lerp(end,0.5);
-    part(new THREE.CylinderGeometry(radius,radius,axis.length(),6).applyQuaternion(q),key,mid.x,mid.y,mid.z,lit);
-  }
-  return {part,rod,build:()=>g.build()};
-}
-
-// Nose to +X. The body, each folded fin and the bifurcated tail are cut separately.
-// The two inlays have the same vermilion notch through the eye as the paper rubbing.
-const pleats:Record<FishKind,ColorKey>={
-  minnow:'sky',crucian:'green',carp:'orange',trout:'pink',
-  koi:'red',mackerel:'slateTile',seabream:'clayTile',bluefin:'blue',
-};
-function carving(kind:'dark'|'sun'|'guide'|'tail'|'bank',paper?:FishKind) {
-  const guide=kind==='guide'||kind==='tail';
-  const {part,rod,build}=sculpt(guide?PAPER_GLOW:undefined);
-  const dark=kind==='dark';
-  const body=dark?'slateTile':paper==='bluefin'||paper==='mackerel'?'sky':paper==='carp'?'yellow':'cream';
-  const stripe=dark?'sky':guide?paper?pleats[paper]:'red':'orange';
-  const relief=(points:number[][],key:ColorKey,lit=false) => {
-    const shape=new THREE.Shape(points.map(([x,y])=>new THREE.Vector2(x,y)));
-    part(new THREE.ExtrudeGeometry(shape,{depth:0.035,bevelEnabled:false}),key,0,0,-0.018,lit);
-  };
-  if(kind!=='guide') {
-    // The free tail rotates about the base of the fork.
-    const base=kind==='tail'?0:-0.35;
-    for(const s of [-1,1]) {
-      relief([[base+0.06,0],[base-0.09,s*0.095],[base-0.32,s*0.21],[base-0.25,s*0.065],[base-0.15,0]],stripe,guide);
-      rod([base,0,0],[base-0.215,s*0.11,0],0.018,body);
-    }
-    if(kind==='tail') return build();
-  }
-  relief([[-0.25,0.08],[-0.32,0.21],[-0.1,0.19],[0.15,0.1]],stripe,guide);
-  relief([[-0.2,-0.045],[-0.31,-0.16],[-0.08,-0.11]],stripe,guide);
-  const oval=(x:number,y:number,z:number,rx:number,ry:number,rz:number,key:ColorKey,lit=false)=>
-    part(new THREE.SphereGeometry(1,14,9).scale(rx,ry,rz),key,x,y,z,lit);
-  oval(0.05,0,0,0.39,0.148,0.115,body,guide);
-  oval(-0.24,0,0,0.15,0.068,0.054,body,guide);
-  for(const s of [-1,1]){
-    oval(0.305,0.025,0.085*s,0.056,0.056,0.014,stripe);
-    oval(0.31,0.025,0.096*s,0.033,0.033,0.016,'ink');
-    oval(0.32,0.032,0.11*s,0.012,0.012,0.007,'cream',true);
-    part(new THREE.OctahedronGeometry(1).scale(0.145,0.042,0.041).rotateZ(0.56),stripe,0.061,-0.09,s*0.112,guide);
-    for(let i=0;i<4;i++){
-      const z=s*(0.092 - Math.max(0,i-1)*0.008);
-      if(paper==='mackerel') part(new THREE.BoxGeometry(.028,.133,.028).rotateZ(.32),stripe,.12-i*.091,.05,z);
-      else if(paper==='koi') oval(.14-i*.12,i%2?.065:0,z,.063,.066,.034,stripe);
-      else if(paper==='trout') for(let j=0;j<2;j++) oval(.13-i*.091-j*.045,.052-j*.061,z*1.18,.022,.022,.018,stripe);
-      else oval(0.12-i*0.091,0.061,z,0.04,0.033,0.012,stripe);
-    }
-  }
-  if(kind==='bank'){
-    part(new THREE.CylinderGeometry(.24,.31,.105,10).scale(1,.96,.42),'stone',0,-.15,0);
-    for (const s of [-1,1]){
-      rod([.22,.027,s*.102],[.426,.027,s*.062],.011,'red');
-      rod([-.15,.055,s*.117],[.12,.055,s*.117],.011,'teal');
-    }
-    part(new THREE.OctahedronGeometry(.048),'yellow',.305,.025,.116,true);
-    part(new THREE.OctahedronGeometry(.048),'yellow',.305,.025,-.116,true);
-  }else if(!guide) {
-    // A recessed border is visible even in the white glare of the sun court.
-    part(new THREE.CylinderGeometry(1,1,.078,28).rotateX(Math.PI/2).scale(.88,.26,1),dark?'stone':'slateTile',0,0,-.044);
-    for(const s of [-1,1]) rod([s*0.72,0.025,0],[s*0.86,0.025,0],0.023,'red');
-  }
-  return build();
-}
-
 /** A hand-made paper light. Thin bamboo ribs follow the lantern's profile and
  * leave the diamond-shaped translucent window clear. The hook is at the origin. */
-function lamp(home:boolean) {
+function paperLamp(home:boolean,joint=false) {
   const {part,rod,build}=sculpt();
   const trim=home?'teal':'red';
   const ring=[[0,-0.7],[0.138,-0.659],[0.208,-0.581],[0.24,-0.475],[0.235,-0.34],[0.2,-0.264],[0.14,-0.194],[0,-0.19]];
@@ -121,7 +44,13 @@ function lamp(home:boolean) {
   }
   for(let i=0;i<4;i++) {
     const a=i*TAU/4;
-    part(new THREE.OctahedronGeometry().scale(.083,.14,.043).rotateY(a),'yellow',.233*Math.sin(a),-.434,.233*Math.cos(a),true);
+    if(joint){
+      for(const side of [-1,1]){
+        const shape=side===-1?new THREE.CylinderGeometry(.065,.065,.028,20).rotateX(Math.PI/2):new THREE.BoxGeometry(.114,.114,.028);
+        const u=a+side*.333;
+        part(shape.rotateY(u),side===-1?'cream':'teal',.25*Math.sin(u),-.438,.25*Math.cos(u),true);
+      }
+    }else part(new THREE.OctahedronGeometry().scale(.083,.14,.043).rotateY(a),'yellow',.233*Math.sin(a),-.434,.233*Math.cos(a),true);
   }
   rod([0,-0.17,0],[0,0.023,0],0.013,'bark');
   rod([0,-0.69,0],[0,-0.805,0],0.014,trim);
@@ -233,11 +162,24 @@ function waterline(){
   }
   return build();
 }
-function glints(){
+// Stagger the two hooks in depth as well as along the beam. From either
+// end of the beam the upright posts used to hide the lantern and letter.
+const ARM=.52;
+function wellArm(){
+  const {part,rod,build}=sculpt();
+  part(new THREE.BoxGeometry(.103,.093,ARM+.12),'brown',0,.045,ARM/2);
+  for(const z of [.135,ARM-.068])
+    part(new THREE.BoxGeometry(.114,.108,.028),'clayTile',0,.045,z);
+  rod([0,.088,.038],[0,.253,.03],.022,'bark');
+  rod([0,.252,.03],[0,.092,ARM-.104],.016,'yellow');
+  part(new THREE.TorusGeometry(.049,.009,5,16),'yellow',0,0,ARM);
+  return build();
+}
+function glints(home=false){
   const {part,build}=sculpt();
   for(let i=-3;i<=3;i++){
     const w=(4-Math.abs(i))*.044;
-    part(new THREE.OctahedronGeometry().scale(w,.012,.026),i%2?'orange':'yellow',.046*Math.sin(5*i),0,i*.084,true);
+    part(new THREE.OctahedronGeometry().scale(w,.012,.026),i%2?(home?'cream':'orange'):'yellow',.046*Math.sin(5*i),0,i*.084,true);
   }
   return build();
 }
@@ -306,9 +248,12 @@ export class JourneySigns implements System {
     parent.add(m);
     return m;
   }
-  private home=this.mesh('anchor',lamp(true));
-  private ferryLamp=this.mesh('ferry',lamp(true));
-  private letter=this.mesh('letter',lamp(false));
+  private home=this.mesh('anchor',paperLamp(true));
+  private homeArm=this.mesh('anchor-hook',wellArm());
+  private mailArm=this.mesh('letter-hook',wellArm());
+  private ferryLamp=this.mesh('ferry',paperLamp(true));
+  private letter=this.mesh('letter',paperLamp(false));
+  private joint=false;
   private loose=this.mesh('loose-ends',looseEnds(),this.letter);
   private mail=this.mesh('mail',envelope(),this.letter);
   private post=this.mesh('post',hook());
@@ -327,9 +272,11 @@ export class JourneySigns implements System {
   private replyKind:FishKind='carp';
   private replyAspect=1;
   private nick=this.mesh('water-datum',waterline());
+  private gifts?:DoorGifts;
   private memory: EchoWell;
   private seals=[0,1,2].map(i=>this.mesh('seal-'+i,wellSeal(i),this.nick));
   private reflection=this.mesh('lamp-reflection',glints());
+  private homeLight=this.mesh('anchor-reflection',glints(true));
   private base=this.mesh('rubbing',stone());
   private sunlight=this.mesh('sun-cut',cutStoneFace(rubbingFor(0).sun,false),this.base);
   private moonlight=this.mesh('moon-cut',cutStoneFace(rubbingFor(0).moon,true),this.base);
@@ -356,7 +303,13 @@ export class JourneySigns implements System {
   }
   private atWell(l:CityLayout,light:THREE.Mesh,side:number) {
     const {x,z}=l.square;
-    light.position.set(x+.828*side,groundAt(l,x,z)+2.17,z);
+    const arm=light===this.home?this.homeArm:this.mailArm;
+    arm.position.set(x+.768*side,groundAt(l,x,z)+2.165,z);
+    arm.rotation.y=side===1?0:Math.PI;
+    arm.visible=true;
+    light.position.copy(arm.position);
+    light.position.z+=side*ARM;
+    light.rotation.y=side*.62;
     light.scale.setScalar(.94);
     light.visible=true;
   }
@@ -379,8 +332,13 @@ export class JourneySigns implements System {
       this.memory.show(reflected?mark.realm:undefined,this.t,this.notes.night);
       const atHome=lamp?.city===city.id && this.notes.canAnchor;
       const answered=e?.city===city.id && (e.at==='well' || e.reply==='water');
-      if(atHome || answered) {
-        this.reflection.position.set(x+(answered?.43:-.43)+.03*Math.sin(this.t*2),y+.416,z);
+      if(atHome){
+        this.homeLight.position.set(x-.417+.034*Math.sin(this.t*2.23),y+.416,z-.265);
+        this.homeLight.scale.x=1+.26*Math.sin(this.t*3.31);
+        this.homeLight.visible=true;
+      }
+      if(answered) {
+        this.reflection.position.set(x+.417+.03*Math.sin(this.t*2),y+.416,z+.265);
         this.reflection.scale.x=1+.24*Math.sin(this.t*4);
         this.reflection.visible=true;
       }
@@ -390,6 +348,11 @@ export class JourneySigns implements System {
       if(l && Math.hypot(l.square.x-p.x,l.square.z-p.z)<95) this.atWell(l,this.home,-1);
     }
     if(e?.at===undefined) return;
+    if(!!e.joint!==this.joint){
+      this.joint=!!e.joint;
+      this.letter.geometry.dispose();
+      this.letter.geometry=paperLamp(false,this.joint);
+    }
     const l=here(e.city);
     if(!l) return;
     if(e.at==='well'){
@@ -642,8 +605,13 @@ export class JourneySigns implements System {
     this.root.visible=s instanceof CityScene || s instanceof WildScene;
     if(!(s instanceof CityScene || s instanceof WildScene)) return;
     this.t+=dt;
+    if(this.notes.book.friends?.length||this.gifts){
+      this.gifts??=new DoorGifts(this.root,this.material);
+      this.gifts.update(s instanceof CityScene?s:undefined,this.notes.book,this.ctx.player.position,this.t,!this.ctx.combat.infected);
+    }
     this.home.visible=this.letter.visible=this.post.visible=this.ink.visible=this.bright.visible=this.bank.visible=false;
-    this.nick.visible=this.base.visible=this.reflection.visible=false;
+    this.nick.visible=this.base.visible=this.reflection.visible=this.homeLight.visible=false;
+    this.homeArm.visible=this.mailArm.visible=false;
     this.gilding.visible=this.ember.visible=false;
     const ferry=this.ctx.scenes.ferry;
     this.ferryLamp.visible=!!ferry && s instanceof WildScene;
@@ -670,6 +638,7 @@ export class JourneySigns implements System {
     this.showWind();
   }
   dispose() {
+    this.gifts?.dispose();
     this.memory.dispose();
     this.kite?.dispose();
     this.tassels?.forEach(trim=>trim.dispose());

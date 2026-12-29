@@ -29,6 +29,9 @@ import {
 import { loadRealmProgress, loadTravellerSights } from '../hints';
 import { SpringWalk } from './springs';
 import { WindWalk } from './wind';
+import { Company, type WalkOffer } from './company';
+import {streetGreeting} from '@/content/lane-stories';
+import type {Road} from '@/world/company';
 
 export function gatePoint(l: CityLayout, i: number) {
   const g = l.gates[i] ?? l.gates[0]!;
@@ -40,13 +43,14 @@ export const gateLabel = (l:CityLayout,i:number) => ['西门','北门','东门',
 export const letterSite = (l:CityLayout, at:'well'|number) => at === 'well' ? WELL_LABEL : gateLabel(l,at);
 const KEY = 'miralan:journal:';
 type Fish = NonNullable<ReturnType<WildScene['shoal']>>;
-type Action = { label:string; do:()=>void; accepting?:boolean };
+type Action = { label:string; do:()=>void; accepting?:boolean; walk?:()=>void };
 
 export class FieldNotes {
   readonly key: string;
   readonly book: Journal;
   readonly spring=new SpringWalk(this);
   readonly wind=new WindWalk(this);
+  readonly company=new Company(this);
   // The next opening follows the discovery once. It never retargets the walk.
   fresh?: Thread;
   lastEcho?: number;
@@ -66,6 +70,7 @@ export class FieldNotes {
   private passed?:string;
   private addressee?:Witness;
   private offer?: Witness & {until:number};
+  private readonly conversations=new Map<number,number>();
   get stone() {
     const s=this.ctx.scenes.active;
     if(!(s instanceof WildScene) || !this.standing()) return;
@@ -282,6 +287,7 @@ export class FieldNotes {
     }
   }
   say(text:string,seconds=5) { this.ctx.events.emit('toast',{text,seconds}); }
+  private voice(text:string,seconds=6) { this.ctx.events.emit('toast',{text,seconds,dialogue:true}); }
   select(focus:Focus) {
     this.heldMoment=undefined;
     this.ctx.dungeons?.trail.cancel();
@@ -289,6 +295,7 @@ export class FieldNotes {
       this.ctx.dungeons.guided = focus!=='roam';
     if(focus!=='stone') { this.stopSurvey(); this.passed=undefined; this.book.stoneAim=undefined; }
     this.book.focus = focus;
+    if(focus!=='friend')this.book.visiting=undefined;
     if(focus!=='front')this.book.crossing=undefined;
     if(focus!=='spring') { this.spring.clear(); this.book.stream=undefined; }
     this.save();
@@ -439,10 +446,17 @@ export class FieldNotes {
         return this.meet({id:'pool',face:0,name:'池底的回声',city:l.id,village:l.name});
       return;
     }
-    const preferred=b.errand??this.offer;
+    const friend=this.company.visiting;
+    if(friend && this.company.atDoor(friend) && !friend.gift)
+      return {label:'T · 在'+friend.name+'门前留件小物',do:()=>{
+        this.company.reading=b.visiting;
+        this.open('friend');
+      }};
+    const preferred=this.offer && this.offer.until>this.ctx.state.clock ? this.offer :
+      friend?.gift?friend:this.focus==='light' && b.errand?.at!==undefined && !b.errand.reply?b.errand:undefined;
     const local = preferred && preferred.city===l.id && c.listener(3.6,preferred) || c.listener();
     if (!local) return;
-    return this.meet({id:local.id,name:local.name,face:local.face,city:l.id,village:l.name},local.greet);
+    return this.meet({id:local.id,name:local.name,face:local.face,city:l.id,village:l.name},local.greet,local.walk,local.topic);
   }
   get byLetter(){
     const e=this.book.errand;
@@ -540,45 +554,85 @@ export class FieldNotes {
     const gate=this.gate,l=this.errandTown;
     if(gate!==undefined && l) return {label:'T · 看看'+gateLabel(l,gate)+'的挂灯处',do:()=>this.open('light')};
   }
-  private meet(w:Witness,greet?:()=>void):Action{
+  private greeting(w:Witness,topic:Road){
+    const turn=this.conversations.get(w.face)??0;
+    if(this.conversations.size>192)this.conversations.clear();
+    this.conversations.set(w.face,turn+1);
+    return streetGreeting(w.face,topic,turn);
+  }
+  /** A familiar name may belong to another household or the next generation. */
+  speaker(w:Witness){
+    const {errand,invitedBy,letter}=this.book;
+    const known=letter?.to?.city===w.city?letter.to:errand??invitedBy;
+    return known?.city===w.city&&known.name===w.name&&!sameWitness(known,w)?'另一位'+w.name:w.name;
+  }
+  private meet(w:Witness,greet?:()=>void,route?:WalkOffer,topic:Road='street'):Action{
+    const name=this.speaker(w);
     const ink=w.id==='pool';
     const offer=this.offer;
     const accept=offer && offer.until>this.ctx.state.clock && sameWitness(offer,w) && !this.book.errand;
+    const action=(label:string,tap:()=>void):Action=>{
+      const walk=!accept && route && this.ctx.player.waterMode==='dry' && !this.ctx.combat.infected ?
+        ()=>this.company.begin(w,route,tap):undefined;
+      return {label:'T · '+label+(walk?'　长按同行':''),accepting:!!accept,do:tap,walk};
+    };
+    const friend=this.company.find(w);
+    const waiting=friend?.gift&&!friend.thanked;
+    if(!accept&&waiting&&(!this.book.errand || this.book.errand.reply || this.book.errand.city!==w.city)){
+      return action('听听'+name+'的回话',()=>{
+        greet?.();
+        const s=this.company.answer(w);
+        if(s)this.voice(name+'「'+s+'」');
+      });
+    }
     if(this.book.letter && !this.book.letter.to && this.book.errand?.city!==w.city){
-      return {label:'T · '+(ink?'让墨池看看信':'问问'+w.name+'可愿收信'),do:()=>{
+      return action(ink?'让墨池看看信':'问问'+w.name+'可愿收信',()=>{
         greet?.();
         this.addressee=w;
         this.open('light');
-      }};
+      });
     }
-    const label=accept ? (ink?'捞起纸灯':'接过纸灯')+'　走开作罢' : ink?'听一听墨池':'和'+w.name+'说话';
-    return {label:'T · '+label,accepting:!!accept,do:()=>{
+    const original=this.book.invitedBy;
+    const joint=!ink && !!original && !sameWitness(w,original);
+    const label=accept ? (ink?'捞起纸灯':joint?'邀'+name+'一起扎灯':'接过纸灯')+'　走开作罢' : ink?'听一听墨池':'和'+name+'说话';
+    const tap=()=>{
       greet?.();
       if(!this.book.errand && !accept) {
         this.offer={...w,until:this.ctx.state.clock+6};
-        this.say(ink?'池底浮着一只纸灯，灯穗缠在一条小鱼的鳍上。小鱼往你手边游来。':
+        // A family story belongs to one speaker. Elsewhere the player may
+        // choose to initiate a different tradition after a casual chat.
+        if(!original&&!ink){this.book.invitedBy=w;this.save();}
+        this.voice(ink?'池底浮着一只纸灯，灯穗缠在一条小鱼的鳍上。小鱼往你手边游来。':
+          joint?name+'「'+(this.company.answer(w)??this.greeting(w,topic))+'」':
           w.name+'「能帮我挂盏灯吗？门边有人等，井边……我娘从前总挂在井边。」',6);
         return;
       }
       this.offer=undefined;
-      this.talk(w);
-    }};
+      this.talk(w,topic,joint);
+    };
+    return action(label,tap);
   }
-  private talk(w:Witness) {
+  private talk(w:Witness,topic:Road,joint:boolean) {
     const b = this.book;
     const ink = w.id==='pool';
-    const line = (s:string) => this.say(ink ? s : w.name+'「'+s+'」',7);
+    const line = (s:string) => this.voice(ink ? s : this.speaker(w)+'「'+s+'」',6.15);
     if(!b.errand) {
-      b.errand = w;
+      b.errand = joint?{...w,joint:true}:w;
+      b.invitedBy=undefined;
       this.fresh='light';
       this.save();
       if(ink) line('灯穗牵着两缕细流。一缕奔向村口，一缕钻进村井。　L 看手记');
-      else this.say('接过了'+w.name+'的纸灯。在这座村子的村门或井边按 T。　L 选条路',6);
+      else if(joint)line('好呀。你剪个圆，我剪个方。贴好了！挂到井边还是村门，你挑。　L 看手记');
+      else this.voice('接过了'+w.name+'的纸灯。在这座村子的村门或井边按 T。　L 选条路');
       return;
     }
     const e = b.errand;
     const same = sameWitness(e,w);
     const mail=b.letter;
+    if(!ink && (!same||mail?.opened) && (e.reply||e.city!==w.city) && (!mail?.to||!sameWitness(mail.to,w)||mail.opened)){
+      const answer=this.company.answer(w);
+      if(answer){line(answer);return;}
+    }
     if(mail?.to && sameWitness(mail.to,w)){
       line(ink?'卷过信纸的那一缕水，又绕着指尖打了个转。':
         mail.opened?'那尾小纸鱼跟你回去了吧？我折它的时候，尾巴尖破了点儿。':'信我收下啦。回去看看那盏灯，别忘了拆信。');
@@ -586,11 +640,13 @@ export class FieldNotes {
     }
     if(e.city!==w.city) {
       if(ink) line(b.rubbings.length===2?'两股细流在村井下绕成了一个结。':'一细一粗，两道水声。细的从有炊烟的地方来。');
-      else line(b.lamp?'这两天打上来的水，桶底老有个小亮点。':'井沿那几道深印子，小时候我也拿纸拓过。把鱼眼对着缺口试试。');
+      else if(this.focus==='tide'&&!b.solved && b.rubbings.length===2)line('我小时候也拿纸拓过鱼。隔着光看，两张纸就像一张。');
+      else if(b.lamp?.city===w.city&&this.canAnchor)line('这两天打上来的水，桶底老有个小亮点。');
+      else line(this.greeting(w,topic));
       return;
     }
     if(e.at===undefined) {
-      line(ink?'灯穗还悬着。村门有风，村井有水。':'选一处你喜欢的吧。村门边有风，井边要静些。　L 看手记');
+      line(ink?'灯穗还悬着。村门有风，村井有水。':same?'选一处你喜欢的吧。村门边有风，井边要静些。　L 看手记':this.greeting(w,topic));
       return;
     }
     if(!e.reply) {
@@ -603,10 +659,13 @@ export class FieldNotes {
     }
     else if(mail?.opened && same) {
       line(ink?'水下浮起两尾纸鱼，一前一后，灯影跟着它们晃。':
+        e.joint?'咱俩剪了两张纸，竟把'+mail.to!.village+'也牵来了。':
         '我娘听见了。她说，'+mail.to!.village+'离这里这么远，纸上的折痕倒还跟新的一样。');
       return;
     }
+    else if(!same&&!ink){line(this.greeting(w,topic));return;}
     if (ink) line(e.at==='well'?'水下的另一盏灯也亮了。轻轻碰了一下灯底。':'门外一声，门里一声。那道细流终于接上了。');
+    else if(e.joint && same)line(e.at==='well'?'桶一落下去，你的圆就裂成好几个。我的方啊，早就没了棱角。':'风把你剪的圆吹到我那半边来了。我看，像一扇窗里升起了月亮。');
     else if (e.id==='pool') line('这灯是你捞起来的？去年发水，家家都往水上放过一只。');
     else if (e.at==='well') line(same?'我娘说，一盏给岸上的人，一盏给水底下的。小时候我真以为她点了两盏。':'井里那一盏，水一动就跑。我小时候还下去捞过。');
     else line(same?'我娘眼睛不好，认不出人。家里人过门时就拨一下灯穗。你听。':'刚才有人过门，伸手碰了下灯穗。那是报平安呢。');
@@ -757,6 +816,7 @@ export class FieldNotes {
     const { input,combat,player,scenes,interactions } = this.ctx;
     if (input.suspended || !combat.alive || player.flying || player.gliding || this.ctx.dungeons?.active || this.ctx.arena?.inside) {
       this.wind.stop(false);
+      this.company.stop();
       this.prompt='';
       this.lastSchool=undefined;
       this.watching=undefined;
@@ -764,6 +824,7 @@ export class FieldNotes {
     }
     this.survey();
     this.spring.update();
+    if(this.company.update(dt))return;
     if(this.wind.flight){
       if(this.wind.update(dt)==='open'){
         this.wind.reading=true;
@@ -786,10 +847,11 @@ export class FieldNotes {
     if (interactions.focused?.talk?.label()) { this.prompt=''; this.watching=undefined; this.lastSchool=undefined; return; }
     if(!this.watching) this.lastSchool=undefined;
     this.prompt = action?.label ?? '';
-    if (press && action && input.consume('talk')) action.do();
+    if (press && action && input.consume('talk')) (action.walk??action.do)();
   }
   dispose() {
     readingAltar.delete(this.ctx);
+    this.company.stop();
     this.wind.stop(false);
     this.spring.clear();
     this.stopSurvey();

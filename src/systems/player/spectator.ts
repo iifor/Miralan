@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { backpedaling } from '@/systems/figures/walk-heading';
 import { PoseFrames } from './pose-frames';
 import { PlayerResponse } from './player-response';
+import {ConversationView} from './conversation';
 import { ENEMIES, enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
@@ -31,6 +32,7 @@ export class PlayerFollowView implements System {
   readonly camera: THREE.PerspectiveCamera;
   readonly head = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
+  private readonly conversation=new ConversationView();
   private readonly viewRotation = new THREE.Euler();
   private readonly viewOrientation = new THREE.Quaternion();
   private readonly viewForward = new THREE.Vector3();
@@ -260,6 +262,7 @@ export class PlayerFollowView implements System {
       this.viewForward.set(0, 0, -1).applyQuaternion(this.viewOrientation);
     }
     this.direction.applyQuaternion(look ? this.viewOrientation : eye.quaternion);
+    this.conversation.place(this.ctx,eye.position,this.direction,dt,this.freeLook&&!look);
     const reach = this.direction.length();
     this.direction.divideScalar(reach);
     const halfHeight = camera.near * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
@@ -284,6 +287,7 @@ export class PlayerFollowView implements System {
     // original shared hit point for aiming, attacks and interactions.
     this.frameFocus(dt);
     if (this.followFlight || followSwim) this.focus.add(offset);
+    this.conversation.frame(camera.position,this.focus);
     camera.lookAt(this.focus);
     // Wall collision can push the lens down into the torso when looking up.
     // Measure to the whole body axis, with hysteresis as the camera pulls out.

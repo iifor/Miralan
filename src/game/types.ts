@@ -81,6 +81,8 @@ export interface PlayerApi {
   /** Current collision half-width, including a larger ink form. */
   readonly walkingRadius?: number;
   readonly walkYaw: number;
+  /** Orient a standing body as well as the eye when placing something. */
+  facePoint?(point:{x:number;z:number}):void;
   readonly groundSteps?: import('@/systems/figures/attack-footwork').GroundSteps;
   yaw: number;
   pitch: number;

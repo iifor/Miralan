@@ -124,7 +124,7 @@ export interface GameEvents {
   'weather:bolt': { readonly at: Point3; readonly distance: number };
   /** A short message. With `once`, it is a lesson: shown the first time(s) only (see
    * shell/hints.ts), never again once the player has seen it. */
-  toast: { readonly text: string; readonly seconds?: number; readonly once?: string };
+  toast: { readonly text: string; readonly seconds?: number; readonly once?: string; readonly dialogue?:true };
   /** A place name shown as a fading title card (entering a city, arriving by travel). */
   title: { readonly text: string; readonly sub?: string };
 }

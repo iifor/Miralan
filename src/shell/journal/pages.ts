@@ -1,6 +1,7 @@
 import { FISH_SPECIES, type FishKind } from '@/content/fish';
 import { SEASONS } from '@/content/seasons';
 import { SIGHTS } from '@/content/realm-sights';
+import {companyPage} from './people';
 import { rubbingFor } from '@/content/rubbings';
 import { RUINS } from '@/content/templates';
 import { chartPrint } from './atlas';
@@ -24,9 +25,8 @@ import { descriptions } from './springs';
 import { kitePlate, windMark } from '@/content/wind-kite';
 import { BRAID, WINDS, COMPASS, SKIES, windId, weave, ribbonName } from '@/world/wind-line';
 
-export const escapeText = (s:string) => s.replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';');
-export const action = (key:string,label:string,primary=false) =>
-  `<button type="button" data-act="${key}" class="${primary?'tj-primary':'tj-plain'}">${label}</button>`;
+import {action,escapeText} from './markup';
+export {action,escapeText} from './markup';
 
 export function leaves(f:FieldNotes) {
   const {book:b,who} = f;
@@ -38,6 +38,7 @@ export function leaves(f:FieldNotes) {
   if (who!=='traveller') pages.push({id:'front', name:who==='ink'?'沿脉而行':'风过村庄',note:'四洲潮线'});
   pages.push({id:'light',name:b.errand?'借一盏灯':who==='ink'?'水下微声':'檐下人家',
     note:b.letter?.opened?'两处灯火':b.letter?.to?'有一封回信':b.letter?'捎信途中':b.errand?.reply?'已有回音':b.errand?.at!==undefined?'还欠一句回话':b.errand?b.errand.village:who==='ink'?'墨池':'乡谈'});
+  if(b.friends?.length)pages.push({id:'friend',name:'同路人',note:b.friends.length+' 段闲话'});
   pages.push({id:'fish',name:'游鱼小记',note:b.fish.length?'画过 '+b.fish.length+' 种':'水边风物'});
   if (f.ctx.state.discovered.length || f.canDrift || b.stones.length)
     pages.push({id:'stone',name:b.stones.some(r=>r.light==='both')?'石上日月':'旧石残纹',note:b.stones.length?b.stones.length+' 处拓印':'旧址'});
@@ -130,9 +131,13 @@ function paperLight(f:FieldNotes) {
   const e=f.book.errand, w=f.well;
   const ink=f.who==='ink';
   const art=riverPrint(!e?(ink?'pool':'voices'):e.at===undefined?'lantern':e.at==='well'?'light':'gate');
+  const earlier=f.book.invitedBy;
+  if(!e&&earlier&&!ink)return {art,title:'还没应下的事',
+    text:escapeText(earlier.village)+'的'+escapeText(earlier.name)+'问我，愿不愿帮忙挂一盏灯。我没接，先往前走了。',
+    hint:'可以再和那人说说话。碰见别的村民，聊过两句，也能请对方和你一起扎灯。'};
   if(!e) return {art,title:ink?'墨池里有动静':'檐下有人',
     text:ink?'一缕细流在石头下打转，像在等着什么。':'田里的活计一收，街上就热闹起来。有人赶路，也有人肯停一停。',
-    hint:ink?'在墨池旁站稳，按 T 听一听。':'在有炊烟的村子，靠近空闲的居民按 T 搭话。夜里人少，白天更好找。'};
+    hint:ink?'在墨池旁站稳，按 T 听一听。':'靠近空闲的居民，轻按 T 搭话。遇见赶路的人，也可以停下脚步，长按 T 同行。白天街上人多。'};
   const name=escapeText(e.name), place=escapeText(e.village);
   const town=f.errandTown;
   const where=e.at==='well'?'井边':e.at!==undefined && town?letterSite(town,e.at):e.door?escapeText(e.door):'村门边';
@@ -141,18 +146,20 @@ function paperLight(f:FieldNotes) {
   const controls=w?'<div class="tj-cross">'+action('see-tide',f.book.solved?'照看井灯':'细看井沿刻痕')+'</div>':'';
   if(e.reply) {
     const ending=e.reply==='water'?'朝井里说了一句话。水下那盏灯轻轻晃了两晃。':
-      e.reply==='neighbour'?(e.answeredBy?escapeText(e.answeredBy):'有人')+'替我收了这句话。'+(e.at==='well'?'那天打上来的每桶水里，都有一小片灯火。':'过门的人，都会伸手碰一下灯穗。'):
+      e.reply==='neighbour'?((e.answeredBy===e.name?'另一位':'')+(e.answeredBy?escapeText(e.answeredBy):'有人'))+'替我收了这句话。'+(e.at==='well'?'那天打上来的每桶水里，都有一小片灯火。':'过门的人，都会伸手碰一下灯穗。'):
       e.id==='pool'?(e.at==='well'?'水下的灯火轻轻碰了一下灯底。':'一声在门外，一声在门里。水流接上了。'):
+      e.joint?(e.at==='well'?'井里映着一方一圆。水桶才下去，方的也圆了。':'一方一圆，两扇纸窗。人从门下走过，像带着个月亮。'):
       e.at==='well'?'井上有盏灯，井下也有一盏。风一吹，底下那盏就跑了。':'有人进门时拨了一下灯穗。原来那是在报平安。';
     if(f.book.letter || f.byLetter)return correspondence(f,place,where,ending,controls);
     return {art,title:place+'的灯还亮着',text:ending,
-      hint:'那天，'+name+'托来的纸灯留在了'+place+'的'+where+'。再路过时，看看灯穗上系着什么。'};
+      hint:(e.joint?'我和'+name+'合扎的灯':e.id==='pool'?'我捞起的纸灯':name+'托来的纸灯')+'留在了'+place+'的'+where+'。再路过时，看看灯穗上系着什么。'};
   }
   if(e.at!==undefined) return {art,title:'还欠一句回话',text:'灯挂在'+place+'的'+where+'。有风吹过，纸面沙沙响。',
     hint:(ink?'回到'+place+'的墨池，听听水声。':'找到'+(e.id==='pool'?'村里人':name)+'，也可请邻居转告。')+'还可以把话留在这座村子的井里。',
     controls,actions:(local?action('answer','向井水捎话',true):action('to-well','去井边'))+action('to-voice',ink?'去墨池回话':'找人回话',!local)};
   return {art,title:'一盏灯，挂在哪儿好？',
     text:e.id==='pool'?'池底的纸灯浮上来，两根灯穗各指一个方向。':
+      e.joint?'我邀'+name+'一起扎了盏纸灯。我剪个圆，'+name+'剪个方。灯一亮，两片剪纸就挨在了一起。':
       name+'递来一盏纸灯。「挂在村口，晚归的人认得路。要是挂在井边……我娘从前总挂在井边。」',
     hint:'在'+place+'任一村门旁按 T 挂灯，也可在村井边按 T。只有这一盏，选好就留在那里。',
     controls,actions:local?action('hang','留在这口井边',true)+action('to-gate','先去门边看看'):
@@ -184,7 +191,7 @@ function correspondence(f:FieldNotes,place:string,where:string,ending:string,cro
     tie!==undefined?'笺上系着'+ribbonName(tie):'素笺一纸';
   const art=fish?fishPrint(fish.key):spec?stonePrint(spec,'both'):tie!==undefined?
     kitePlate(tie===BRAID?weave(b)[0]!:Math.floor(tie/2),tie===BRAID?weave(b):[]):riverPrint('post');
-  const history='<details class="tj-history"><summary>当时的灯</summary><p>'+ending+'</p></details>';
+  const history='<details class="tj-history"><summary>当时的灯</summary><p>'+(e.joint?'和'+escapeText(e.name)+'合扎的灯，一方一圆。':'')+ending+'</p></details>';
   if(!to) {
     const next=f.recipient;
     const invitation=next?.id==='pool'?'一缕细流缠住了信角。':next?.id==='well'?'水面空出一小块，恰好放得下一封信。':
@@ -541,7 +548,7 @@ function winds(f:FieldNotes):Page {
     actions:(air?action('wind-fly','迎风放鸢',true):'')+action('wind-back','翻回前页')};
 }
 
-type Page = {
+export type Page = {
   title:string; text:string; hint:string; art:string; actions?:string; controls?:string; caption?:string; puzzle?:boolean;
 };
 export function pageFor(f:FieldNotes,id:Thread,offsets:readonly number[],help=false):Page {
@@ -549,6 +556,7 @@ export function pageFor(f:FieldNotes,id:Thread,offsets:readonly number[],help=fa
   switch(id){
     case 'tide': return tide(f,offsets,help);
     case 'light': return paperLight(f);
+    case 'friend': return companyPage(f);
     case 'stone': return textForStone(f);
     case 'echo': return echoes(f);
     case 'front': return frontier(f);

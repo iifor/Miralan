@@ -283,12 +283,14 @@ describe('faction controls', () => {
   it('shows only goals for the current role and keeps travellers out of combat', () => {
     const traveller = controlsGuide(null, undefined, false, true);
     expect(traveller).toContain('选择身份');
+    expect(traveller).toContain('和赶路的人同行');
     expect(traveller).not.toMatch(/战斗|修复祭坛|切换装备/);
     const villager = controlsGuide(null, undefined, false);
     expect(villager).toContain('守好村子');
     expect(villager).toContain('修复祭坛');
     const ink = controlsGuide(STARTING_INK_MODEL, undefined, true);
     expect(ink).toContain('留住墨池和墨泉的回应');
+    expect(ink).not.toContain('和赶路的人同行');
     expect(ink).not.toContain('修复祭坛');
   });
 });

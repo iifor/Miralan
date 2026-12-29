@@ -73,6 +73,8 @@ export function twinPrint(sun:boolean, dark:boolean, a:number, b:number, lit:boo
 }
 
 const plates={
+  summerDay:['walk',0,'柳荫下的同路人'],autumnDay:['walk',1,'秋日走过石桥'],moonWalk:['walk',2,'挑灯夜行'],
+  springDay:['lanes',0,'花树下的同路人'],winterDay:['lanes',1,'寒日炊烟'],winterNight:['lanes',2,'冬夜的山路'],
   land:['river',0,'河湾边的村子'],front:['river',0,'河湾边的村子'],
   light:['river',1,'井畔纸灯'],echo:['river',1,'井畔纸灯'],stone:['river',2,'野外碑林'],
   voices:['village',0,'檐下说话的街坊'],pool:['village',1,'墨池里的一圈涟漪'],lantern:['village',2,'一盏垂着双穗的纸灯'],
@@ -152,7 +154,7 @@ export function fishPrint(key?:FishKind) {
   </g>`,s.name+' · 水边写生');
 }
 
-function inkCut(cut: Cut, pigment:string) {
+export function inkCut(cut: Cut, pigment:string) {
   const lines=cut.strokes?.map(line=>'<polyline points="'+line.map(p=>p.join(',')).join(' ')+'" fill="none" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" stroke="'+pigment+'"/>').join('')??'';
   const spots=cut.spots?.map(([x,y,r])=>`<ellipse cx="${x}" cy="${y}" rx="${r*.92}" ry="${r}" fill="${pigment}"/>`).join('')??'';
   return lines+spots;

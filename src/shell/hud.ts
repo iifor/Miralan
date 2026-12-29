@@ -113,6 +113,7 @@ export class Hud implements System {
   private lastSlotsIndex = -1;
   private lastSlotsCount = -1;
   private lastToolLine = '';
+  private spoken?:{line:string;until:number;x:number;z:number;scene:unknown;hp:number};
 
   constructor(
     private readonly ctx: GameContext,
@@ -161,7 +162,13 @@ export class Hud implements System {
       travellerHint: q('travellerHint'),
     };
     this.release.push(
-      ctx.events.on('toast', ({ text, seconds, once }) => {
+      ctx.events.on('toast', ({ text, seconds, once,dialogue }) => {
+        if(dialogue){
+          const {x,z}=ctx.player.position;
+          this.spoken={line:text,until:ctx.state.clock+(seconds??6),x,z,scene:this.scenes.active,hp:ctx.combat.hp};
+          this.nextSyncAt=-Infinity;
+          return;
+        }
         // a lesson already learned is not repeated
         if (once && !lesson(once)) return;
         this.toast(text, seconds);
@@ -222,10 +229,12 @@ export class Hud implements System {
   }
 
   /** Game-owned text whose key names are drawn as keycaps. */
-  private setKeys(key: string, el: HTMLElement, text: string): void {
-    if (this.cache.get(key) === text) return;
-    this.cache.set(key, text);
-    el.innerHTML = keycaps(text);
+  private setKeys(key: string, el: HTMLElement, text: string,voice?:string): void {
+    const entry=voice?voice+'\u0000'+text:text;
+    if (this.cache.get(key) === entry) return;
+    this.cache.set(key, entry);
+    el.classList.toggle('tj-speaking',!!voice);
+    el.innerHTML=(voice?'<span class="tj-voice">'+keycaps(voice)+'</span>':'')+keycaps(text);
   }
 
   private flash(el: HTMLElement, cls: string, ms: number): void {
@@ -516,18 +525,30 @@ export class Hud implements System {
           ? `${talk}\n${promptText}` : `${promptText}\n${talk}`;
       if (alt && holding === 'secondary') promptText = alt;
     }
-    if (flight) promptText = '';
-    const aside = !arena && (flight || !focused?.talk?.label()) && this.objectives.field?.prompt;
+    const walking=this.objectives.field?.company?.active;
+    const said=this.spoken,feet=this.ctx.player.position;
+    if(said && (flight||walking||!alive||arena||this.ctx.input.suspended||scene!==said.scene||
+      hp<said.hp||t<this.attackUntil||said.until<this.ctx.state.clock||Math.hypot(feet.x-said.x,feet.z-said.z)>3.2))
+      this.spoken=undefined;
+    if (flight || walking) promptText = '';
+    let aside = !arena && (flight || walking || !focused?.talk?.label()) && this.objectives.field?.prompt;
+    let speech=this.spoken?.line;
+    if(walking && aside && aside.includes('\n')){
+      const split=aside.indexOf('\n');
+      speech=aside.slice(0,split);
+      aside=aside.slice(split+1);
+    }
     this.el.prompt.classList.toggle('tj-wind', !!flight && !flight.reel.flying);
     if (flight) this.el.prompt.style.setProperty('--tj-pull', (flight.reel.draw * 100).toFixed(1) + '%');
     const { retreat, awaitingRise } = this.ctx.combat;
     const atLamp = !!focused && focused.pos === this.ctx.scenes.ferry?.pos;
-    this.el.prompt.classList.toggle('tj-prompt', !!awaitingRise || !!retreat || atLamp || (!!aside && !promptText));
+    if(awaitingRise||retreat||(!walking && promptText && focused?.talk?.label()))speech=undefined;
+    this.el.prompt.classList.toggle('tj-prompt', !!speech || !!awaitingRise || !!retreat || atLamp || (!!aside && !promptText));
     if (aside) promptText = promptText ? `${promptText}\n${aside}` : aside;
     if (awaitingRise) promptText = retreat ? 'Enter · 原地再战\nY · 退到村门外' : 'Enter · 准备好再起身';
     else if (retreat) promptText = retreat === 'chosen' ? '起身后退到村门外' :
       alive ? 'Y · 趁保护还在，退到村门外' : 'Y · 退到村门外　不按则原地起身';
-    this.setKeys('prompt', this.el.prompt, promptText);
+    this.setKeys('prompt', this.el.prompt, promptText,speech);
   }
 
   dispose(): void {
