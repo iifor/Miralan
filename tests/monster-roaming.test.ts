@@ -48,6 +48,21 @@ it('walks, pauses and chooses fresh destinations near home without an enemy', ()
   group.dispose();
 });
 
+it('passes an idle passenger, then notices them when the ferry light goes out', () => {
+  const { h, group } = setup();
+  h.place(0, 0, 0);
+  h.ctx.state.observing = false;
+  Object.assign(h.ctx.scenes, { ferry: { city: 'c0_0', name: '小城', pos: new THREE.Vector3(), yaw: 0 } });
+  group.spawn(enemyIndex('blot'), new THREE.Vector3(2, 0, 0), { tag: 'roaming' });
+  h.run(70, (dt) => group.update(dt));
+  expect(h.count('player:hurt')).toBe(0);
+  expect(h.count('monster:bite')).toBe(0);
+  Object.assign(h.ctx.scenes, { ferry: undefined });
+  h.run(12, (dt) => group.update(dt));
+  expect(h.count('player:hurt')).toBeGreaterThan(0);
+  group.dispose();
+});
+
 it('advances from an outlying post to the square without following a player', () => {
   const { h, group } = setup();
   group.spawn(enemyIndex('blot'), new THREE.Vector3(48, 0, 0), {

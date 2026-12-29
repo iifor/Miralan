@@ -65,11 +65,21 @@ function* roads(layout:CityLayout) {
  * An undecided probe pins its chunks every frame until all of them are ready. */
 export class GateLanding {
   private readonly route: ReturnType<typeof roads>;
-  private next:ReturnType<ReturnType<typeof roads>['next']>;
+  private next:IteratorResult<{x:number;z:number;yaw:number},void>;
   private body=makeBody(new Vector3(),TUNING.player.halfWidth,TUNING.player.height);
   constructor(private layout:CityLayout){
     this.route=roads(layout);
     this.next=this.route.next();
+  }
+  /** Rebuild only the lamp. Never move a player based on a local bookmark.
+   * Recompute the precise surface from the current layout and terrain. */
+  recall(land:Pick<Wilderness,'heightAt'|'townAt'>,physics:PhysicsWorld,p:Vector3,stop:{x:number;z:number}){
+    for(const {x,z,yaw} of roads(this.layout)){
+      if(x!==stop.x || z!==stop.z)continue;
+      if(land.townAt(x,z,ARRIVAL_CLEARANCE))return;
+      const pos=this.support(land,physics,x,z);
+      if(pos && pos.distanceTo(p)<=FERRY_FADE)return {city:this.layout.id,name:this.layout.name,pos,yaw};
+    }
   }
   advance(
     land:Pick<Wilderness,'townAt'|'heightAt'>,physics:PhysicsWorld,

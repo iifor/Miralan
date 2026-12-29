@@ -32,6 +32,7 @@ import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
 import { dayHours } from '@/engine/render/daylight';
 import { npcBattles, Regroup, type NpcFighter, type NpcEnemy } from './npc-combat';
+import { cycleLength } from './ink-animal';
 import { MonsterFigures, type Pose } from './monster-figure';
 import { MonsterContacts } from './monster-contacts';
 
@@ -762,6 +763,9 @@ export class MonsterGroup implements TargetSource {
   update(dt: number): void {
     const { player, combat } = this.ctx;
     const playerPos = player.position;
+    // Someone waiting for the next ferry is a bystander. They are still
+    // present in physics, and shelter ends on their first attack.
+    const waiting = !!this.ctx.scenes.ferry;
     this.plans = 0;
     this.pathFrame++;
     for (const m of this.monsters) {
@@ -846,7 +850,7 @@ export class MonsterGroup implements TargetSource {
         };
         const playerDist = Math.sqrt(playerDistSq);
         // An unnoticed player who has not attacked is only the fallback target.
-        let best = !this.ctx.state.observing && combat.alive && !combat.infected &&
+        let best = !waiting && !this.ctx.state.observing && combat.alive && !combat.infected &&
           (m.grudges.has('player') || playerDist < aggroRange) ? score('player', playerDist) : -Infinity;
         let victim: NpcFighter | undefined;
         const consider = (p: NpcFighter | undefined, noticed: boolean) => {
@@ -871,7 +875,7 @@ export class MonsterGroup implements TargetSource {
       }
       const pp = m.victim?.position ?? playerPos;
       const eye = m.victim?.eye ?? player.eye;
-      const targetAlive = m.victim ? m.victim.alive : !this.ctx.state.observing && combat.alive && !combat.infected;
+      const targetAlive = m.victim ? m.victim.alive : !waiting && !this.ctx.state.observing && combat.alive && !combat.infected;
       const angry = m.grudges.has(m.victim ?? 'player');
       const reach = angry ? Infinity : aggroRange * 2.5;
       const damageTarget = (amount: number) =>
@@ -1129,7 +1133,9 @@ export class MonsterGroup implements TargetSource {
             ? Math.atan2(beforeX - b.pos.x, beforeZ - b.pos.z)
             : m.yaw;
       m.yaw += wrapAngle(want - m.yaw) * Math.min(1, stepDt * 10);
-      m.walk += moving * stepDt * (def.attack.kind === 'spit' ? 2.6 : def.attack.kind === 'lunge' ? 4.6 : 3.4);
+      const stride=cycleLength(def.key);
+      m.walk += moving * stepDt * (stride ? 2*Math.PI/(def.height*stride) :
+        def.attack.kind === 'spit' ? 2.6 : def.attack.kind === 'lunge' ? 4.6 : 3.4);
     }
     this.planPaths();
     for (let i = this.monsters.length - 1; i >= 0; i--) {
@@ -1265,7 +1271,8 @@ export class MonsterGroup implements TargetSource {
       // distance from the spit to the player's body (feet to eye)
       const pp = s.victim?.position ?? player.position;
       const y = THREE.MathUtils.clamp(s.pos.y, pp.y, s.victim?.eye.y ?? player.eye.y);
-      const hitPlayer = (!!s.victim || !this.ctx.state.observing) && Math.hypot(s.pos.x - pp.x, s.pos.y - y, s.pos.z - pp.z) < 0.6;
+      const hitPlayer = (!!s.victim || (!this.ctx.state.observing && !this.ctx.scenes.ferry)) &&
+        Math.hypot(s.pos.x - pp.x, s.pos.y - y, s.pos.z - pp.z) < 0.6;
       if (hitPlayer && !wall) {
         if (s.victim) s.victim.damage(s.damage, s.attacker);
         else combat.damagePlayer(s.damage, s.attacker?.position, { inkMonster: true });

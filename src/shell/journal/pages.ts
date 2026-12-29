@@ -403,7 +403,7 @@ function frontier(f:FieldNotes) {
     f.night?'今夜留在井边，等一等第一缕炊烟。':'走进巷子，和回来的人打个招呼吧。'):'';
   const instruction=visit?(visit.city===here?'走到坛边':'回'+escapeText(visit.village)+'的坛边')+'，按 T 对照旧记。':
     pin?.aim==='gate'?(pin.city===here?'走上高柱围成的石台，长按 E 看看渡口。':'到高柱下的传送阵长按 E，自己选一处落脚。'):
-    ferry?'走近渡灯，长按 E 就能换乘。再往前走一段，灯就熄了。进城前，先看清谁守着城门。':
+    ferry?'渡灯还亮着，附近的'+(ink?'守卫':'墨怪')+'不会追你。灯边长按 E 换乘。出手或走远，灯就熄了。':
     progress||rest||(ink?inkStep:brightStep);
   return {art:region?chartPrint(wilderness.planet!,player.position,counts,region.name):riverPrint('front'),
     title:report?(report.after?.revisited?'再到':'此刻的')+escapeText(report.village):

@@ -165,8 +165,10 @@ export class TravelAltar {
           if (offersBaptism()) return null;
           if (ctx.state.observing) return recovered() ? '村庄祭坛' : '村庄墨池';
           if (recovered() || ctx.state.infectedAt) {
-            const label = defenceLabel(recovered() ? '祭坛' : '墨池', strongholdThreats(ctx, physics, at, !!ctx.state.infectedAt));
+            const threat = strongholdThreats(ctx, physics, at, !!ctx.state.infectedAt);
             const route = action.label();
+            const site = recovered() ? '祭坛' : '墨池';
+            const label = route && !threat.count ? (recovered() ? '祭坛安稳' : '墨池仍有回应') : defenceLabel(site, threat);
             return label + (route ? ' · ' + route : '');
           }
           const p = progress();

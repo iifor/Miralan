@@ -40,7 +40,7 @@ export class WellGarrison {
     this.player = {
       physics, position: ctx.player.position, radius: 0.4,
       alive: () => !ctx.state.observing && ctx.scenes.active.physics === physics && ctx.combat.alive && !ctx.arena?.inside &&
-        !ctx.player.flying && this.inside(ctx.player.position),
+        !ctx.player.flying && !ctx.scenes.ferry && this.inside(ctx.player.position),
       damage: (amount, from) => ctx.combat.damagePlayer(amount, from, { melee: true }),
     };
   }

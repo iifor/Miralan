@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext, GameScene, InteractionAction, SceneApi, System } from '@/game/types';
 import type { PlayerSave } from '@/world/state';
+import type { KeyValue } from '@/world/store';
 import { type Entrance, townDistance } from '@/world/wilderness/generator';
 import { continentGateById, continentGatesOf, hasGrandGate } from '@/world/planet/continent-gates';
 import { townSubtitle, wildernessPlaceAt } from '@/world/wilderness/place-names';
@@ -92,16 +93,29 @@ export class SceneManager implements SceneApi, System {
   } | null = null;
   private releaseFerry?:()=>void;
   ferry?:FerryLamp;
+  private readonly stopShelter: (() => void)[];
   private readonly stopTravel: () => void;
 
   constructor(
     private readonly ctx: GameContext,
     readonly wild: WildScene,
     private readonly makeCity: CityFactory,
+    private readonly kv?: KeyValue | null,
   ) {
     this.active = wild;
+    // A single, visible rule for both sides. No general immunity, no
+    // change to player duels and no way to walk back and reset the truce.
+    const depart = () => { if (this.ferry) this.leaveFerry(); };
+    this.stopShelter = [
+      ctx.events.on('player:attack', depart),
+      ctx.events.on('ink:attack', ({remote}) => { if (!remote) depart(); }),
+      ctx.events.on('player:died', depart),
+    ];
     this.stopTravel = ctx.events.on('player:hurt', () => {
-      if (this.transfer && !this.transfer.placed) this.cancelTravel();
+      if (this.transfer && !this.transfer.placed) {
+        this.cancelTravel();
+        if (this.ctx.combat.alive) this.ctx.events.emit('toast', { text: '受击打断了传送，先找个安全的地方。' });
+      }
       else this.veil.show(0);
     });
     ctx.renderer.scene.add(wild.root);
@@ -254,6 +268,7 @@ export class SceneManager implements SceneApi, System {
 
   enterInstance(scene: GameScene, at: { pos: THREE.Vector3; yaw: number }): void {
     if (this.instance !== scene) {
+      this.leaveFerry();
       if (this.transfer) this.cancelTravel();
       this.city = null;
       this.instance = scene;
@@ -598,7 +613,7 @@ export class SceneManager implements SceneApi, System {
       },
       label: () => {
         if (key === 'E' && isGrand && continentGatesOf(this.ctx.wilderness).length > 1) {
-          return `长按 ${key} 开启大城跨洲传送阵${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
+          return `长按 ${key} 跨洲传送${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
         }
         if (key === 'E') {
           const options = choices();
@@ -637,7 +652,28 @@ export class SceneManager implements SceneApi, System {
     this.veil.show(0);
   }
 
-  private leaveFerry() {
+  private get ferryKey() {
+    return 'miralan:ferry:' + this.ctx.state.id + ':' + this.ctx.state.seed;
+  }
+
+  private recallFerry(): void {
+    let stop: {city: string; x: number; z: number} | null;
+    try { stop = JSON.parse(this.kv?.getItem(this.ferryKey) ?? 'null'); }
+    catch { return; }
+    const p = this.ctx.player.position;
+    if (!stop || typeof stop.city !== 'string' || !Number.isFinite(stop.x) || !Number.isFinite(stop.z) ||
+        Math.hypot(p.x - stop.x, p.z - stop.z) > FERRY_FADE) return;
+    const gate = continentGateById(this.ctx.wilderness, stop.city);
+    if (!gate || townDistance(gate.entrance,p.x,p.z)>380) return;
+    const layout = this.ctx.cities.layout(gate.entrance);
+    const lamp = new GateLanding(layout).recall(this.ctx.wilderness,this.wild.physics,p,stop);
+    if (lamp) this.leaveLight(lamp);
+  }
+
+  private leaveFerry(keep = false) {
+    if (this.ferry && !keep) {
+      try { this.kv?.removeItem(this.ferryKey); } catch { /* Optional personal bookmark. */ }
+    }
     this.releaseFerry?.();
     this.releaseFerry=undefined;
     this.ferry=undefined;
@@ -646,12 +682,14 @@ export class SceneManager implements SceneApi, System {
   private leaveLight(at:FerryLamp) {
     const {player,combat,events,interactions}=this.ctx;
     this.ferry=at;
+    try { this.kv?.setItem(this.ferryKey, JSON.stringify({city:at.city,x:at.pos.x,z:at.pos.z})); }
+    catch { /* The lamp still works for the rest of this session. */ }
     const ready=()=>this.ferry===at && !this.transfer && combat.alive && player.grounded && !player.resting &&
       !player.gettingUp && !player.flying && !player.gliding && player.position.distanceTo(at.pos)<=FERRY_REACH;
     let progress=0;
     this.releaseFerry=interactions.add({
       scene:'wild',pos:at.pos,radius:FERRY_REACH,holdSeconds:.9,canHold:ready,
-      label:()=>this.transfer?null:'长按 E 在渡灯换乘'+(progress?' · '+Math.floor(100*progress)+'%':''),
+      label:()=>this.transfer?null:'长按 E 换乘'+(progress?' · '+Math.floor(100*progress)+'%':' · 出手或走远，灯灭'),
       onHold:v=>{progress=v;},
       activate:()=>{if(ready())events.emit('travel:picker',{atGate:true,from:at.city});},
     });
@@ -726,7 +764,7 @@ export class SceneManager implements SceneApi, System {
       t.time = 0.5;
       if(gate)this.ctx.events.emit('gate:arrived',{city:gate.id,name:target.name,outside:!!ferry});
       this.ctx.events.emit('title', { text: target.name+(ferry?'外':''),
-        ...(ferry?{sub:'城中有守卫 · 渡灯可换乘，走远后熄灭'}:{}) });
+        ...(ferry?{sub:'灯边可歇脚 · 出手或走远，灯灭'}:{}) });
     }
     if (t.time >= 1.15) this.cancelTravel();
   }
@@ -753,6 +791,7 @@ export class SceneManager implements SceneApi, System {
       }
     }
     this.place({ pos, yaw: save.yaw }, 'saved');
+    if (this.active === this.wild) this.recallFerry();
     this.emitEntered();
   }
 
@@ -830,7 +869,8 @@ export class SceneManager implements SceneApi, System {
 
   dispose(): void {
     this.stopTravel();
-    this.leaveFerry();
+    for (const stop of this.stopShelter) stop();
+    this.leaveFerry(true);
     this.veil.dispose();
     this.transfer = null;
     this.city = null;

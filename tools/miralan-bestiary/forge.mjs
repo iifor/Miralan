@@ -46,5 +46,6 @@ export function act(b,motion,n=32){
     const name=short(label);
     const steps=typeof n==='function'?n(name,duration):max(n,Math.ceil(duration*n));
     b.add(label,duration,steps,(frame,u,w)=>motion(frame,name,u,w,duration));
+    b.clips.at(-1).seconds=duration;
   }
 }

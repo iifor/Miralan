@@ -2,11 +2,12 @@
 // which ink-material.ts reads to darken what the sun cannot see.
 //
 // Performance architecture:
-// 1. Depth-only proxy pass with zero `discard` or texture reads, keeping hardware Early-Z active.
+// 1. The depth-only pass never samples textures or discards pixels in its fragment shader.
 // 2. Static/dynamic separation: static terrain, buildings and trees are cached in `staticRt` and
 //    blitted into `rt` via WebGL2 `blitFramebuffer`, so only dynamic SkinnedMeshes redraw per frame
 //    until the camera moves past STATIC_REUSE_RADIUS or STATIC_TTL_MS elapses.
 import * as THREE from 'three';
+import { crowdVertex } from './ink-bestiary';
 import { crownWindGLSL } from './crown-wind';
 import { shared, SHADOW_ONLY_LAYER } from './ink-material';
 
@@ -17,10 +18,17 @@ const shadowVert = /* glsl */ `
 uniform vec2 uWind;
 uniform float uTime;
 ${crownWindGLSL}
+#if defined(USE_INSTANCING) && !defined(USE_INSTANCING_COLOR) && !defined(USE_SKINNING)
+  #define BONE_CROWD
+#endif
+${crowdVertex}
 void main() {
   #include <skinbase_vertex>
   #include <begin_vertex>
   #include <skinning_vertex>
+  #ifdef BONE_CROWD
+    if (skinWeight.x>0.) transformed = vec4(transformed,1.)*crowdSkin();
+  #endif
   vec4 world = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
     if (aGrowth > 0.0) world.xyz = treeForm(transformed);
@@ -92,6 +100,7 @@ export class SunShadows {
     uniforms: {
       uWind: shared.uWind,
       uTime: shared.uTime,
+      uVatTex: { value: null },
     },
     vertexShader: shadowVert,
     fragmentShader: shadowFrag,
@@ -104,7 +113,9 @@ export class SunShadows {
 
   constructor(reversed = false) {
     // The depth material is shared with non-tree instanced geometry.
-    Object.assign(this.material.defaultAttributeValues, { aGrowth: [0] });
+    Object.assign(this.material.defaultAttributeValues, {
+      aGrowth: [0], aCrownFlex: [0], skinIndex:[0,0,0,0], skinWeight:[0,0,0,0], aVatAnim:[0,0,0,0]
+    });
     this.cam.layers.enable(SHADOW_ONLY_LAYER);
     const main = makeShadowTarget(reversed);
     this.rt = main.rt;

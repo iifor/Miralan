@@ -212,6 +212,7 @@ export async function startOpenWorld(opts: {
     ctx,
     wild,
     (entrance, layout, physics) => new CityScene(ctx, entrance, layout, physics, homecomings),
+    opts.spectate || opts.aiPlayer ? null : opts.kv,
   );
   ctx.scenes = scenes;
   const weapons = new WeaponSlot(ctx);

@@ -166,6 +166,14 @@ export function save(folder, b, layers, clips) {
             { range: true },
           ),
         );
+      // The game's motion catalogue reads JSON without decoding the
+      // buffers. Preserve its original seconds when they round to exactly
+      // the same FLOAT endpoint as the actual keyframe.
+      if (clip.seconds != null) {
+        const input=accessors[times.get(key)];
+        if(Math.fround(clip.seconds)!==Math.fround(input.max[0]))throw Error('Mismatched clip length '+clip.name);
+        input.max[0]=clip.seconds;
+      }
       const output = access(Float32Array.from(keys.flatMap((k) => k[1])), path === 'rotation' ? 4 : 3);
       const sampler = samplers.push({ input: times.get(key), output, interpolation: 'LINEAR' }) - 1;
       channels.push({ sampler, target: { node: lookup.get(joint), path } });

@@ -107,6 +107,7 @@ export function makeBlob(key){
   if(!profile)throw Error(key);
   const [w,d,h,base,light,form]=profile;
   b.joint(head,[0,.381*h,.051],body);
+  b.extras.stride=1.089;
   b.secondary=[];
   b.params={w,h,d,base,light};
   form(b,opts=>drop(b,{...b.params,...opts}));

@@ -300,7 +300,7 @@ export function chosenObjective(f:FieldNotes, s:Situation, fallback: Objective):
   if (focus==='roam') return {text:'',target:null};
   const ferry=f.ctx.scenes.ferry;
   if(ferry && (focus==='auto'||(focus==='front'&&!b.crossing))){
-    return {text:ferry.name+'外 · 往城里走，或在渡灯边换乘',target:null};
+    return {text:ferry.name+'外 · '+(distance(ferry.pos,f.ctx.player.position)>4?'走近渡灯可换乘':'可在灯边歇脚，或往城里走'),target:null};
   }
   if(focus==='spring')return followSpring(f);
   if(f.justRestored && !b.crossing && (focus==='auto'||focus==='front')){

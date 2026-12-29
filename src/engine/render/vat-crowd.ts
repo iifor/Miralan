@@ -5,7 +5,9 @@
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { GLTF } from './gltf-loader';
-import { color } from '@/content/palette';
+import { color, MAX_COLORS } from '@/content/palette';
+import { meltProgress } from './ink-bestiary';
+import { bakeBoneCrowd, type BoneFrames } from './bone-crowd';
 import { ALWAYS_COLOR } from './geometry-builder';
 import { makeVatAnimalMaterial, NO_SHADOW_LAYER } from './ink-material';
 
@@ -22,6 +24,7 @@ export interface VatTemplate {
   readonly rowsPerFrame: number;
   readonly restHeight: number;
   readonly clipDurations: readonly [number, number, number];
+  readonly bones?: BoneFrames;
 }
 
 function pickClip(clips: readonly THREE.AnimationClip[], patterns: readonly RegExp[]): THREE.AnimationClip | undefined {
@@ -36,7 +39,7 @@ const templateCache = new WeakMap<GLTF, VatTemplate | null>();
 
 /** Bake Idle / Walk / Run skinned vertex positions of `gltf` into a single VAT DataTexture. */
 export function bakeVatTemplate(key: string, gltf: GLTF): VatTemplate | null {
-  if (templateCache.has(key ? gltf : gltf)) return templateCache.get(gltf) ?? null;
+  if (templateCache.has(gltf)) return templateCache.get(gltf) ?? null;
   const model = clone(gltf.scene);
   const mixer = new THREE.AnimationMixer(model);
   const clips = gltf.animations;
@@ -64,6 +67,12 @@ export function bakeVatTemplate(key: string, gltf: GLTF): VatTemplate | null {
   const restHeight = Math.max(0.05, bounds.max.y - bounds.min.y);
   const centerX = (bounds.min.x + bounds.max.x) * 0.5;
   const centerZ = (bounds.min.z + bounds.max.z) * 0.5;
+
+  if (meshes.length===1&&meshes[0] instanceof THREE.SkinnedMesh&&model.getObjectByName('Body')?.userData.inkForm) {
+    const baked=bakeBoneCrowd(model,meshes[0],mixer,clips,bounds);
+    templateCache.set(gltf,baked);
+    return baked;
+  }
 
   // Merge all sub-meshes into one flat BufferGeometry with stable vertex indices.
   let totalVerts = 0;
@@ -239,7 +248,19 @@ export class VatCrowdBatch {
     geo.setAttribute('aVatAnim', this.animAttr);
     const mesh = new THREE.InstancedMesh(geo, this.template.material, cap);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.layers.set(NO_SHADOW_LAYER);
+    if(this.template.bones){
+      mesh.userData.characterFigure=true;
+      mesh.onBeforeRender=(_renderer,_scene,_camera,_geometry,material)=>{
+        // The sun uses a shared depth-only material. Match the exact skin
+        // of this batch without changing the following batch's pose.
+        if(material===this.template.material||!(material instanceof THREE.ShaderMaterial))return;
+        const tex=material.uniforms.uVatTex;
+        if(tex){
+          tex.value=this.template.texture;
+          material.uniformsNeedUpdate=true;
+        }
+      };
+    }else mesh.layers.set(NO_SHADOW_LAYER);
     mesh.frustumCulled = false;
     mesh.count = 0;
     mesh.visible = false;
@@ -248,6 +269,7 @@ export class VatCrowdBatch {
 
   private grow(): void {
     const nextCap = this.capacity * 2;
+    const origin=this.mesh.position;
     const oldMatrices = this.mesh.instanceMatrix.array as Float32Array;
     const nextAnim = new Float32Array(nextCap * 4);
     nextAnim.set(this.animData);
@@ -259,6 +281,7 @@ export class VatCrowdBatch {
     this.mesh.dispose();
     this.capacity = nextCap;
     this.mesh = this.createMesh(nextCap);
+    this.mesh.position.copy(origin);
     (this.mesh.instanceMatrix.array as Float32Array).set(oldMatrices);
     this.parent.add(this.mesh);
   }
@@ -278,8 +301,35 @@ export class VatCrowdBatch {
     phase: number,
     flash = 0,
     dying = -1,
+    motion?: {clip:string;phase:number;previous:string;previousPhase:number;previousWeight:number},
+    colors?:readonly number[],
   ): void {
     if (this.used >= this.capacity) this.grow();
+    const rig=this.template.bones;
+    if(rig){
+      const idx=this.used++;
+      if(!idx)this.mesh.position.set(x,y,z);
+      const hover=rig.hover*height;
+      const melt=motion?meltProgress(dying):0;
+      const size=(height-hover)/this.template.restHeight;
+      const sy=1-.988*melt;
+      const sx=1+.141*melt;
+      _pos.set(x,y+hover*(1-Math.max(0,dying))*sy,z).sub(this.mesh.position);
+      _quat.setFromAxisAngle(_up,yaw+Math.PI);
+      _scale.set(size*sx,size*sy,size*sx);
+      this.mesh.setMatrixAt(idx,_mat.compose(_pos,_quat,_scale));
+      const k=idx*4;
+      const name=motion?.clip??(dying>=0?'Death':clipIndex===0?'Idle':clipIndex===1?'Walk':'Run');
+      const spec=rig.clips[name]!;
+      const prev=motion?rig.clips[motion.previous]!:spec;
+      const sample=motion?.phase??(dying>=0?Math.min(.99999,dying):phase-Math.floor(phase));
+      this.animData[k]=spec.first+sample*spec.steps;
+      this.animData[k+1]=prev.first+(motion?.previousPhase??0)*prev.steps;
+      this.animData[k+2]=motion?.previousWeight??0;
+      const first=colors?.[0]??color('green');
+      this.animData[k+3]=first+MAX_COLORS*((colors?.[1]??first)+MAX_COLORS*flash);
+      return;
+    }
     const s = height / this.template.restHeight;
     _pos.set(x, y, z);
     _quat.setFromAxisAngle(_up, yaw);

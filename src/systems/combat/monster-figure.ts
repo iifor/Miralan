@@ -11,6 +11,7 @@ import type { EnemyDef } from '@/content/enemies';
 import type { RestMotion } from '@/world/net/protocol';
 import { FigureRenderer, type Part, rigTop } from '@/systems/figures/figure';
 import { buildBrute, buildSpitter, NECK, type Rig } from './ink-creatures';
+import { BeastMotion,bestiaryCycle } from './bestiary-motion';
 import { bakeVatTemplate, VatCrowdBatch } from '@/engine/render/vat-crowd';
 import { animalTemplate, isInkAnimal, InkAnimal, type InkAnimalKey } from './ink-animal';
 
@@ -337,6 +338,8 @@ export class MonsterFigures {
   private figures?: FigureRenderer;
   private readonly animals = new Map<InkAnimalKey, { instances: InkAnimal[]; used: number }>();
   private readonly vatBatches = new Map<InkAnimalKey, VatCrowdBatch>();
+  private readonly phases = new Map<number,BeastMotion>();
+  private readonly visibleActors = new Set<number>();
   private animalClones = 0;
   private vatBakes = 0;
   private animalsUsed = 0;
@@ -356,6 +359,7 @@ export class MonsterFigures {
   }
 
   begin(): void {
+    this.visibleActors.clear();
     this.animalClones = 0;
     this.vatBakes = 0;
     this.animalsUsed = 0;
@@ -369,6 +373,18 @@ export class MonsterFigures {
     if (nativeModel) {
       const source = animalTemplate(def.key);
       if (source) {
+        const cycle=bestiaryCycle(source);
+        let motion:BeastMotion|undefined;
+        if(cycle&&p.worldActor!==undefined&&!p.clipName){
+          const id=p.worldActor;
+          this.visibleActors.add(id);
+          motion=this.phases.get(id);
+          if(motion?.cycle!==cycle){
+            motion=new BeastMotion(cycle,id);
+            this.phases.set(id,motion);
+          }
+          motion.update(p);
+        }
         const activeCombat = p.attack >= 0 || p.hurt > 0 || p.dying >= 0;
         const useSkinned =
           p.nativeOnly ||
@@ -397,17 +413,18 @@ export class MonsterFigures {
           if (animal) {
             pool.used++;
             this.animalsUsed++;
-            animal.setShadow(distanceSquared <= ANIMAL_SHADOW_DIST_SQ);
+            animal.setShadow(!!cycle || distanceSquared <= ANIMAL_SHADOW_DIST_SQ);
             if (p.localEyes) animal.firstPersonAnchor();
             animal.pose(
-              { ...p, nativeOnly: true },
+              { ...p, nativeOnly: true, motion },
               (p.height ?? def.height) * (p.emergence ?? 1),
               undefined,
               distanceSquared,
             );
             return animal;
           }
-        } else {
+        }
+        if (!p.nativeOnly && (!useSkinned || cycle)) {
           // Distant or excess horde member: draw via single-draw-call GPU-instanced VAT batch.
           let batch = this.vatBatches.get(def.key);
           if (!batch && this.vatBakes < MAX_VAT_BAKES_PER_FRAME) {
@@ -431,6 +448,7 @@ export class MonsterFigures {
               phase,
               p.flash ? 1 : 0,
               p.dying,
+              motion,p.colors,
             );
             return;
           }
@@ -475,6 +493,7 @@ export class MonsterFigures {
   }
 
   end(): void {
+    for(const id of this.phases.keys())if(!this.visibleActors.has(id))this.phases.delete(id);
     for (const { instances, used } of this.animals.values())
       for (let i = used; i < instances.length; i++) instances[i]!.root.visible = false;
     for (const batch of this.vatBatches.values()) batch.end();
@@ -485,6 +504,7 @@ export class MonsterFigures {
     for (const { instances } of this.animals.values()) for (const animal of instances) animal.dispose();
     for (const batch of this.vatBatches.values()) batch.dispose();
     this.vatBatches.clear();
+    this.phases.clear();
     this.figures?.dispose();
     this.ink?.dispose();
     this.animalInk?.dispose();

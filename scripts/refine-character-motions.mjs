@@ -64,6 +64,8 @@ async function refine(file) {
   const bytes = readFileSync(file),
     end = 20 + bytes.readUInt32LE(12);
   const doc = JSON.parse(bytes.toString('utf8', 20, end));
+  // These rigs already have authored planting, recoil and collapse.
+  if (/^Miralan · (ink beasts|wildlife)$/.test(doc.asset?.generator)) return [];
   const creature = /[\\/](wild|countryside)[\\/]|[\\/]ink-/.test(file);
   const contactMotion = (name) =>
     creature && /(?:^|[_| ])(?:idle|fly(?:ing)?|attack|hit|run|walk|jump|gallop)$/i.test(name);

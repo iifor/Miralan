@@ -489,7 +489,7 @@ export class InfectionSystem implements System {
           position: player.position,
           radius: 0.45,
           physics: scene.physics,
-          alive: () => !!combat.infected && combat.alive,
+          alive: () => !!combat.infected && combat.alive && !this.ctx.scenes.ferry,
           damage: (amount, from) => combat.damagePlayer(amount, from, { melee: true }),
         };
         battles.enemies.add(this.foe);

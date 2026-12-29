@@ -4,6 +4,11 @@ import { creaturePalette } from './creature-paint';
 
 // Pigments are part of the skin. Only the eye / inlay and the secondary
 // accent are chosen by the game, including the colours a monster eats.
+// Keep most of the authored collapse readable before the last ink
+// drains to the ground. Applies only to defeated actors in the world.
+export function meltProgress(dying:number){
+  return THREE.MathUtils.smoothstep(dying,.414,1);
+}
 export const firstMark = -1, secondMark = -2;
 const sealed=new WeakMap<THREE.ShaderMaterial,THREE.ShaderMaterial>();
 
@@ -189,6 +194,39 @@ vec4 beastSurface(vec3 n,float shade,vec2 uv,vec2 panel,vec3 linearColor){
   color+=polish*vec3(.777,.812,.998)*gloss;
   color*=.863+.149*sun;
   return figureSample(.232+.64*shade+.126*sun,color,n,false);
+}
+#endif
+`;
+
+// The first two components address frames in the same texture. The
+// latter sample is needed only for a short blend at a change of action.
+export const crowdVertex=/* glsl */ `
+#ifdef BONE_CROWD
+uniform highp sampler2D uVatTex;
+attribute vec4 aVatAnim;
+attribute vec4 skinIndex;
+attribute vec4 skinWeight;
+mat3x4 poseRow(int start,int row) {
+  return mat3x4(texelFetch(uVatTex,ivec2(start,row),0),
+    texelFetch(uVatTex,ivec2(start+1,row),0),texelFetch(uVatTex,ivec2(start+2,row),0));
+}
+mat3x4 poseAt(int x,float sampleTime){
+  int i=int(sampleTime);
+  float d=fract(sampleTime);
+  return poseRow(x,i)*(1.-d)+poseRow(x,i+1)*d;
+}
+mat3x4 crowdJoint(float joint){
+  int x=int(joint+.5)*3;
+  mat3x4 current=poseAt(x,aVatAnim.x);
+  if(aVatAnim.z>0.)current=current*(1.-aVatAnim.z)+poseAt(x,aVatAnim.y)*aVatAnim.z;
+  return current;
+}
+mat3x4 crowdSkin(){
+    mat3x4 joints=crowdJoint(skinIndex.x)*skinWeight.x;
+    if(skinWeight.y>0.)joints+=crowdJoint(skinIndex.y)*skinWeight.y;
+    if(skinWeight.z>0.)joints+=crowdJoint(skinIndex.z)*skinWeight.z;
+    if(skinWeight.w>0.)joints+=crowdJoint(skinIndex.w)*skinWeight.w;
+    return joints;
 }
 #endif
 `;

@@ -38,7 +38,7 @@ import { wildHide } from './wildlife-paint';
 import { irisProjection, portraitLight } from './duo-portrait';
 import { gearFragment, gearVertex } from './gear-paint';
 import { sculptFragment, sculptVertex } from './sculpt-paint';
-import { bestiaryPaint } from './ink-bestiary';
+import { bestiaryPaint, crowdVertex } from './ink-bestiary';
 import { creatureFragment, creaturePalette, creatureVertex, figurePacking } from './creature-paint';
 
 /** Cleansed ink wells the xuanmo shader knows about at once (the nearest). */
@@ -239,6 +239,7 @@ varying vec3 vPaintNormal;
 #ifdef VIEW_MODEL
 uniform float uViewScale;
 #endif
+${crowdVertex}
 #ifdef VAT_ANIM
 uniform sampler2D uVatTex;
 uniform vec2 uVatGrid;
@@ -289,6 +290,10 @@ void main() {
     vec3 vatA = texelFetch(uVatTex, ivec2(vatCol, int(aVatAnim.x + 0.5) * vatRows + vatRow), 0).xyz;
     vec3 vatB = texelFetch(uVatTex, ivec2(vatCol, int(aVatAnim.y + 0.5) * vatRows + vatRow), 0).xyz;
     transformed = mix(vatA, vatB, aVatAnim.z);
+  #elif defined(BONE_CROWD)
+    mat3x4 joints=crowdSkin();
+    transformed=vec4(position,1.)*joints;
+    objectNormal=vec4(normal,0.)*joints;
   #endif
   #include <morphnormal_vertex>
   #include <morphtarget_vertex>
@@ -425,8 +430,8 @@ void main() {
       objectNormal.y -= objectNormal.z * bow * (1.0 - 2.0 * position.y);
     #endif
     transformed = (instanceMatrix * vec4(transformed, 1.0)).xyz;
-    #if defined(TREE) || (defined(FIELD) && !defined(BLADES))
-      // Trees and meadow flowers scale independently in height and width.
+    #if defined(TREE) || defined(BONE_CROWD) || (defined(FIELD) && !defined(BLADES))
+      // Actors melting into ink, trees and meadow flowers scale independently in height and width.
       objectNormal /= vec3(dot(basis[0], basis[0]), dot(basis[1], basis[1]), dot(basis[2], basis[2]));
     #endif
     #ifdef INK_CREATURE
@@ -608,6 +613,13 @@ void main() {
     vInkHeight = world.y;
   #endif
   float idx = aColor;
+  #ifdef BONE_CROWD
+    // Integer fields, from low to high: primary, secondary, hit flash.
+    float marks=floor(aVatAnim.w+.5);
+    bool hit=marks>=${MAX_COLORS*MAX_COLORS}.;
+    if (hit||idx==-1.)idx=mod(marks,${MAX_COLORS}.);
+    else if(idx==-2.)idx=mod(floor(marks/${MAX_COLORS}.),${MAX_COLORS}.);
+  #endif
   #if defined(USE_INSTANCING_COLOR) && !defined(FISH)
     // instanced particles carry their palette index in the red channel
     idx = instanceColor.r;
@@ -639,6 +651,12 @@ void main() {
   #if defined(BESTIARY) && defined(USE_SKINNING)
     if (aPane.x >= 71. && aPane.x <= 74.) {
       vPane.y = sign(aPane.y) * length(boneMatY[1].xyz);
+    }
+  #endif
+  #ifdef BONE_CROWD
+    if(hit)vPane.x=-1.;
+    else if(aPane.x>=71.&&aPane.x<=74.){
+      vPane.y=sign(aPane.y)*length(vec4(0.,1.,0.,0.)*crowdJoint(skinIndex.y));
     }
   #endif
   #if defined(WILD_HIDE) && defined(USE_SKINNING)
@@ -1108,6 +1126,12 @@ void main() {
     return;
   #endif
   #ifdef BESTIARY
+    #ifdef BONE_CROWD
+      if (vPane.x<0.) {
+        gl_FragColor=inkFinish(n,uLightDir,shade,floor(vCode+.001),vPane);
+        return;
+      }
+    #endif
     gl_FragColor = beastSurface(n,shade,vCardUv,vPane,vPropAlbedo);
     return;
   #elif defined(INK_CREATURE) || (defined(INK_EYES) && !defined(CHARACTER_ALBEDO))

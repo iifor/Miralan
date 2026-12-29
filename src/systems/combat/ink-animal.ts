@@ -17,7 +17,7 @@ import { WILD_MODELS, type WildModelKey } from '@/content/wild-models';
 import { color } from '@/content/palette';
 import { ALWAYS_COLOR } from '@/engine/render/geometry-builder';
 import { NO_SHADOW_LAYER } from '@/engine/render/ink-material';
-import { bestiaryMaterial, prepareBestiary } from '@/engine/render/ink-bestiary';
+import { bestiaryMaterial, prepareBestiary, meltProgress } from '@/engine/render/ink-bestiary';
 import { herdMaterial } from '@/engine/render/wildlife-paint';
 import { characterAlbedoMaterial } from '@/engine/render/character-paint';
 import { AnimationCadence } from '@/systems/figures/animation-cadence';
@@ -26,6 +26,7 @@ import { SwimRig, swimPoseY } from '@/systems/figures/player-swim';
 import { fallenLift } from '@/systems/figures/sole-pose';
 import { describeClips, JUMP_CLIP, matchClip, type NativeClipInfo } from '@/systems/figures/clip-labels';
 import { ACCENT, modelInkCoat, SECOND_ACCENT } from './ink-coat';
+import type { BeastMotion } from './bestiary-motion';
 import type { Pose } from './monster-figure';
 
 const INK = color('ink');
@@ -50,6 +51,9 @@ const imported = new Set<string>(WILD_MODELS.map((m) => m.key));
 export function isInkAnimal(key: string): key is InkAnimalKey {
   return !!inkCombatModel(key) || imported.has(key) || animalKeys.some((k) => k === key);
 }
+// Ground travel is authored as a fraction of collision height per step cycle.
+const strideByModel=new Map<string,number>();
+export function cycleLength(key:string){return strideByModel.get(key)}
 const templates = new Map<InkAnimalKey, GLTF>();
 const pending = new Map<InkAnimalKey, Promise<GLTF | undefined>>();
 const mouth = new THREE.Vector3(), pivot = new THREE.Vector3(), pitchAxis = new THREE.Vector3();
@@ -84,6 +88,8 @@ export function preloadAnimal(
     .then(
       (gltf) => {
         templates.set(key, gltf);
+        const body=gltf.scene.getObjectByName('Body')?.userData;
+        if(body?.inkForm&&body.stride>0)strideByModel.set(key,body.stride);
         pending.delete(key);
         return gltf;
       },
@@ -238,6 +244,7 @@ export class InkAnimal {
   private readonly deathClip?: string;
   private readonly airborne: boolean;
   private readonly field: boolean;
+  private readonly formed:boolean;
   private watchHead?: THREE.Object3D;
   private glance = 0;
   private swimRig?: SwimRig;
@@ -301,6 +308,7 @@ export class InkAnimal {
     this.mixer = new THREE.AnimationMixer(model);
     this.face = duoFace(model);
     const bodyData = model.getObjectByName('Body')?.userData;
+    this.formed=!!bodyData?.inkForm;
     this.field = key.startsWith('fauna/') && !!bodyData?.fauna;
     const wildlife = this.field || countryKeys.has(key);
     if (this.field && (key === 'fauna/cat'||key==='fauna/elderSpirit')) this.watchHead = model.getObjectByName('Head');
@@ -351,7 +359,7 @@ export class InkAnimal {
     this.floor = this.field ? bodyData?.datum ?? bounds.min.y : bounds.min.y;
     this.restHeight = this.field ? bodyData?.modelHeight ?? (bounds.max.y - bounds.min.y) : bounds.max.y - bounds.min.y;
     // These imports have an offset root. Centre the rest pose on the collision body.
-    if (this.airborne || key === 'star-brute' || imported.has(key) || countryKeys.has(key)) {
+    if (this.formed || this.airborne || key === 'star-brute' || imported.has(key) || countryKeys.has(key)) {
       const center = bounds.getCenter(new THREE.Vector3());
       model.position.x -= center.x;
       model.position.z -= center.z;
@@ -474,7 +482,7 @@ export class InkAnimal {
     for (const { mesh } of this.surfaces) mesh.layers.set(layer);
   }
 
-  pose(p: Pose & { turnSpeed?: number; glance?: number; withdraw?: number; terrain?: { heightAt(x:number,z:number):number } }, height: number, foodY?: number, distanceSquared = 0): void {
+  pose(p: Pose & { motion?: BeastMotion; turnSpeed?: number; glance?: number; withdraw?: number; terrain?: { heightAt(x:number,z:number):number } }, height: number, foodY?: number, distanceSquared = 0): void {
     this.attackAim?.reset();
     if (p.localEyes && !this.viewAnchor) this.firstPersonAnchor();
     if (this.chickHeadPitch) this.peck(0);
@@ -528,7 +536,25 @@ export class InkAnimal {
     }
     const urgent = firstFrame || !!p.clipName || p.dying >= 0 || p.hurt > 0 || p.attack >= 0;
     const stepDt = this.cadence.step(rawDt, urgent ? 0 : distanceSquared);
-    if (inkPlayerModel(this.key)) {
+    if(this.formed&&p.motion){
+      // A render slot can change hands every frame. Restore the two
+      // actions belonging to this actor, never the last occupant.
+      const m=p.motion;
+      const next=this.actions.get(m.clip)!;
+      const prior=m.previousWeight>0?this.actions.get(m.previous):undefined;
+      if(this.current!==next&&this.current!==prior)this.current?.stop();
+      if(this.fadingFrom!==next&&this.fadingFrom!==prior)this.fadingFrom?.stop();
+      if(prior){
+        prior.time=m.previousPhase*prior.getClip().duration;
+        prior.setEffectiveWeight(m.previousWeight).play();
+      }
+      next.time=m.phase*next.getClip().duration;
+      next.setEffectiveWeight(1-m.previousWeight).play();
+      this.fadingFrom=prior;
+      this.current=next;
+      this.worldActor=p.worldActor;
+      this.mixer.update(0);
+    }else if (inkPlayerModel(this.key)) {
       this.spirit ??= new SpiritMotion(this.mixer, this.actionsByRaw);
       this.spirit.pose(p, clip, phase, rawDt, height / this.restHeight, firstFrame || this.worldActor !== p.worldActor);
       this.worldActor = p.worldActor;
@@ -654,15 +680,16 @@ export class InkAnimal {
     this.face?.(rawDt, clip, phase);
     const hover = this.airborne ? height * 0.27 : 0;
     const fit = (height - hover) / this.restHeight;
-    const squash = p.nativeOnly ? 1 : 1 - 0.94 * Math.max(0, p.dying);
+    const melt=this.formed&&p.motion ? meltProgress(p.dying) : 0;
+    const squash = p.nativeOnly ? 1-.988*melt : 1 - 0.94 * Math.max(0, p.dying);
     const hurtImpact = !p.nativeOnly && p.hurt > 0 ? Math.sin(p.hurt * Math.PI) : 0;
     const sy = squash * (1 - 0.22 * hurtImpact);
-    const sxz = 1 + 0.18 * hurtImpact;
+    const sxz = 1 + 0.18 * hurtImpact + .141*melt;
     const fall = p.clipName && p.clipName === this.deathClip ? Math.min(1, phase) : Math.max(0, p.dying);
     this.root.position.set(p.x, p.y + (hover * (1 - fall) - this.floor * fit) * sy, p.z);
     this.root.rotation.set(
       -(p.roll ?? 0),
-      (this.spirit?.yaw ?? p.yaw) + (countryKeys.has(this.key) || this.key.startsWith('fauna/') ? 0 : this.key === 'wasp' ? Math.PI / 2 : Math.PI),
+      (this.spirit?.yaw ?? p.yaw) + (countryKeys.has(this.key) || this.key.startsWith('fauna/') ? 0 : !this.formed && this.key === 'wasp' ? Math.PI / 2 : Math.PI),
       p.nativeOnly ? 0 : 0.18 * p.hurt,
       'YXZ',
     );
@@ -675,7 +702,7 @@ export class InkAnimal {
       this.root.rotateX(-0.45 * Math.sin(Math.PI * p.attack));
     }
     this.root.scale.set(fit * sxz, fit * sy, fit * sxz);
-    if (!this.spirit && p.nativeOnly && clip === this.deathClip && fall > 0.35 && distanceSquared < 32 ** 2) {
+    if (!this.formed && !this.spirit && p.nativeOnly && clip === this.deathClip && fall > 0.35 && distanceSquared < 32 ** 2) {
       this.root.position.y += fallenLift(this.root, p.y, fall);
     }
     if ((p.aimTarget || p.aimPitch !== undefined) && p.nativeOnly && !p.localEyes && !p.swimming &&
