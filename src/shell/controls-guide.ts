@@ -2,6 +2,7 @@ import { inkControlGroups } from '@/content/ink-controls';
 import { heroProfession, roleControlEntries, type ControlEntry, type ModelKey } from '@/content/role-combat';
 import type { WildModelKey } from '@/content/wild-models';
 import { ALTAR_REPAIR_SECONDS } from '@/world/city/liberation';
+import { QUIET_ALTAR_SECONDS } from '@/world/infection';
 
 const movement: ControlEntry[] = [
   ['WASD', '移动'],
@@ -61,7 +62,10 @@ export function controlsGuide(inkModel: WildModelKey | null, role: ModelKey | un
     ['Enter', '原地起身', '单人在敌村或被敌人击倒时，准备好再起身'],
     ['Y', '退到村门外', '在村里倒下时或起身保护期内可用。掉落的墨留在原处'],
   );
-  if (ink && !observing && !online) world.push(['按住 E', '洗礼', '在明澜祭坛上使用']);
+  if (ink && !observing) world.push(
+    ['按住 T', '静守接脉', '明澜祭坛周围无人守卫时，站上石台静守 ' + QUIET_ALTAR_SECONDS + ' 秒。松手或受伤会中断'],
+    ['按住 E', '洗礼', '在明澜祭坛上加入明澜，当前墨身的进化和同化将清零'],
+  );
   const stats: ControlEntry = ['Tab', observing ? '翻开听潮手记' : ink ? '查看玄墨属性和技能' : '查看职业招式与分配属性点'];
   const goal: ControlEntry = observing
     ? ['J', '选择身份', '旅人可自由探索，也可以在村庄祭坛或野外墨泉接受洗礼']

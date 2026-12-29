@@ -3,7 +3,7 @@
 import type { Weather } from './climate/weather';
 
 export const WINDS = [
-  { name:'禾穗', ink:'#256659', silk:'#d79433', light:'#ffd570', verse:['线头在手背上扫来扫去，像一穗熟谷。','放得再高些，田埂也成了一根根线。'] },
+  { name:'稻浪', ink:'#256659', silk:'#d79433', light:'#ffd570', verse:['线头在手背上扫来扫去，像一穗熟谷。','放得再高些，田埂也成了一根根线。'] },
   { name:'雪莲', ink:'#3f546e', silk:'#81a5c7', light:'#eef5e9', verse:['一瓣一瓣，纸鳍在风里慢慢张开。','山背托住了鱼。它停在那儿，好一阵没动。'] },
   { name:'珊瑚', ink:'#25626b', silk:'#d64d40', light:'#ffb06c', verse:['鱼尾一摇，带出一串细小的浪尖。','隔着那么宽的天，鱼的影子只有一片鳞大。'] },
   { name:'赭石', ink:'#7c3d2a', silk:'#328d8a', light:'#ffc467', verse:['摸一摸手指，沾了点赭红。原来是线上的颜色。','金边一闪，又一闪。像干河床上露出的水。'] },
@@ -35,6 +35,10 @@ export function weave(book: WindBook) {
 
 export function knownRibbon(book:WindBook, id:number){
   return id===BRAID ? weave(book).length===WINDS.length : book.winds.some(w=>windId(w)===id);
+}
+
+export function ribbonName(id:number) {
+  return id===BRAID?'合色绦':WINDS[Math.floor(id/2)]!.name+(id%2?'长绦':'短穗');
 }
 
 export function keepWind(book:WindBook, note:WindNote){

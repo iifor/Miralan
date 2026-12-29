@@ -9,6 +9,7 @@ import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { GameContext, System } from '@/game/types';
 import { localInk } from '@/systems/figures/ink-transition';
 import { FlightMotion } from '@/systems/figures/flight-motion';
+import { kiteGrips } from '@/systems/figures/kite-grip';
 import { strokeEmitter, swimPoseY } from '@/systems/figures/player-swim';
 import { ACTION_SECONDS, PlayerFigures } from '@/systems/figures/player-figure';
 import { windups } from '@/systems/tools/role-trigger';
@@ -102,6 +103,7 @@ export class PlayerFollowView implements System {
     const physics = ctx.scenes.active.physics;
     const rest = player.restMotion;
     const transition = localInk.get(ctx);
+    const kite = kiteGrips.get(ctx);
     const yaw = rest?.yaw ?? player.yaw;
     let pace = 0;
     let busy = false;
@@ -145,7 +147,8 @@ export class PlayerFollowView implements System {
       const straight = hero && (ctx.input.held('forward') || ctx.input.held('back')) &&
         !ctx.input.held('left') && !ctx.input.held('right');
       const move = role && !hands.item ? roleMove(role.key, prep?.variant ?? action?.variant) : undefined;
-      if (swim) this.gaitYaw = player.walkYaw;
+      if (kite) this.gaitYaw = kite.yaw;
+      else if (swim) this.gaitYaw = player.walkYaw;
       else if (player.flying || player.gliding || hands.aiming || action || prep || backpedal || straight)
         this.gaitYaw = yaw;
       else if (speed > 0.12)
@@ -172,7 +175,8 @@ export class PlayerFollowView implements System {
         hurt: 0,
         dying: this.dying,
         t: state.clock,
-        held: action?.item ?? hands.item,
+        held: kite ? null : action?.item ?? hands.item,
+        kite,
         aim: Number(hands.aiming), prep,
         action: action && { kind: action.kind, variant: action.variant, t: action.elapsed / action.duration },
       }, this.head);

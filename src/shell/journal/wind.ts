@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { kiteGrips, type KiteGrip } from '@/systems/figures/kite-grip';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
 import { createWeather, type WeatherAt } from '@/world/climate/weather';
 import { CONTINENTS } from '@/world/planet/geography';
@@ -6,7 +7,8 @@ import { wildernessPlaceAt } from '@/world/wilderness/place-names';
 import { BRAID, WINDS, COMPASS, LONG, SHORT, Reel, keepWind, knownRibbon, readAir, windId } from '@/world/wind-line';
 import type { FieldNotes } from './field';
 
-interface Flight {
+export interface WindFlight {
+  grip:KiteGrip;
   reel:Reel;
   launch:Vector3;
   air:ReturnType<typeof readAir>;
@@ -25,7 +27,7 @@ const UP=.14;
  * while closing the booklet. Looking around immediately hands control back. */
 export class WindWalk {
   private weather?: WeatherAt;
-  flight?:Flight;
+  flight?:WindFlight;
   reading=false;
   last?:number;
   constructor(private notes:FieldNotes) {}
@@ -66,7 +68,10 @@ export class WindWalk {
     const yaw=[0,.25,-.25,.50,-.50,.76,-.76].map(d=>air.yaw+d).find(a=>this.space(a));
     if(yaw===undefined)return '线会挂住。往开阔处挪几步，再从游鱼小记里放鸢。';
     if(scenes.active.ref.kind!=='city' && scenes.active.ref.kind!=='wild')return '先回到旷野。';
-    this.flight={face,air,yaw,oldYaw:player.yaw,oldPitch:player.pitch,launch:player.position.clone(),reel:new Reel()};
+    const reel=new Reel();
+    const grip={reel,yaw,palm:new Vector3(),spool:new Vector3(),posed:false};
+    this.flight={face,air,yaw,oldYaw:player.yaw,oldPitch:player.pitch,launch:player.position.clone(),reel,grip};
+    kiteGrips.set(this.notes.ctx,grip);
     player.yaw=yaw;
     player.pitch=UP;
     this.notes.watching=undefined;
@@ -74,15 +79,16 @@ export class WindWalk {
     return '';
   }
 
-  private mark(cast:Flight){
+  private mark(cast:WindFlight){
     const {book,ctx,night}=this.notes;
     const {player:{position:p},state,wilderness,scenes}=ctx;
     const {direction,sky}=cast.air;
     const place=scenes.ferry?scenes.ferry.name+'外':this.notes.city?.layout.name??wildernessPlaceAt(wilderness,p.x,p.z).name;
     const note={face:cast.face,high:cast.reel.flying==='high',direction,sky,place,night,
       season:calendarAt(calendarClock(state,!!ctx.net)).season};
-    this.last=windId(note);
+    const knotted=this.braid;
     cast.saved=keepWind(book,note);
+    this.last=!knotted&&this.braid?BRAID:windId(note);
     if(cast.saved)this.notes.save();
     this.notes.revision++;
   }
@@ -115,10 +121,17 @@ export class WindWalk {
   }
   get braid(){ return knownRibbon(this.notes.book,BRAID); }
 
+  turnTo(id:number){
+    if(!knownRibbon(this.notes.book,id))return false;
+    this.last=id;
+    return true;
+  }
+
   stop(restore=true){
     const f=this.flight;
     if(!f)return;
     this.flight=undefined;
+    kiteGrips.delete(this.notes.ctx);
     const {player}=this.notes.ctx;
     if(restore && Math.abs(angle(player.yaw-f.yaw))<.06 && Math.abs(player.pitch-UP)<.06){
       player.yaw=f.oldYaw;

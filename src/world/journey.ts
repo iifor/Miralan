@@ -8,7 +8,7 @@ import { CONTINENTS } from './planet/geography';
 import type { Wilderness } from './wilderness/generator';
 import { ruinInCell, type Ruin } from './wilderness/ruins';
 import type { Point } from './objectives';
-import { readWinds, type WindBook } from './wind-line';
+import { knownRibbon, readWinds, type WindBook } from './wind-line';
 
 export type Thread = 'tide' | 'light' | 'fish' | 'stone' | 'echo' | 'front' | 'spring';
 export type Focus = 'auto' | 'roam' | Thread;
@@ -28,11 +28,16 @@ export type SpringRecord = {
   first?:SpringReading;
 };
 type Side = Exclude<Identity,'traveller'>;
+export function villageReport(book:Journal,city:string) {
+  for(let i=book.entries.length-1;i>=0;i--)if(book.entries[i]!.city===city)return book.entries[i];
+}
 export type FieldReport = {
   city:string;
   village:string;
   owner:Side;
   outcome:'observed'|'victory'|'loss';
+  vigil?:true;
+  listened?:true;
   season?:number;
   night?:boolean;
   departed?:true;
@@ -43,6 +48,8 @@ export type FieldReport = {
 export type Letter = {
   fish?: FishKind;
   stone?: string;
+  /** The piece tied to the envelope, independent of later wardrobe changes. */
+  tie?: number;
   to?: Witness & { night: boolean; season: number };
   viaWell?: boolean;
   opened?: boolean;
@@ -119,10 +126,14 @@ export function readJournal(raw?: unknown): Journal {
   if(book.focus==='front' && CITY.test(short(city)) && (aim==='gate' || aim==='contest'||aim==='visit') && (as==='ink' || as==='villager'))
     book.crossing={city:short(city),aim,as};
   for(const item of items(r.entries).slice(-6)){
-    const {city,village,owner,outcome,season,night,after}=record(item);
+    const {city,village,owner,outcome,season,night,after,vigil,listened}=record(item);
     if(CITY.test(short(city)) && short(village) && (owner==='ink'||owner==='villager') &&
       (outcome==='victory'||outcome==='loss'||outcome==='observed')){
       const entry:FieldReport={city:short(city),village:short(village),owner,outcome};
+      if(owner==='ink' && outcome==='victory'){
+        if(vigil===true)entry.vigil=true;
+        if(listened===true)entry.listened=true;
+      }
       if(record(item).departed===true)entry.departed=true;
       if(Number.isInteger(season) && Number(season)>=0 && Number(season)<4 && typeof night==='boolean'){
         entry.season=Number(season);entry.night=night;
@@ -179,6 +190,7 @@ export function readJournal(raw?: unknown): Journal {
     const stone=book.stones.find(s=>s.id===raw.stone && s.light==='both');
     if(fish)letter.fish=fish;
     else if(stone)letter.stone=stone.id;
+    else if(typeof raw.tie==='number' && knownRibbon(book,raw.tie))letter.tie=raw.tie;
     const {id,face,name,city,village,night,season}=record(raw.to);
     if(short(id) && short(name) && short(village) && CITY.test(short(city)) &&
       short(city)!==book.errand.city && Number.isSafeInteger(face) && typeof night==='boolean' &&

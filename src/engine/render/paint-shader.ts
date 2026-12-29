@@ -548,6 +548,7 @@ void main() {
     if (grassBlade) paintAlpha = 0.75 * s.a;
     bool ground = s.g < 0.0;
     bool lantern = s.g >= ${LANTERN_BASE}.0;
+    bool translucentPaper = lantern && fract(s.g) > 0.5;
     if (lantern) s.g = floor(s.g) - ${LANTERN_BASE}.0 + 0.9;
     bool petal = s.g >= ${MAX_COLORS}.0;
     // A domain index lies exactly on an integer. Interpolation followed by
@@ -1559,7 +1560,12 @@ ${waterGLSL}
         float rib = 1.0 - smoothstep(0.03, 0.18, abs(fract(ppos.y * 18.0) - 0.5));
         ember *= 1.0 - 0.22 * rib * (1.0 - smoothstep(0.003, 0.011, viewDistance / uRes.y));
       }
-      col = mix(col, base, 0.28) + base * 0.15 + ember * uNight;
+      // Light passing through folded paper leaves the pigment and the crease readable.
+      // A lantern, by contrast, has an actual flame in the centre.
+      if (translucentPaper)
+        col = mix(col, base * (0.69 + 0.16 * silk + 0.38 * breathe), 0.23 + 0.47 * uNight);
+      else
+        col = mix(col, base, 0.28) + base * 0.15 + ember * uNight;
     }
     // aerial perspective: far things melt into blue-white haze
     vec3 haze = mix(horizonLight, ranges.rgb, ranges.w * outer);

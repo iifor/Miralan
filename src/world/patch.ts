@@ -4,7 +4,7 @@
 import { TUNING } from '@/content/tuning';
 import type { CitySkeleton } from './city/features';
 import { XUANMO_SURFACE, MINGLAN_SURFACE } from './city/surfaces';
-import { type SceneRef, type WorldState, cityStates, garrisonPost, wellGuardStanding, wildMonsterBack } from './state';
+import { type SceneRef, type WorldState, cityStates, garrisonPost, homecomingTime, wellGuardStanding, wildMonsterBack } from './state';
 import { ENEMIES } from '@/content/enemies';
 import { ATTRIBUTES, MILESTONES, XP, type Attribute } from '@/content/progression';
 import { levelOf, loseHumanGrowth, milestone } from './progression';
@@ -13,7 +13,7 @@ import type { WildMonster } from './wilderness/wild-monsters';
 import type { Ruin } from './wilderness/ruins';
 import { type InkWell, wellGarrisonSize, wellOfGuard } from './wilderness/ink-wells';
 
-import { NEWCOMER_REACH, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, areaKey, infectionCount, inInfectionArea, loseInkGrowth, sameScene, type InkSite } from './infection';
+import { NEWCOMER_REACH, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, areaKey, infectionCount, canReachAltar, loseInkGrowth, sameScene, type InkSite } from './infection';
 import { ALTAR_GUARDS, liberation } from './city/liberation';
 import { occupationAmount } from './wilderness/occupation';
 import { atTravelAltar, type AltarSite } from './city/travel-altar';
@@ -34,7 +34,8 @@ export type Patch = { readonly fall?: InkSite } & (
       readonly members: readonly string[];
     }
   | { readonly kind: 'rescueInvader'; readonly city: string; readonly wave: 'raid' | 'tide'; readonly slot: number; readonly waveStart?: number }
-  | { readonly kind: 'captureVillage'; readonly city: string; readonly person: string }
+  | { readonly kind: 'captureVillage'; readonly city: string; readonly person: string; readonly quiet?: never }
+  | { readonly kind: 'captureVillage'; readonly city: string; readonly quiet: true; readonly person?: never }
   | { readonly kind: 'baptize'; readonly city: string }
   | FactionPatch
   | { readonly kind: 'infectNpc'; readonly person: string; readonly site: InkSite; readonly byPlayer?: true; readonly thrown?: true }
@@ -83,6 +84,8 @@ export type Patch = { readonly fall?: InkSite } & (
 export type PatchResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface PatchContext {
+  /** Remote projection only. The host already witnessed the other player's entire vigil. */
+  readonly witnessedVigil?: boolean;
   playerSite?(): InkSite;
   springNear?(site: InkSite, state: WorldState): InkSite;
   villageNear?(x: number, z: number): string;
@@ -464,13 +467,21 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
     }
     case 'captureVillage': {
       const saved = state.cities.get(patch.city)!;
-      const site = state.infectedPeople.get(patch.person);
       const altar = ctx.altarOf?.(patch.city);
-      if (!(saved.peaceful || saved.completed) || !patch.person.startsWith('resident:') ||
-          !site || site.occupationClaimed || (site.defeated && !site.fallenHuman) || site.since === undefined || state.clock - site.since > 15 ||
-          site.since <= (saved.restoredAt ?? -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
-        return fail('祭坛边还有人守着');
-      state.infectedPeople.set(patch.person, { ...site, occupationClaimed: true });
+      if (!altar || !(saved.peaceful || saved.completed)) return fail('这里已经没有明澜祭坛');
+      if (patch.quiet) {
+        const p = ctx.playerSite?.() ?? state.player;
+        if (!ctx.witnessedVigil && (state.observing || !state.infectedAt || !p ||
+            p.scene.kind !== 'city' || p.scene.id !== patch.city || !atTravelAltar(altar, p)))
+          return fail('请以墨身站上祭坛');
+      } else {
+        const site = state.infectedPeople.get(patch.person);
+        if (!patch.person.startsWith('resident:') || !canReachAltar(site, altar, saved, state.clock) ||
+            !state.inkAreas.has(areaKey(site))) return fail('祭坛边还有人守着');
+        state.infectedPeople.set(patch.person, { ...site, occupationClaimed: true });
+      }
+      if (saved.restoredAt !== null) saved.openRoadTime = homecomingTime(saved, state.clock);
+      delete saved.defendedAt;
       saved.peaceful = false;
       saved.completed = false;
       // Keep settlement history: surviving residents do not change faction on capture.
@@ -512,7 +523,8 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
         if (!progress.captured) return fail('先打退守在祭坛边的全部墨怪');
         // Ownership changes only here. Surface appearance follows that decision.
         saved.completed = true;
-        saved.restoredAt ??= state.clock;
+        if (saved.restoredAt === null) saved.restoredAt = state.clock;
+        else saved.defendedAt = state.clock;
         states.fill(MINGLAN_SURFACE);
         defeated.fill(1);
       } else if (!saved.completed) {

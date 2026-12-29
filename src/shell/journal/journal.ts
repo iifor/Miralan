@@ -25,9 +25,15 @@ export class JournalSystem implements System {
     el.className='tide-journal';
     el.setAttribute('aria-labelledby','tj-title');
     document.body.append(el);
+    el.addEventListener('scroll',e=>{
+      if((e.target as HTMLElement)?.classList?.contains('tj-leaf')) this.checkEdge();
+    },true);
+    const edge=new ResizeObserver(()=>this.checkEdge());
+    edge.observe(el);
+    this.release.push(()=>edge.disconnect());
     el.addEventListener('click',e=>{
       const btn=(e.target as Element).closest('button');
-      if (btn?.dataset.page) { this.page=btn.dataset.page as Thread; this.render('nav'); }
+      if (btn?.dataset.page) { this.field.wind.reading=false;this.page=btn.dataset.page as Thread; this.render('nav'); }
       else if(btn?.dataset.act) this.perform(btn.dataset.act);
       else if(e.target===el) {
         const r=el.getBoundingClientRect();
@@ -37,6 +43,7 @@ export class JournalSystem implements System {
     el.addEventListener('cancel',e=>{ e.preventDefault(); this.close(); });
     el.addEventListener('toggle',e=>{
       const section=e.target;
+      this.checkEdge();
       if (!(section instanceof HTMLDetailsElement) || !section.open || !el.contains(section))return;
       if(section.dataset.realm) this.field.lastEcho=Number(section.dataset.realm);
       const summary=section.querySelector('summary');
@@ -51,6 +58,13 @@ export class JournalSystem implements System {
         return;
       }
       const horizontal=e.code==='ArrowLeft'||e.code==='ArrowRight';
+      if(e.code==='PageDown'||e.code==='PageUp'||e.code==='Home'||e.code==='End'){
+        const leaf=el.querySelector('.tj-leaf')!;
+        e.preventDefault();
+        if(e.code==='Home'||e.code==='End')leaf.scrollTop=e.code==='Home'?0:leaf.scrollHeight;
+        else leaf.scrollTop+=(leaf.clientHeight-50)*(e.code==='PageUp'?-1:1);
+        return;
+      }
       const vertical=e.code==='ArrowUp'||e.code==='ArrowDown';
       const nav=(e.target as Element).closest('nav');
       if(e.code==='Enter' && nav && (e.target as Element).closest('[aria-current="page"]')) {
@@ -67,6 +81,7 @@ export class JournalSystem implements System {
         this.move(this.offsets[this.fish]!+(vertical?step:0));
       } else {
         const pages=leaves(this.field);
+        this.field.wind.reading=false;
         const current=pages.findIndex(item=>item.id===this.page);
         this.page=pages[(current+pages.length+step)%pages.length]!.id;
         this.render('nav');
@@ -110,6 +125,31 @@ export class JournalSystem implements System {
   private perform(key:string) {
     const f=this.field, b=f.book;
     if(key==='close') return this.close();
+    if(key==='wind-open'||key==='wind-back'){
+      f.wind.reading=key==='wind-open';
+      return this.render('main');
+    }
+    if(key==='wind-fly'){
+      const issue=f.wind.start();
+      if(issue)return this.message(issue);
+      return this.close();
+    }
+    if(key.startsWith('wind-read-')){
+      if(f.wind.turnTo(Number(key.slice(10)))) {
+        this.render('main');
+        this.el.querySelector<HTMLElement>('.tj-leaf')?.focus({preventScroll:true});
+      }
+      return;
+    }
+    if(key.startsWith('ribbon-')){
+      const id=Number(key.slice(7));
+      if(!f.wind.wear(id))return;
+      const top=this.el.querySelector('.tj-leaf')?.scrollTop??0;
+      this.render('main');
+      this.el.querySelector('.tj-leaf')?.scrollTo({top});
+      this.el.querySelector<HTMLButtonElement>('[data-act="'+key+'"]')?.focus({preventScroll:true});
+      return;
+    }
     if(key==='see-spring'){
       this.page='spring';
       return this.render('main');
@@ -136,8 +176,8 @@ export class JournalSystem implements System {
       if(f.waitForMorning())return this.close();
       return this.message('等天亮要在有炊烟的村井边。');
     }
-    if(key==='carry-plain'||key==='carry-fish'||key==='carry-stone') {
-      if(f.carry(key==='carry-plain'?'plain':key==='carry-fish'?'fish':'stone'))return this.close();
+    if(key==='carry-plain'||key==='carry-fish'||key==='carry-stone'||key==='carry-knot') {
+      if(f.carry(key==='carry-plain'?'plain':key==='carry-fish'?'fish':key==='carry-knot'?'knot':'stone'))return this.close();
       return this.message('得在那盏灯下把信折好。');
     }
     if(key==='deliver'||key==='unfold'||key==='pair') {
@@ -259,6 +299,10 @@ export class JournalSystem implements System {
     }
     if(pending && attempt<24)this.nameTimer=window.setTimeout(()=>this.fillNames(attempt+1),180);
   }
+  private checkEdge(){
+    const leaf=this.el.open&&this.el.querySelector('.tj-leaf');
+    if(leaf)leaf.classList.toggle('tj-more',leaf.scrollHeight>leaf.scrollTop+leaf.clientHeight+2);
+  }
   private render(focus:'main'|'nav') {
     window.clearTimeout(this.nameTimer);
     const f=this.field;
@@ -287,6 +331,7 @@ export class JournalSystem implements System {
           ${p.text?`<p class="tj-note">${p.text}</p>`:''}${p.controls??''}
           <p class="tj-hint">${p.hint}</p>
         </div>
+        <i class="tj-fall" aria-hidden="true"></i>
         <div class="tj-message" role="status"></div>
         <footer>
           <small>${this.puzzle?'方向键 对齐':'方向键 翻页'}　·　L 合上${this.ctx.net?'　联机中，世界仍在继续':''}</small>
@@ -299,9 +344,15 @@ export class JournalSystem implements System {
     selected?.focus({preventScroll:true});
     this.el.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest'});
     this.fillNames();
+    this.checkEdge();
   }
   private show(page?:Thread) {
     if(this.el.open || this.ctx.input.suspended || this.ctx.dungeons?.active || this.ctx.arena?.inside || !this.ctx.combat.alive) return;
+    if(this.field.wind.flight){
+      this.field.wind.stop();
+      this.field.wind.reading=true;
+      page='fish';
+    }
     this.panel.open=false;
     const {input}=this.ctx;
     input.suspended=true;
@@ -320,6 +371,7 @@ export class JournalSystem implements System {
     if(!this.el.open) return;
     window.clearTimeout(this.nameTimer);
     this.field.readingReport=undefined;
+    this.field.wind.reading=false;
     this.field.spring.preview=undefined;
     this.field.clearRecipient();
     this.drag=undefined;

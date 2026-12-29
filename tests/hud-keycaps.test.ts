@@ -5,6 +5,7 @@ it('draws the key that starts a prompt as a keycap, on every line', () => {
   expect(keycaps('E 采集浆果\nF 打听附近村况')).toBe('<kbd>E</kbd> 采集浆果\n<kbd>F</kbd> 打听附近村况');
   expect(keycaps('E · 进入墨境「潮声」')).toBe('<kbd>E</kbd> 进入墨境「潮声」');
   expect(keycaps('按住 E 修复祭坛')).toBe('按住 <kbd>E</kbd> 修复祭坛');
+  expect(keycaps('明澜祭坛 · 长按 E 接受洗礼')).toBe('明澜祭坛 · 长按 <kbd>E</kbd> 接受洗礼');
 });
 
 it('leaves other words alone and never lets a name become markup', () => {

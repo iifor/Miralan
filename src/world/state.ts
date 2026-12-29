@@ -109,6 +109,10 @@ export interface CitySave {
   completed: boolean;
   /** World play time of the first restoration, shared by all returning households. */
   restoredAt: number | null;
+  /** Only needed for repeat restorations. The first dated the returning families. */
+  defendedAt?: number;
+  /** Time the roads were open before the last occupation. A family never moves twice. */
+  openRoadTime?: number;
   /** Naturally unpolluted, not a restoration by the player. False for existing v1/v2 towns. */
   peaceful: boolean;
   /** monsterFingerprint of the stronghold list `defeated` belongs to. */
@@ -259,6 +263,13 @@ export function wildMonsterBack(state: WorldState, id: string, returnDelay?: (id
   return delay != null && state.clock - t >= delay;
 }
 
+/** Elapsed homecoming time on both sides of the town gate. */
+export function homecomingTime(saved: CitySave, now: number): number {
+  if (saved.restoredAt === null) return 0;
+  return (saved.openRoadTime ?? 0) +
+    (saved.completed ? Math.max(0, now - (saved.defendedAt ?? saved.restoredAt)) : 0);
+}
+
 /** A saved origin takes precedence, including an old village's explicit non-peaceful origin. */
 export function peacefulVillage(state: WorldState, cityId: string): boolean {
   return state.cities.get(cityId)?.peaceful ?? startsPeaceful(state.seed, cityId, state.peacefulVillageChance);
@@ -289,6 +300,8 @@ interface WorldJson {
         s: string;
         c?: 1;
         restoredAt?: number;
+        defendedAt?: number;
+        openRoadTime?: number;
         p?: 1;
         mf?: number;
         d?: string;
@@ -352,7 +365,10 @@ export function serializeWorld(state: WorldState): string {
               {
                 f: v.fingerprint,
                 s: toBase64(v.states),
-                ...(v.completed ? { c: 1 as const, restoredAt: v.restoredAt ?? state.clock } : {}),
+                ...(v.completed ? { c: 1 as const } : {}),
+                ...(v.completed || v.restoredAt !== null ? { restoredAt: v.restoredAt ?? state.clock } : {}),
+                ...(v.completed && v.defendedAt !== undefined ? { defendedAt: v.defendedAt } : {}),
+                ...(v.openRoadTime !== undefined ? { openRoadTime: v.openRoadTime } : {}),
                 ...(v.peaceful ? { p: 1 as const } : {}),
                 ...(v.monsterFingerprint === null
                   ? {}
@@ -494,7 +510,11 @@ export function deserializeWorld(text: string): WorldState {
                 states: fromBase64(v.s).fill(v.c === 1 || (json.version >= 3 && v.p === 1) ? MINGLAN_SURFACE : XUANMO_SURFACE),
                 completed: v.c === 1,
                 restoredAt:
-                  v.c === 1 ? (Number.isFinite(v.restoredAt) ? Math.max(0, v.restoredAt!) : clock) : null,
+                  Number.isFinite(v.restoredAt) ? Math.max(0, v.restoredAt!) : v.c === 1 ? clock : null,
+                ...(v.c === 1 && Number.isFinite(v.defendedAt) && v.defendedAt! >= (v.restoredAt ?? 0)
+                  ? { defendedAt: Math.min(clock, v.defendedAt!) } : {}),
+                ...(Number.isFinite(v.openRoadTime) && v.openRoadTime! >= 0 && Number.isFinite(v.restoredAt)
+                  ? { openRoadTime: Math.min(clock, v.openRoadTime!) } : {}),
                 peaceful: json.version >= 3 && v.p === 1,
                 monsterFingerprint: Number.isInteger(v.mf) ? v.mf! : null,
                 defeated: v.d ? fromBase64(v.d) : new Uint8Array(),

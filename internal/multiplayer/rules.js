@@ -750,6 +750,7 @@ var Rules = (() => {
   var MAX_COLORS = 32;
   if (PALETTE.length > MAX_COLORS) throw new Error("Palette exceeds shader capacity");
   var LANTERN_BASE = 3 * MAX_COLORS;
+  var PAPER_GLOW = LANTERN_BASE + 0.75;
 
   // src/content/ink-avatar-clips.json
   var ink_avatar_clips_default = {
@@ -1447,6 +1448,12 @@ var Rules = (() => {
     });
   }
   var INFECTION_RADIUS = 36;
+  var CAPTURE_SECONDS = 15;
+  var QUIET_ALTAR_SECONDS = 8;
+  function canReachAltar(site, altar, saved, clock) {
+    var _a2, _b;
+    return !!(altar && (saved.peaceful || saved.completed) && site && !site.occupationClaimed && (!site.defeated || site.fallenHuman) && site.since !== void 0 && site.since > ((_b = (_a2 = saved.defendedAt) != null ? _a2 : saved.restoredAt) != null ? _b : -1) && site.since <= clock && clock - site.since <= CAPTURE_SECONDS && inInfectionArea(altar, site));
+  }
   function sameScene(a, b) {
     return a.kind === b.kind && (a.kind === "wild" || b.kind === "city" && a.id === b.id);
   }
@@ -5288,6 +5295,11 @@ var Rules = (() => {
     const delay = returnDelay == null ? void 0 : returnDelay(id);
     return delay != null && state.clock - t >= delay;
   }
+  function homecomingTime(saved, now) {
+    var _a2, _b;
+    if (saved.restoredAt === null) return 0;
+    return ((_a2 = saved.openRoadTime) != null ? _a2 : 0) + (saved.completed ? Math.max(0, now - ((_b = saved.defendedAt) != null ? _b : saved.restoredAt)) : 0);
+  }
   function peacefulVillage(state, cityId) {
     var _a2, _b;
     return (_b = (_a2 = state.cities.get(cityId)) == null ? void 0 : _a2.peaceful) != null ? _b : startsPeaceful(state.seed, cityId, state.peacefulVillageChance);
@@ -5323,10 +5335,10 @@ var Rules = (() => {
             var _a2;
             return v2.fingerprint === null ? [k, toBase64(v2.states)] : [
               k,
-              __spreadValues(__spreadValues(__spreadValues(__spreadValues(__spreadValues({
+              __spreadValues(__spreadValues(__spreadValues(__spreadValues(__spreadValues(__spreadValues(__spreadValues(__spreadValues({
                 f: v2.fingerprint,
                 s: toBase64(v2.states)
-              }, v2.completed ? { c: 1, restoredAt: (_a2 = v2.restoredAt) != null ? _a2 : state.clock } : {}), v2.peaceful ? { p: 1 } : {}), v2.monsterFingerprint === null ? {} : { mf: v2.monsterFingerprint, d: toBase64(v2.defeated) }), v2.altarGuards ? { ag: v2.altarGuards } : {}), v2.counterattack ? { ca: v2.counterattack } : {})
+              }, v2.completed ? { c: 1 } : {}), v2.completed || v2.restoredAt !== null ? { restoredAt: (_a2 = v2.restoredAt) != null ? _a2 : state.clock } : {}), v2.completed && v2.defendedAt !== void 0 ? { defendedAt: v2.defendedAt } : {}), v2.openRoadTime !== void 0 ? { openRoadTime: v2.openRoadTime } : {}), v2.peaceful ? { p: 1 } : {}), v2.monsterFingerprint === null ? {} : { mf: v2.monsterFingerprint, d: toBase64(v2.defeated) }), v2.altarGuards ? { ag: v2.altarGuards } : {}), v2.counterattack ? { ca: v2.counterattack } : {})
             ];
           }
         )
@@ -5405,31 +5417,35 @@ var Rules = (() => {
       travellerLegs: new Map(Object.entries((_k = json.travellerLegs) != null ? _k : {}).filter(([, v2]) => validTravelLeg(v2))),
       cities: new Map(
         Object.entries((_l = json.cities) != null ? _l : {}).map(
-          ([k, v2]) => typeof v2 === "string" ? [
-            k,
-            {
-              fingerprint: null,
-              states: fromBase64(v2).fill(XUANMO_SURFACE),
-              completed: false,
-              restoredAt: null,
-              peaceful: false,
-              monsterFingerprint: null,
-              defeated: new Uint8Array()
-            }
-          ] : [
-            k,
-            __spreadValues({
-              fingerprint: Number.isInteger(v2.f) ? v2.f : null,
-              // Old per-surface values cannot override village ownership.
-              states: fromBase64(v2.s).fill(v2.c === 1 || json.version >= 3 && v2.p === 1 ? MINGLAN_SURFACE : XUANMO_SURFACE),
-              completed: v2.c === 1,
-              restoredAt: v2.c === 1 ? Number.isFinite(v2.restoredAt) ? Math.max(0, v2.restoredAt) : clock : null,
-              peaceful: json.version >= 3 && v2.p === 1,
-              monsterFingerprint: Number.isInteger(v2.mf) ? v2.mf : null,
-              defeated: v2.d ? fromBase64(v2.d) : new Uint8Array(),
-              altarGuards: Number.isInteger(v2.ag) && v2.ag >= 0 && v2.ag <= 7 ? v2.ag : 0
-            }, validCounterattack(v2.ca) ? { counterattack: __spreadValues({}, v2.ca) } : {})
-          ]
+          ([k, v2]) => {
+            var _a3;
+            return typeof v2 === "string" ? [
+              k,
+              {
+                fingerprint: null,
+                states: fromBase64(v2).fill(XUANMO_SURFACE),
+                completed: false,
+                restoredAt: null,
+                peaceful: false,
+                monsterFingerprint: null,
+                defeated: new Uint8Array()
+              }
+            ] : [
+              k,
+              __spreadValues(__spreadProps(__spreadValues(__spreadValues({
+                fingerprint: Number.isInteger(v2.f) ? v2.f : null,
+                // Old per-surface values cannot override village ownership.
+                states: fromBase64(v2.s).fill(v2.c === 1 || json.version >= 3 && v2.p === 1 ? MINGLAN_SURFACE : XUANMO_SURFACE),
+                completed: v2.c === 1,
+                restoredAt: Number.isFinite(v2.restoredAt) ? Math.max(0, v2.restoredAt) : v2.c === 1 ? clock : null
+              }, v2.c === 1 && Number.isFinite(v2.defendedAt) && v2.defendedAt >= ((_a3 = v2.restoredAt) != null ? _a3 : 0) ? { defendedAt: Math.min(clock, v2.defendedAt) } : {}), Number.isFinite(v2.openRoadTime) && v2.openRoadTime >= 0 && Number.isFinite(v2.restoredAt) ? { openRoadTime: Math.min(clock, v2.openRoadTime) } : {}), {
+                peaceful: json.version >= 3 && v2.p === 1,
+                monsterFingerprint: Number.isInteger(v2.mf) ? v2.mf : null,
+                defeated: v2.d ? fromBase64(v2.d) : new Uint8Array(),
+                altarGuards: Number.isInteger(v2.ag) && v2.ag >= 0 && v2.ag <= 7 ? v2.ag : 0
+              }), validCounterattack(v2.ca) ? { counterattack: __spreadValues({}, v2.ca) } : {})
+            ];
+          }
         )
       ),
       player: (_m = json.player) != null ? _m : null,
@@ -6857,11 +6873,19 @@ var Rules = (() => {
       }
       case "captureVillage": {
         const saved = state.cities.get(patch.city);
-        const site = state.infectedPeople.get(patch.person);
         const altar = (_z = ctx.altarOf) == null ? void 0 : _z.call(ctx, patch.city);
-        if (!(saved.peaceful || saved.completed) || !patch.person.startsWith("resident:") || !site || site.occupationClaimed || site.defeated && !site.fallenHuman || site.since === void 0 || state.clock - site.since > 15 || site.since <= ((_A = saved.restoredAt) != null ? _A : -1) || !altar || !inInfectionArea(altar, site) || !state.inkAreas.has(areaKey(site)))
-          return fail("\u796D\u575B\u8FB9\u8FD8\u6709\u4EBA\u5B88\u7740");
-        state.infectedPeople.set(patch.person, __spreadProps(__spreadValues({}, site), { occupationClaimed: true }));
+        if (!altar || !(saved.peaceful || saved.completed)) return fail("\u8FD9\u91CC\u5DF2\u7ECF\u6CA1\u6709\u660E\u6F9C\u796D\u575B");
+        if (patch.quiet) {
+          const p = (_B = (_A = ctx.playerSite) == null ? void 0 : _A.call(ctx)) != null ? _B : state.player;
+          if (!ctx.witnessedVigil && (state.observing || !state.infectedAt || !p || p.scene.kind !== "city" || p.scene.id !== patch.city || !atTravelAltar(altar, p)))
+            return fail("\u8BF7\u4EE5\u58A8\u8EAB\u7AD9\u4E0A\u796D\u575B");
+        } else {
+          const site = state.infectedPeople.get(patch.person);
+          if (!patch.person.startsWith("resident:") || !canReachAltar(site, altar, saved, state.clock) || !state.inkAreas.has(areaKey(site))) return fail("\u796D\u575B\u8FB9\u8FD8\u6709\u4EBA\u5B88\u7740");
+          state.infectedPeople.set(patch.person, __spreadProps(__spreadValues({}, site), { occupationClaimed: true }));
+        }
+        if (saved.restoredAt !== null) saved.openRoadTime = homecomingTime(saved, state.clock);
+        delete saved.defendedAt;
         saved.peaceful = false;
         saved.completed = false;
         saved.altarGuards = 0;
@@ -6872,13 +6896,13 @@ var Rules = (() => {
       case "defeatAltarGuard": {
         const saved = state.cities.get(patch.city);
         if (saved.completed) return fail("\u6751\u5E84\u5DF2\u7ECF\u6062\u590D");
-        if (!((_B = ctx.altarOf) == null ? void 0 : _B.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
+        if (!((_C = ctx.altarOf) == null ? void 0 : _C.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
         const type = ALTAR_GUARDS[patch.guard];
         if (!Number.isInteger(patch.guard) || type === void 0) return fail("\u796D\u575B\u8FB9\u6CA1\u6709\u8FD9\u53EA\u58A8\u602A");
         if (!liberation(skel, saved).unlocked) return fail("\u5148\u6253\u9000\u6751\u91CC\u81F3\u5C11 50% \u7684\u58A8\u602A");
         const bit = 1 << patch.guard;
-        if (((_C = saved.altarGuards) != null ? _C : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
-        saved.altarGuards = ((_D = saved.altarGuards) != null ? _D : 0) | bit;
+        if (((_D = saved.altarGuards) != null ? _D : 0) & bit) return fail("\u5DF2\u7ECF\u6253\u8D25\u4E86");
+        saved.altarGuards = ((_E = saved.altarGuards) != null ? _E : 0) | bit;
         if (!patch.npc) {
           inv.ink += ENEMIES[type].ink;
           state.growth.xp += XP.monster;
@@ -6894,12 +6918,13 @@ var Rules = (() => {
         if (saved.completed && previouslyRewarded) return fail("\u4FEE\u597D\u8FD9\u5EA7\u796D\u575B\u7684\u5956\u52B1\u5DF2\u7ECF\u9886\u8FC7\u4E86");
         if (patch.kind === "restoreAltar") {
           if (saved.completed) return fail("\u796D\u575B\u5DF2\u7ECF\u6062\u590D");
-          if (!((_E = ctx.altarOf) == null ? void 0 : _E.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
+          if (!((_F = ctx.altarOf) == null ? void 0 : _F.call(ctx, patch.city))) return fail("\u8FD9\u91CC\u6CA1\u6709\u796D\u575B");
           const progress = liberation(skel, saved);
           if (!progress.unlocked) return fail("\u5148\u6253\u9000\u6751\u91CC\u81F3\u5C11 50% \u7684\u58A8\u602A");
           if (!progress.captured) return fail("\u5148\u6253\u9000\u5B88\u5728\u796D\u575B\u8FB9\u7684\u5168\u90E8\u58A8\u602A");
           saved.completed = true;
-          (_F = saved.restoredAt) != null ? _F : saved.restoredAt = state.clock;
+          if (saved.restoredAt === null) saved.restoredAt = state.clock;
+          else saved.defendedAt = state.clock;
           states.fill(MINGLAN_SURFACE);
           defeated.fill(1);
         } else if (!saved.completed) {
@@ -7854,6 +7879,8 @@ var Rules = (() => {
       case "finishCounterattack":
         return validCity(p.city) ? { kind: p.kind, city: p.city } : null;
       case "captureVillage":
+        if (p.quiet !== void 0)
+          return validCity(p.city) && p.quiet === true && p.person === void 0 ? { kind: "captureVillage", city: p.city, quiet: true } : null;
         return validCity(p.city) && typeof p.person === "string" && PERSON_ID.test(p.person) ? { kind: "captureVillage", city: p.city, person: p.person } : null;
       case "defeatAltarGuard":
         return validCity(p.city) && isIndex(p.guard, 3) ? __spreadValues({ kind: "defeatAltarGuard", city: p.city, guard: p.guard }, p.npc === true ? { npc: true } : {}) : null;
@@ -8039,7 +8066,7 @@ var Rules = (() => {
         if (prep !== void 0 && (!prep || !finite(prep.fraction) || prep.fraction < 0 || prep.fraction > 1 || !validVariant(prep.variant))) return null;
         const health = m.aiHealth;
         if (health !== void 0 && (!Array.isArray(health) || health.length !== 2 || !Number.isSafeInteger(health[0]) || !Number.isSafeInteger(health[1]) || health[0] < 0 || health[1] < 1 || health[0] > health[1] || health[1] > 1e6)) return null;
-        const move = __spreadValues(__spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues({}, health ? { aiHealth: [health[0], health[1]] } : {}), prep ? { prep: { fraction: prep.fraction, variant: prep.variant } } : {}), {
+        const move = __spreadValues(__spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues(__spreadValues({}, m.vigil === true && s.kind === "city" && s.id === town ? { vigil: true } : {}), health ? { aiHealth: [health[0], health[1]] } : {}), prep ? { prep: { fraction: prep.fraction, variant: prep.variant } } : {}), {
           t: "move",
           p,
           v: v2,
@@ -8988,7 +9015,7 @@ var Rules = (() => {
     return out.length ? out : void 0;
   }
   function cityFix(id, before, after) {
-    var _a2, _b, _c;
+    var _a2, _b, _c, _d, _e;
     const fix = { id };
     if (!before || JSON.stringify(before.counterattack) !== JSON.stringify(after.counterattack))
       fix.counterattack = after.counterattack ? __spreadValues({}, after.counterattack) : null;
@@ -8998,9 +9025,11 @@ var Rules = (() => {
     }
     if (!before || before.completed !== after.completed) fix.completed = after.completed;
     if (!before || before.restoredAt !== after.restoredAt) fix.restoredAt = after.restoredAt;
+    if (!before || before.defendedAt !== after.defendedAt) fix.defendedAt = (_a2 = after.defendedAt) != null ? _a2 : null;
+    if (!before || before.openRoadTime !== after.openRoadTime) fix.openRoadTime = (_b = after.openRoadTime) != null ? _b : null;
     if (!before || before.peaceful !== after.peaceful) fix.peaceful = after.peaceful;
-    if (!before || ((_a2 = before.altarGuards) != null ? _a2 : 0) !== ((_b = after.altarGuards) != null ? _b : 0))
-      fix.altarGuards = (_c = after.altarGuards) != null ? _c : 0;
+    if (!before || ((_c = before.altarGuards) != null ? _c : 0) !== ((_d = after.altarGuards) != null ? _d : 0))
+      fix.altarGuards = (_e = after.altarGuards) != null ? _e : 0;
     return Object.keys(fix).length > 1 ? fix : void 0;
   }
 
@@ -9194,7 +9223,7 @@ var Rules = (() => {
       this.dirty = true;
     }
     move(id, motion, scene, town) {
-      var _a2;
+      var _a2, _b, _c, _d;
       const m = this.members.get(id);
       if (!m) return;
       const inArena = this.arena.has(id);
@@ -9211,6 +9240,7 @@ var Rules = (() => {
         m.lastComboOpener = void 0;
       }
       m.motion = __spreadProps(__spreadValues({}, motion), { inkModel: m.slice.infectedAt || motion.inkModel ? pairedInk(m.look.character) : void 0, inkKills: (_a2 = m.slice.infectedAt) == null ? void 0 : _a2.kills, f: motion.f & ~(INFECTED | OBSERVING) | (m.slice.observing ? OBSERVING : 0) | (m.slice.infectedAt && !inArena ? INFECTED : 0) });
+      if (this.uptime - m.motionAt > 0.75) m.vigil = void 0;
       m.motionAt = this.uptime;
       const inTown = !inArena && town !== null && this.near(motion, { kind: "complete", city: town }) ? town : null;
       if (inArena || m.slice.observing || !m.slice.infectedAt || motion.f & DOWNED || inTown !== m.town) {
@@ -9232,6 +9262,19 @@ var Rules = (() => {
         return;
       }
       m.slice.player = { scene, x: motion.p[0], y: motion.p[1], z: motion.p[2], yaw: motion.yaw };
+      if (!m.slice.observing && !m.slice.infectedAt && !(motion.f & DOWNED)) {
+        for (const other of this.members.values()) {
+          if (other.vigil && inInfectionArea(other.vigil.altar, m.slice.player)) other.vigil = void 0;
+        }
+      }
+      if (motion.vigil && !motion.h && inTown && scene.kind === "city" && scene.id === inTown && !m.slice.observing && m.slice.infectedAt && !motion.rest && !motion.prep && !m.roleCharge && motion.f & GROUNDED && !(motion.f & (DOWNED | DASHING | GLIDING | SWIMMING | FLYING))) {
+        if (((_b = m.vigil) == null ? void 0 : _b.city) !== inTown) {
+          const altar = this.townAllowed(m, inTown) && ((_d = (_c = this.patchContext).altarOf) == null ? void 0 : _d.call(_c, inTown));
+          m.vigil = altar ? { city: inTown, altar, since: this.uptime } : void 0;
+        }
+        if (m.vigil && (!atTravelAltar(m.vigil.altar, m.slice.player) || this.humanAt(m.vigil.altar)))
+          m.vigil = void 0;
+      } else m.vigil = void 0;
       if (this.wilderness.planet) recordFootprint(m.slice.explored, this.wilderness.planet, m.slice.player);
       this.dirty = true;
     }
@@ -9273,7 +9316,7 @@ var Rules = (() => {
       }
       if (patch.kind === "hunt") fix.wildOccupations = [...this.state.wildOccupations];
       if (patch.kind === "overrun") fix.inkArea = [areaKey(patch.site), (_e = this.state.inkAreas.get(areaKey(patch.site))) != null ? _e : null];
-      if (patch.kind === "infectNpc" || patch.kind === "defeatNpc" || patch.kind === "defeatInfected" || (patch.kind === "residentArrived" || patch.kind === "replenishNpc"))
+      if (patch.kind === "captureVillage" && !patch.quiet || (patch.kind === "infectNpc" || patch.kind === "defeatNpc") || patch.kind === "defeatInfected" || (patch.kind === "residentArrived" || patch.kind === "replenishNpc"))
         fix.infectedPerson = [patch.person, (_f = this.state.infectedPeople.get(patch.person)) != null ? _f : null];
       if (city && "city" in patch) {
         const delta = cityFix(patch.city, cityBefore, city);
@@ -9298,6 +9341,7 @@ var Rules = (() => {
     /** Going in or out of the arena: where they stood belongs to the place they left. Until their
      * first move in the new one they stand nowhere, and look after no town. */
     setAside(m) {
+      m.vigil = void 0;
       m.motion = null;
       m.town = null;
       m.roleCharge = void 0;
@@ -9317,6 +9361,7 @@ var Rules = (() => {
       }
       if (!(a == null ? void 0 : a.motion) || !a.slice.infectedAt || a.slice.observing || this.arena.has(id) || this.uptime - a.motionAt > 1 || a.motion.h || a.motion.rest || !(a.motion.f & GROUNDED) || a.motion.f & (FLYING | GLIDING | DOWNED | SWIMMING | DASHING)) return [];
       const { pattern, motion } = a;
+      if (command2.t === "inkPlace" || command2.t === "inkCast") a.vigil = void 0;
       const model = pairedInk(a.look.character);
       const strike = ROLE_ATTACKS[model];
       if (pattern.pending && this.uptime > pattern.pending.due + 0.6) pattern.pending = void 0;
@@ -9374,6 +9419,7 @@ var Rules = (() => {
         m.roleCharge = void 0;
         return;
       }
+      m.vigil = void 0;
       const role = m.slice.infectedAt ? inkPlayerModel(pairedInk(m.look.character)) : heroRole(m.look);
       if (role && ((_a2 = m.roleCharge) == null ? void 0 : _a2.model) !== role.key && m.motion && !m.motion.h && !(m.motion.f & DASHING) && m.motion.f & GROUNDED && !m.slice.observing && !this.arena.has(id))
         m.roleCharge = { model: role.key, at: this.uptime };
@@ -9414,6 +9460,7 @@ var Rules = (() => {
         if (bodyRayDistance(d * d, forward, attack.range) === null) return [];
       } else if (d < 1e-3 || d > attack.range || forward < d * Math.cos(meleeAngle(role.key, variant))) return [];
       a.roleCharge = void 0;
+      a.vigil = void 0;
       a.lastComboOpener = requested === void 0 && canFollow(role.key) ? role.key : void 0;
       a.nextRoleHitAt = this.uptime + attack.interval;
       const damage = attack.damage * factionCombatScale(a.slice.growth, a.slice.infectedAt);
@@ -9443,6 +9490,7 @@ var Rules = (() => {
     }
     issueRoleHit(id, from, b, model, variant, ink, damage, ranged) {
       if (!b.motion) return [];
+      b.vigil = void 0;
       for (const [key, blow] of b.blows)
         if (this.uptime - blow.at > 3) b.blows.delete(key);
       const serial = ++this.blowSerial;
@@ -9490,9 +9538,14 @@ var Rules = (() => {
         } };
       });
     }
+    humanAt(site) {
+      for (const p of this.members.values())
+        if (!this.arena.has(p.id) && p.motion && !(p.motion.f & DOWNED) && !p.slice.observing && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player)) return true;
+      return false;
+    }
     /** Judge a player's patch against their own things and the shared world. */
     patch(id, patch) {
-      var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j;
+      var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k;
       const fail2 = (reason) => ({
         ok: false,
         reason,
@@ -9535,16 +9588,21 @@ var Rules = (() => {
           return fail2("\u73A9\u5BB6\u9644\u8FD1\u4E0D\u8865\u5145\u4EBA\u53E3");
       }
       if (patch.kind === "captureVillage") {
-        const site = this.state.infectedPeople.get(patch.person);
-        if (!site || this.arena.has(id) || [...this.members.values()].some((p) => !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player)))
-          return fail2("\u9644\u8FD1\u8FD8\u6709\u672A\u611F\u67D3\u7684\u73A9\u5BB6");
+        const vigil = m.vigil;
+        if (patch.quiet) {
+          m.vigil = void 0;
+          if (!vigil || vigil.city !== patch.city || this.uptime - m.motionAt > 0.75 || this.uptime - vigil.since < QUIET_ALTAR_SECONDS - 0.2)
+            return fail2("\u9759\u5B88\u4E2D\u65AD \xB7 \u5728\u65E0\u4EBA\u5B88\u536B\u7684\u796D\u575B\u4E0A\u957F\u6309 T");
+        }
+        const site = patch.quiet ? vigil == null ? void 0 : vigil.altar : this.state.infectedPeople.get(patch.person);
+        if (!site || this.arena.has(id) || this.humanAt(site)) return fail2("\u9644\u8FD1\u8FD8\u6709\u672A\u611F\u67D3\u7684\u73A9\u5BB6");
       }
       if (patch.kind === "infectNpc" || patch.kind === "defeatNpc" || patch.kind === "overrun" || patch.kind === "defeatInfected" || patch.kind === "death" && patch.inkMonster) {
         const site = patch.kind === "death" ? patch : patch.kind === "defeatInfected" ? this.state.infectedPeople.get(patch.person) : patch.site;
         if (patch.kind === "defeatInfected" && patch.site && (!m.motion || Math.hypot(m.motion.p[0] - patch.site.x, m.motion.p[2] - patch.site.z) > 110)) return fail2("\u4E0D\u5728\u4EA4\u6218\u73B0\u573A");
         if (!site || this.arena.has(id) || !m.motion || !m.slice.player || Math.hypot(m.motion.p[0] - site.x, m.motion.p[2] - site.z) > (patch.kind === "death" ? 12 : 110))
           return fail2("\u4E0D\u5728\u611F\u67D3\u73B0\u573A");
-        if (patch.kind === "overrun" && [...this.members.values()].some((p) => !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player))) return fail2("\u9644\u8FD1\u8FD8\u6709\u672A\u611F\u67D3\u7684\u73A9\u5BB6");
+        if (patch.kind === "overrun" && this.humanAt(site)) return fail2("\u9644\u8FD1\u8FD8\u6709\u672A\u611F\u67D3\u7684\u73A9\u5BB6");
         if ((patch.kind === "infectNpc" || patch.kind === "defeatNpc") && patch.byPlayer) {
           if (!(m.motion.f & GROUNDED) || m.motion.f & (FLYING | GLIDING)) return fail2("\u7A7A\u4E2D\u65E0\u6CD5\u653B\u51FB");
           const form = m.slice.infectedAt;
@@ -9591,6 +9649,7 @@ var Rules = (() => {
       if (!result.ok) return fail2(result.reason);
       if (usedPulse) usedPulse.left--;
       if (patch.kind === "death" || m.slice.observing || !m.slice.infectedAt) {
+        m.vigil = void 0;
         m.pattern.clear();
         m.lastPulse = void 0;
       }
@@ -9607,6 +9666,9 @@ var Rules = (() => {
             this.outbox.push({ to: attacker.id, m: { t: "inkStatus", kills } });
           }
         }
+      }
+      if (patch.kind === "restoreAltar" || patch.kind === "captureVillage") {
+        for (const peer of this.members.values()) if (((_k = peer.vigil) == null ? void 0 : _k.city) === patch.city) peer.vigil = void 0;
       }
       this.dirty = true;
       return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: this.truth(patch, cityBefore) };
@@ -9756,10 +9818,10 @@ var Rules = (() => {
       }
       return out;
     }
-    /** Who gets to see this player's gesture: the players near them, or nobody when they send
-     * too many. The server only passes it on; nothing about it is judged. */
+    /** An attack, even a miss, ends the vigil. Rate limiting only affects the broadcast. */
     gesture(id) {
       const m = this.members.get(id);
+      if (m) m.vigil = void 0;
       if (!m || m.slice.observing || m.gestures < 1) return [];
       m.gestures -= 1;
       return this.nearby(id).map((o) => o.id);

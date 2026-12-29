@@ -171,7 +171,7 @@ export async function startOpenWorld(opts: {
   };
   ctx.apply = (patch) => {
     // Only the host can see every nearby player, including spectators outside the render budget.
-    if ((patch.kind === 'overrun' || patch.kind === 'startCounterattack' || patch.kind === 'finishCounterattack') && ctx.net) {
+    if ((patch.kind === 'overrun' || patch.kind === 'captureVillage' || patch.kind === 'startCounterattack' || patch.kind === 'finishCounterattack') && ctx.net) {
       ctx.net.sendPatch(patch);
       return { ok: true };
     }
@@ -257,7 +257,17 @@ export async function startOpenWorld(opts: {
     };
     const run = (patch: Patch, fix: Fix | null): void => {
       // the patch creates the town's save if this client has none yet; the fix then sets its values
-      const r = withSlice(ctx.state, standIn, () => applyPatch(ctx.state, patch, patchContext));
+      const r = withSlice(ctx.state, standIn, () => applyPatch(ctx.state, patch,
+        patch.kind === 'captureVillage' && patch.quiet ? { ...patchContext, witnessedVigil: true } : patchContext));
+      // Travel time and clock skew can put a witnessed capture just beyond the
+      // local trace window. Apply the host's values before evaluating ownership.
+      if (patch.kind === 'captureVillage') {
+        correct(fix);
+        const after = ctx.state.cities.get(patch.city);
+        if (r.ok || (fix?.city?.id === patch.city && after && !after.peaceful && !after.completed))
+          ctx.events.emit('patch:applied', { patch, remote: true });
+        return;
+      }
       if (r.ok) ctx.events.emit('patch:applied', { patch, remote: true });
       correct(fix);
     };

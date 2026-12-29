@@ -74,3 +74,5 @@ if (PALETTE.length > MAX_COLORS) throw new Error('Palette exceeds shader capacit
 
 // Render-only tags above both bands reserved for petals. Never stored in a save.
 export const LANTERN_BASE = 3 * MAX_COLORS;
+/** Fractional tags are separated by eight half-float steps even in the last slot. */
+export const PAPER_GLOW = LANTERN_BASE + 0.75;

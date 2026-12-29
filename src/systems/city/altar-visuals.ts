@@ -177,6 +177,30 @@ function sparks(g: GeometryBuilder) {
   spark.dispose();
 }
 
+/** Eight ink petals follow the sun rays across the plinth. A single draw range
+ * exposes one petal per beat; there is no new light or collider. */
+const strokes = 12;
+function vigilCourt(g: GeometryBuilder) {
+  const ink = color('ink');
+  for (let i = 0; i < 8; i++) {
+    const a = TAU * i / 8, y = DECK + 0.024;
+    for (let j = 0; j < strokes; j++) {
+      const tip = (k: number) => a + (k / strokes - 0.5) * 0.732;
+      const arc = (r: number, R: number, tint: number) =>
+        g.quad(polar(r, tip(j), y), polar(R, tip(j), y),
+          polar(R, tip(j+1), y), polar(r, tip(j+1), y), up, tint, ALWAYS_COLOR);
+      arc(1.664, 1.92, ink);
+      arc(1.92, 1.98, j === 6 ? ivory : teal);
+    }
+    const bud = (r: number, w: number, tint: number, h: number) =>
+      g.quad(polar(r - w, a, h), polar(r, a - w * 0.49, h),
+        polar(r + w, a, h), polar(r, a + w * 0.49, h), up, tint, ALWAYS_COLOR);
+    bud(1.10, 0.58, ink, y + 0.012);
+    bud(1.18, 0.36, teal, y + 0.02);
+    bud(1.29, 0.14, ivory, y + 0.03);
+  }
+}
+
 /** Each court is a static batch. Only the emblem, ripples and charge particles move.
  * All meshes belong to the travel altar and are released together by disposeTree. */
 export class AltarVisuals {
@@ -186,6 +210,7 @@ export class AltarVisuals {
   private readonly flower: THREE.Mesh;
   private readonly waves: THREE.Mesh;
   private readonly motes: THREE.Mesh;
+  private readonly vigil: THREE.Mesh;
   private readonly light = makeInkMaterial({ shadeBias: 0.18 });
   private time = 0;
 
@@ -216,6 +241,9 @@ export class AltarVisuals {
     this.waves = mount('ripples', ripples);
     this.motes = mount('charging-motes', sparks);
     this.motes.visible = false;
+    this.vigil = mount('vigil', vigilCourt);
+    this.vigil.rotation.y = yaw;
+    this.vigil.visible = false;
   }
 
   setInk(ink: boolean): void {
@@ -223,7 +251,7 @@ export class AltarVisuals {
     this.pool.visible = this.flower.visible = this.waves.visible = ink;
   }
 
-  update(dt: number, charge: number): void {
+  update(dt: number, charge: number, vigil = 0): void {
     this.time += dt;
     const breath = Math.sin(this.time * 1.55);
     if (this.pool.visible) {
@@ -237,6 +265,14 @@ export class AltarVisuals {
       this.sun.scale.setScalar(0.96 + breath * 0.04 + charge * 0.07);
     }
     this.motes.visible = charge > 0;
+    this.vigil.visible = vigil > 0 && !this.pool.visible;
+    if (this.vigil.visible) {
+      const geometry = this.vigil.geometry;
+      const count = geometry.index?.count ?? geometry.getAttribute('position').count;
+      const petals = Math.floor(vigil * 8);
+      const stroke = Math.floor((vigil * 8 - petals) * strokes);
+      geometry.setDrawRange(0, petals * count / 8 + stroke * 12);
+    }
     this.motes.rotation.y += dt * (0.6 + charge * 1.8);
     this.motes.position.y = 0.3 + charge * 1.2;
     this.motes.scale.setScalar(1 - charge * 0.45);

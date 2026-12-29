@@ -47,7 +47,7 @@ const escapeHtml = (text: string): string =>
 
 /** "E 采集" and "按住 E 修复" name a key at the start of the line: draw it as a keycap. */
 export const keycaps = (text: string): string =>
-  escapeHtml(text).replace(/^((?:按住|长按|按) ?)?(Enter|[A-Z])(?=[ 　·])\s*(?:· )?/gm,
+  escapeHtml(text).replace(/^((?:[^\n·]{1,8} · )?(?:按住|长按|按) ?)?(Enter|[A-Z])(?=[ 　·])[ 　]*(?:· )?/gm,
     (_, hold = '', key: string) => `${hold}<kbd>${key}</kbd> `);
 
 export class Hud implements System {
@@ -498,7 +498,8 @@ export class Hud implements System {
       this.set('artHint', this.el.artHint, first && !pattern.pending && grounded
         ? hint + ' · 首个标记剩 ' + Math.max(0, Math.ceil(first.until - now)) + ' 秒' : hint);
     }
-    this.shown('tool', this.el.tool, !this.ctx.state.observing && (showArt || lines.length > 0 || recall || t < this.slotsUntil));
+    const flight = this.objectives.field?.wind?.flight;
+    this.shown('tool', this.el.tool, !flight && !this.ctx.state.observing && (showArt || lines.length > 0 || recall || t < this.slotsUntil));
     const p = hud?.progress ?? null;
     this.el.bar.style.visibility = p === null ? 'hidden' : 'visible';
     if (p !== null) this.el.barFill.style.width = `${Math.round(p * 100)}%`;
@@ -507,17 +508,21 @@ export class Hud implements System {
       const label = focused.label();
       if (label && focused.showPrompt?.(label) !== false) promptText = label;
       const alt = focused.alt?.label();
-      if (alt) promptText = promptText ? `${promptText}\n${alt}` : alt;
+      const holding = this.ctx.interactions.holdKey;
+      if (alt && !holding) promptText = promptText ? `${promptText}\n${alt}` : alt;
       const talk = focused.talk?.label();
-      if (talk) promptText = promptText ? `${promptText}\n${talk}` : talk;
+      if (talk && (!holding || holding === 'talk'))
+        promptText = !promptText || holding ? talk : focused.talk?.holdSeconds
+          ? `${talk}\n${promptText}` : `${promptText}\n${talk}`;
+      if (alt && holding === 'secondary') promptText = alt;
     }
-    const flight = this.objectives.field?.wind?.flight;
     if (flight) promptText = '';
     const aside = !arena && (flight || !focused?.talk?.label()) && this.objectives.field?.prompt;
     this.el.prompt.classList.toggle('tj-wind', !!flight && !flight.reel.flying);
     if (flight) this.el.prompt.style.setProperty('--tj-pull', (flight.reel.draw * 100).toFixed(1) + '%');
     const { retreat, awaitingRise } = this.ctx.combat;
-    this.el.prompt.classList.toggle('tj-prompt', !!awaitingRise || !!retreat || (!!aside && !promptText));
+    const atLamp = !!focused && focused.pos === this.ctx.scenes.ferry?.pos;
+    this.el.prompt.classList.toggle('tj-prompt', !!awaitingRise || !!retreat || atLamp || (!!aside && !promptText));
     if (aside) promptText = promptText ? `${promptText}\n${aside}` : aside;
     if (awaitingRise) promptText = retreat ? 'Enter · 原地再战\nY · 退到村门外' : 'Enter · 准备好再起身';
     else if (retreat) promptText = retreat === 'chosen' ? '起身后退到村门外' :

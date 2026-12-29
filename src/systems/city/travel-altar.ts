@@ -10,7 +10,8 @@ import { cityGroup } from './build-city';
 import { AltarVisuals, altarPosts } from './altar-visuals';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { ALTAR_REPAIR_SECONDS, liberation } from '@/world/city/liberation';
-import { inkLevel } from '@/world/infection';
+import { infectionCount, inkLevel, INFECTION_RADIUS, QUIET_ALTAR_SECONDS } from '@/world/infection';
+import { readingAltar } from '@/systems/combat/ink-front';
 import { LandmarkBeacon } from '@/systems/landmark-beacon';
 import { hasGrandGate } from '@/world/planet/continent-gates';
 import { strongholdThreats } from '@/systems/combat/stronghold-threats';
@@ -33,6 +34,8 @@ export class TravelAltar {
   private charge = 0;
   private repair = 0;
   private baptism = 0;
+  private vigil = 0;
+  private disturbedUntil = 0;
   private occupied?: boolean;
 
   constructor(
@@ -127,23 +130,52 @@ export class TravelAltar {
       ctx.player.waterMode !== 'swimming';
     const altarPosition = new THREE.Vector3(at.x, at.y + ALTAR_SURFACE, at.z);
     const needsBaptism = () => ctx.state.observing || !!ctx.state.infectedAt === recovered();
+    const contested = () => ctx.net?.contestedByPeer?.(at) ||
+      strongholdThreats(ctx, physics, at, true, INFECTION_RADIUS).count > 0;
+    const canWait = () => !!ctx.state.infectedAt && !ctx.state.observing && recovered() &&
+      canChangeFactionAtAltar(ctx, layout.id, at) && !ctx.player.dashing &&
+      this.disturbedUntil <= ctx.state.clock && !readingAltar.get(ctx)?.(layout.id) &&
+      !contested();
+    const vigil = {
+      label: () => !canWait() ? null : this.vigil
+        ? 'T · 静守接脉　' + Math.min(QUIET_ALTAR_SECONDS, Math.floor(this.vigil * QUIET_ALTAR_SECONDS)) + ' / ' + QUIET_ALTAR_SECONDS + ' 秒　松开中止'
+        : '长按 T 静守接脉（' + QUIET_ALTAR_SECONDS + ' 秒）',
+      holdSeconds: QUIET_ALTAR_SECONDS,
+      canHold: canWait,
+      onHold: (amount: number) => {
+        if (!amount && this.vigil > 0.06 && this.vigil < 1 && recovered() && ctx.combat.alive &&
+            contested())
+          ctx.events.emit('toast', { text: '有脚步声靠近，静守中断' });
+        this.vigil = amount;
+      },
+      activate: () => {
+        if (!canWait()) return;
+        const result = ctx.apply({ kind: 'captureVillage', quiet: true, city: layout.id });
+        if (!result.ok) ctx.events.emit('toast', { text: result.reason });
+      },
+    };
     const changeFaction = {
       label: () => needsBaptism() && canChangeFactionAtAltar(ctx, layout.id, at)
-        ? recovered() ? 'F · 在祭坛加入明澜' : 'F · 在墨池加入玄墨' : null,
+        ? recovered() ? 'F · 查看明澜洗礼' : 'F · 查看玄墨洗礼' : null,
       activate: () => {
         if (needsBaptism() && canChangeFactionAtAltar(ctx, layout.id, at)) ctx.events.emit('faction:altar', { city: layout.id });
       },
     };
     this.release.push(
+      ctx.events.on('ink:attack', e => {
+        if (!e.remote) this.disturbedUntil = ctx.state.clock + 0.65;
+      }),
       ctx.interactions.add({
         scene: `city:${layout.id}`,
         pos: altarPosition,
         radius: ALTAR_RADIUS,
         availableToObserver: true,
         alt: changeFaction,
+        talk: vigil,
         get holdSeconds() { return baptismSeconds(); },
         label: () => offersBaptism()
-          ? `${ctx.state.infectedAt ? '明澜祭坛 · ' : ''}长按 E 接受洗礼（${baptismSeconds()} 秒）${this.baptism > 0 ? ` · ${Math.floor(this.baptism * 100)}%` : ''}`
+          ? `${ctx.state.infectedAt ? '明澜祭坛 · ' : ''}长按 E 接受洗礼（${baptismSeconds()} 秒）${this.baptism > 0 ? ` · ${Math.floor(this.baptism * 100)}%` : ''}` +
+            (ctx.state.infectedAt && (ctx.state.infectedAt.kills || infectionCount(ctx.state.infectedAt)) ? '\n转投明澜会清除进化与同化' : '')
           : null,
         canHold: canBaptize,
         onHold: (value) => { this.baptism = value; },
@@ -169,7 +201,7 @@ export class TravelAltar {
             const route = action.label();
             const site = recovered() ? '祭坛' : '墨池';
             const label = route && !threat.count ? (recovered() ? '祭坛安稳' : '墨池仍有回应') : defenceLabel(site, threat);
-            return label + (route ? ' · ' + route : '');
+            return route ? (threat.count ? label + '\n' + route : route) : label;
           }
           const p = progress();
           if (!p?.unlocked)
@@ -233,7 +265,7 @@ export class TravelAltar {
     const p = this.ctx.player.position, at = this.root.position;
     const lift = 1 - THREE.MathUtils.smoothstep(Math.hypot(p.x - at.x, p.z - at.z), 1, 4);
     this.beacon.root.position.y = lift * (this.beacon.root.scale.y > 1 ? 0.85 : 1.45);
-    this.visuals.update(dt, Math.max(this.charge, this.repair, this.baptism));
+    this.visuals.update(dt, Math.max(this.charge, this.repair, this.baptism, this.vigil), this.vigil);
   }
 
   dispose(): void {

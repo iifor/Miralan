@@ -39,6 +39,8 @@ export interface GameEvents {
     readonly name: string;
     readonly owner: 'villager' | 'ink';
     readonly outcome: 'victory' | 'loss' | 'observed';
+    /** The local player stood through a complete vigil. */
+    readonly vigil?: true;
     readonly at: Point3;
   };
   /** Damage the player actually took (after armour), what a shield absorbed, and where from. */

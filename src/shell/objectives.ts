@@ -33,6 +33,7 @@ import { liberation } from '@/world/city/liberation';
 import { travelAltar } from '@/world/city/travel-altar';
 import { WildScene } from '@/systems/wilderness/wild-scene';
 import { strongholdThreats } from '@/systems/combat/stronghold-threats';
+import { freshTrace } from '@/systems/combat/ink-front';
 
 /** How many times each lesson is added to the objective before the player is trusted with it. */
 const LESSON_TIMES = 2;
@@ -206,8 +207,8 @@ export class ObjectiveSystem implements System {
       if (!this.firstInkVillage)
         this.ctx.events.emit('toast', {
           text: scene instanceof CityScene && villageControl(scene).owner==='villager'
-            ? '脚下有了一点动静。祭坛附近还有人守着。'
-            : '初试身手完成 · 前往明澜村落击倒祭坛守卫，夺下第一座墨池',
+            ? '脚下有了一点动静。去祭坛看看，街上安静后可以静守接脉。'
+            : '初试身手完成 · 去明澜村落，在坛边交手或等守卫散去',
           seconds: 5,
         });
     }
@@ -254,6 +255,7 @@ export class ObjectiveSystem implements System {
       if (defending) this.escapeFrom = undefined;
       const escaping = this.escapeFrom === scene;
       const assault = !defending && base.faction === 'ink';
+      const trace = assault && freshTrace(this.ctx, l.id);
       const progress = altar && !defending && !assault ? liberation(l, saved) : undefined;
       const outside =
         !escaping && l.gates.length > 1
@@ -279,6 +281,9 @@ export class ObjectiveSystem implements System {
           well: l.square,
           deepWell: isDeepWell(l.seed),
           atCentre: !!altar && assault && inInfectionArea(altar, p),
+          contested: !!altar && assault && this.ctx.net?.contestedByPeer?.(altar),
+          traceSeconds: trace ? Math.ceil(trace.remaining) : undefined,
+          waiting: assault && this.ctx.interactions?.holdKey === 'talk',
           threat: altar && (defending || assault || progress?.captured)
             ? strongholdThreats(this.ctx, scene.physics, altar, !!state.infectedAt, assault ? INFECTION_RADIUS : undefined)
             : undefined,

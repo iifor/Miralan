@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { AlarmVillage } from '@/systems/combat/village-alarm';
 import { npcBattles } from '@/systems/combat/npc-combat';
 import { VillageExpedition } from '@/systems/combat/village-expedition';
+import { homecomingTime } from '@/world/state';
 import { RESIDENT_NAMES } from '@/content/names';
 import type { GameContext } from '@/game/types';
 import {
@@ -146,8 +147,16 @@ function originalPopulation(ctx: GameContext, layout: CityLayout, town: Entrance
       returning = resettledFamilies(layout, plan.families, restoredAt);
       count = -1;
     }
-    const arrived = returnedCount(ctx.state.clock, saved.restoredAt, returning.length);
+    const arrived = returnedCount(homecomingTime(saved, ctx.state.clock), 0, returning.length);
     if (arrived !== count) {
+      // Keep the same house and actor objects for earlier arrivals. Only a family
+      // which was waiting at the farm needs a new start time after a second repair.
+      if (saved.defendedAt !== undefined) {
+        const earlier = returnedCount(saved.openRoadTime ?? 0, 0, returning.length);
+        const start = saved.defendedAt - (saved.openRoadTime ?? 0);
+        for (let i = Math.max(count, earlier); i < arrived; i++)
+          for (const person of returning[i]!) person.since = returnTime(start, i);
+      }
       count = arrived;
       present = returning.slice(0, count).flat();
     }
@@ -218,8 +227,9 @@ export function farmPopulation(ctx: GameContext, farm: Farmstead, moves: Homecom
     const saved = ctx.state.cities.get(town.cityId);
     if (!saved || saved.restoredAt === null || saved.peaceful) return everyone;
     const plan = moves.plan(town);
-    if (!plan) return returnedCount(ctx.state.clock, saved.restoredAt, 1) ? empty : everyone;
-    const arrived = returnedCount(ctx.state.clock, saved.restoredAt, plan.families.length);
+    const elapsed = homecomingTime(saved, ctx.state.clock);
+    if (!plan) return returnedCount(elapsed, 0, 1) ? empty : everyone;
+    const arrived = returnedCount(elapsed, 0, plan.families.length);
     if (arrived !== count) {
       count = arrived;
       present = groups.flatMap((group, i) =>

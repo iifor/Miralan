@@ -100,3 +100,56 @@ it('returns the same people one household at a time, including farms never visit
   delete old.cities[town.cityId].restoredAt;
   expect(deserializeWorld(JSON.stringify(old)).cities.get(town.cityId)!.restoredAt).toBe(state.clock);
 });
+
+it('keeps one family inside, pauses the next on its farm and resumes without duplicating either', () => {
+  const state = residentWorld('repeat-home',4242);
+  const w = createWilderness(state.seed);
+  const town = w.entrancesNear(0,0,2).find(t=>t.chunks===2&&!startsPeaceful(w.seed,t.cityId))!;
+  const city = town.cityId, layout = townLayout(town,w);
+  cityStates(state,city,layout);
+  const rules = worldPatchContext(w,()=>layout,()=>0);
+  const saved = state.cities.get(city)!;
+  const ctx = {state,wilderness:w,cities:{entranceOf:()=>town}} as unknown as GameContext;
+  const moves = new Homecomings(w,state);
+  const people = villagePopulation(ctx,layout,town,moves);
+  const repair = () => {
+    state.infectedAt = null;
+    saved.defeated.fill(1);
+    saved.altarGuards = ALTAR_CAPTURED;
+    expect(applyPatch(state,{kind:'restoreAltar',city},rules).ok).toBe(true);
+  };
+  state.clock = 100;
+  repair();
+  while(!moves.plan(town))moves.update();
+  const families = moves.plan(town)!.families;
+  const farms = new Map<string, ReturnType<typeof farmPopulation>>();
+  for (const f of families) {
+    const [x,z] = f.key.split(',').map(s=>Math.floor(Number(s)/TUNING.world.chunkSize));
+    const key = x+','+z;
+    if(!farms.has(key))farms.set(key,farmPopulation(ctx,generateWildChunk(w,x!,z!).farmstead!,moves));
+  }
+  const everyone = () => [...people(), ...[...farms.values()].flatMap(f=>f())].map(p=>p.seed).sort();
+  const before = everyone();
+  state.clock = 139;
+  const here = people();
+  expect(here.length).toBe(families[0]!.members);
+  const altar = rules.altarOf!(city)!;
+  state.player = {...altar,scene:{kind:'city',id:city},yaw:0};
+  state.infectedAt = {...state.player};
+  expect(applyPatch(state,{kind:'captureVillage',city,quiet:true},rules).ok).toBe(true);
+  state.clock += 1600;
+  expect(people()).toBe(here);
+  expect(everyone()).toEqual(before);
+  const copy = deserializeWorld(serializeWorld(state));
+  expect(copy.cities.get(city)).toMatchObject({restoredAt:100,openRoadTime:39});
+  expect(villagePopulation({...ctx,state:copy},layout,town,moves)().map(p=>p.seed)).toEqual(here.map(p=>p.seed));
+  repair();
+  state.clock += 50;
+  expect(people()).toBe(here);
+  expect(everyone()).toEqual(before);
+  state.clock++;
+  expect(people().length).toBe(here.length+families[1]!.members);
+  expect(people().at(-1)!.since).toBe(state.clock);
+  expect(people()[0]).toBe(here[0]);
+  expect(everyone()).toEqual(before);
+});

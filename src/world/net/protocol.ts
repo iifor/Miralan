@@ -76,6 +76,8 @@ export function displayHealth({ hp, maxHp }: { hp: number; maxHp: number }): rea
 }
 
 export interface Motion {
+  /** Held only during an uninterrupted vigil on a Minglan altar. */
+  readonly vigil?: true;
   /** AI overhead display only. Never used to resolve damage or death. */
   readonly aiHealth?: readonly [hp: number, maxHp: number];
   readonly prep?: RolePrep;
@@ -384,6 +386,7 @@ export function parseClientMessage(text: string): ClientMessage | null {
         !Number.isSafeInteger(health[0]) || !Number.isSafeInteger(health[1]) ||
         health[0] < 0 || health[1] < 1 || health[0] > health[1] || health[1] > 1_000_000)) return null;
       const move = {
+        ...(m.vigil === true && s.kind === 'city' && s.id === town ? { vigil: true as const } : {}),
         ...(health ? { aiHealth: [health[0], health[1]] as const } : {}),
         ...(prep ? { prep: { fraction: prep.fraction!, variant: prep.variant } } : {}),
         t: 'move',

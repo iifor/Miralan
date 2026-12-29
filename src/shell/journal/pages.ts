@@ -6,6 +6,7 @@ import { chartPrint } from './atlas';
 import { chartAt } from '@/world/planet/surface';
 import { CONTINENTS } from '@/world/planet/geography';
 import { ALTAR_REPAIR_SECONDS, liberation } from '@/world/city/liberation';
+import { CAPTURE_SECONDS, INFECTION_RADIUS, QUIET_ALTAR_SECONDS } from '@/world/infection';
 import type { FieldReport } from '@/world/journey';
 import {frontChoices} from './guide';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
@@ -19,6 +20,8 @@ import { knownRelics, loadInkCaptures } from '../hints';
 import { letterSite, type FieldNotes } from './field';
 import { riverPrint, twinPrint, fishPrint, stonePrint, springPlate, springPrint } from './print';
 import { descriptions } from './springs';
+import { kitePlate, windMark } from '@/content/wind-kite';
+import { BRAID, WINDS, COMPASS, SKIES, windId, weave, ribbonName } from '@/world/wind-line';
 
 export const escapeText = (s:string) => s.replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';');
 export const action = (key:string,label:string,primary=false) =>
@@ -165,7 +168,8 @@ function correspondence(f:FieldNotes,place:string,where:string,ending:string,cro
   if(!a) {
     const fish=FISH_SPECIES.find(s=>s.key===(b.paper??b.fish.at(-1)));
     const stone=[...b.stones].reverse().find(r=>r.light==='both');
-    const add=(fish?action('carry-fish','夹一幅鱼画'):'')+(stone?action('carry-stone','附一张石拓'):'');
+    const add=(fish?action('carry-fish','夹一幅鱼画'):'')+(stone?action('carry-stone','附一张石拓'):'')+
+      (b.ribbon!==undefined?action('carry-knot','系一段'+ribbonName(b.ribbon)):'');
     return {art:riverPrint(e.at==='well'?'light':'gate'), title:'灯穗上系着一封信',text:ending+' 灯背有一行小字。<br>「'+request+'」',
       controls:cross, hint:'没有写寄往哪里。带到别的村子，交给谁，由你来挑。'+(fish?'画夹里有一张'+fish.name+'。':''),
       actions:action('carry-plain',add?'只带信':'捎上这封信',true)+add};
@@ -174,8 +178,11 @@ function correspondence(f:FieldNotes,place:string,where:string,ending:string,cro
   const fish=FISH_SPECIES.find(s=>s.key===a.fish);
   const site=a.stone && f.site(a.stone);
   const spec=site && rubbingFor(site.template);
-  const enclosure=fish?fish.name+'小绘':spec?'石拓「'+spec.both.title+'」':'素笺一纸';
-  const art=fish?fishPrint(fish.key):spec?stonePrint(spec,'both'):riverPrint('post');
+  const tie=a.tie;
+  const enclosure=fish?fish.name+'小绘':spec?'石拓「'+spec.both.title+'」':
+    tie!==undefined?'笺上系着'+ribbonName(tie):'素笺一纸';
+  const art=fish?fishPrint(fish.key):spec?stonePrint(spec,'both'):tie!==undefined?
+    kitePlate(tie===BRAID?weave(b)[0]!:Math.floor(tie/2),tie===BRAID?weave(b):[]):riverPrint('post');
   const history='<details class="tj-history"><summary>当时的灯</summary><p>'+ending+'</p></details>';
   if(!to) {
     const next=f.recipient;
@@ -200,8 +207,11 @@ function correspondence(f:FieldNotes,place:string,where:string,ending:string,cro
       action('reply-road',passage?'沿路走回去':'寻路回灯下',!passage)};
   const opening=fish?'你画的'+fish.name+'，游到纸背去了。我照着折了一条小的。':
     spec?'你送来的石拓，翻个面，还有石头的凹痕。我沿着凹痕折了一条鱼。':
+    tie!==undefined?'拆信时，风从结里跑了出来。我把它系在一条纸鱼的尾巴上，托它回去找你。':
       '我把空出来的半幅纸折成了鱼。';
-  const answer=e.id==='pool'?'这里的水也涨了。我们隔着山，量的是同一场雨。':
+  const answer=e.id==='pool'?(to.id==='pool'?'这里也涨了两寸。两处水，竟用得上同一把尺。':
+    to.id==='well'?'还差一指。水面一晃，刚好碰到井沿的缺口。':'离井沿还差一掌。今早我把井绳打的结往上挪了两寸。'):
+    to.id==='well'?(e.at==='well'?'桶里有个弯月亮。有人来打水，它就碎成了一捧。':'过门时我只能听见脚步。今夜多了一片摇摇晃晃的灯影。'):
     to.id==='pool'?(e.at==='well'?'池心也亮了一下。水纹散到岸边，亮光还在。':'从前只认得脚步，今晚多认得了一盏灯。'):
     e.at==='well'?(to.night?'那晚我提起来一颗星星。刚要给你看，桶一晃，就成了一百颗。':'我打上来半棵树。风一吹，叶子就铺满了水面。'):
     (to.night?'我听脚步。我们家门口有一块松砖，每个回来的人都会踩上去。':'我们认晒衣绳。别人家的衣裳收了，我们家总要留件白的。');
@@ -324,6 +334,7 @@ function returnLine(row:FieldReport) {
   if(!after)return '';
   const same=row.owner===after.owner;
   const ink=after.owner==='ink';
+  if(row.vigil && same)return reportDate(after)+(after.revisited?'重访，':'再看时，')+'池沿的金漆还在。数了一遍，正好八点。';
   if(!after.revisited && same)return ink?'俯身细看，水面映着自己的脸。':'俯身细看，鱼眼里映着一点灯火。';
   return reportDate(after)+(after.revisited?'重访，':'再看时，')+(ink?
     same?'指尖碰了碰水，墨莲跟着晃了两下。':'莲叶铺满了原来落脚的石阶。':
@@ -346,7 +357,7 @@ function villageHistory(f:FieldNotes) {
     const local=e && (!wilderness.planet || chartAt(e.x,e.z)===chartAt(p.x,p.z));
     const status=known?(changed?'已易主 · ':'')+(known.completed||known.peaceful?'明澜驻守':'玄墨驻守'):'待重访';
     const label=owner==='ink'?'祭坛沉入墨池':'祭坛重燃';
-    const from=outcome==='observed'?'途经':outcome==='victory'?'夺回':'失守';
+    const from=outcome==='observed'?'途经':outcome==='victory'?row.vigil?'静守':owner==='ink'?'接脉':'修坛':'失守';
     const old=reportDate(row)+' · '+from+'　'+label;
     const link=!first?'':local?
       '<button data-act="go-visit-'+city+'" aria-pressed="'+(f.book.crossing?.aim==='visit' && f.book.crossing.city===city)+'">'+
@@ -373,7 +384,7 @@ function frontier(f:FieldNotes) {
   const saved=lead && state.cities.get(lead);
   const layout=lead && cities.byId(lead);
   const battle=layout && saved && !saved.peaceful && !saved.completed && !ink && liberation(layout,saved);
-  const inkStep='击倒守在祭坛附近的人。脚下涌起墨池，这里才算接上。';
+  const inkStep='在坛边 '+INFECTION_RADIUS+' 米内击倒本村守卫，墨痕能留 '+CAPTURE_SECONDS+' 秒。四周无人，墨就会漫开。也可以等街上安静，站上祭坛长按 T 静守 '+QUIET_ALTAR_SECONDS+' 秒。不必追进屋里。';
   const brightStep=battle?escapeText(layout.name)+' · '+(!battle.unlocked?
     '街巷里还要打退 '+(battle.required-battle.defeated)+' 只墨怪，才轮到守坛的那一队。':
     !battle.captured?'守坛的墨怪还剩 '+battle.remaining+' 只。':
@@ -397,9 +408,10 @@ function frontier(f:FieldNotes) {
   const other=settled?'<div class="tj-cross">'+
     action('see-light',ink?'听听池底':'去巷里看看')+action('see-spring','去村外巡泉')+
     (f.book.well||f.book.realms.length||Object.keys(f.memories).length?action('see-echo','去井边听回声'):'')+'</div>':'';
-  const controls=other+(entries?'<div class="tj-roads">'+entries+'</div>':'')+villageHistory(f);
+  const controls=other+(entries?'<div class="tj-roads">'+entries+'</div>':'')+windLink(f)+villageHistory(f);
   const visit=pin?.aim==='visit' && recent.find(row=>row.city===pin.city);
-  const rest=settled?(ink?'在墨池边俯下身，听听水里有没有人应声。':
+  const rest=settled?(ink?story.vigil?(story.listened?'石台沉下去，金漆却留了下来。下次路过，数数还在不在。':'池沿一圈金漆，按 T 碰一碰。'):
+    story.listened?'脚步声散了。去看看附近的墨泉，或留在这里等一阵。':'在墨池边俯下身，听听水里有没有人应声。':
     f.night?'今夜留在井边，等一等第一缕炊烟。':'走进巷子，和回来的人打个招呼吧。'):'';
   const instruction=visit?(visit.city===here?'走到坛边':'回'+escapeText(visit.village)+'的坛边')+'，按 T 对照旧记。':
     pin?.aim==='gate'?(pin.city===here?'走上高柱围成的石台，长按 E 看看渡口。':'到高柱下的传送阵长按 E，自己选一处落脚。'):
@@ -475,10 +487,56 @@ function springPage(f:FieldNotes) {
   const controls=clue+(rows?'<div class="tj-memories"><details'+(preview?' open':'')+'><summary>泉记'+(drawing?' · 对照岸形':'')+'<small>近 '+notes.length+' 处</small></summary>'+drawing+rows+'</details></div>':'');
   return {title,text,hint,caption,art:springPlate(saved?.reading),actions,controls};
 }
+function windLink(f:FieldNotes){
+  if(!f.wind || (!f.book.winds.length && f.wind.face<0))return '';
+  const prompt=f.book.winds.length?'鱼鸢与风绦':'风正好，去放鱼鸢';
+  return '<div class="tj-cross tj-kite-link">'+action('wind-open',prompt+' ↗')+'</div>';
+}
+
+function winds(f:FieldNotes):Page {
+  const {book:b,wind}=f;
+  const face=wind.face;
+  const air=face>=0?wind.air():undefined;
+  const dates=weave(b);
+  const braid=wind.braid&&(wind.last===undefined||wind.last===BRAID);
+  const current=braid?undefined:b.winds.find(row=>windId(row)===wind.last)??b.winds.at(-1);
+  const wearing=b.ribbon;
+  const open=braid?BRAID:current&&windId(current);
+  const title=braid?'一尾鱼，借了四处的风':!current?'把水里的鱼放上天':current.place+'的风';
+  const trail=dates.map(i=>CONTINENTS[i]!.name).join('　·　');
+  function row(id:number,label:string,place:string,detail:string,mark='') {
+    return '<div class="tj-record tj-wind-record">'+mark+'<section><strong>'+label+'</strong>　'+
+      escapeText(place)+'<small>'+detail+'</small></section>'+
+      '<button data-act="wind-read-'+id+'" aria-label="翻看'+label+'的题记" aria-current="'+(id===open)+'">'+
+      (id===open?'正读':'翻看')+'</button><button data-act="ribbon-'+id+'" aria-label="'+
+      (wearing===id?'解下':'系上')+label+'" aria-pressed="'+(wearing===id)+'">'+(wearing===id?'解下来':'系上去')+'</button></div>';
+  }
+  const combined=wind.braid?row(BRAID,'合色绦','',trail):'';
+  const records=[...b.winds].reverse().map(n=>{
+    const paint=WINDS[n.face]!;
+    const mark='<svg width="34" height="38" viewBox="-21 -21 42 42" stroke="'+paint.ink+'" aria-hidden="true">'+windMark(n.face)+'</svg>';
+    return row(windId(n),paint.name+(n.high?'长绦':'短穗'),n.place,
+      CONTINENTS[n.face]!.name+'　'+reportDate(n)+'　'+SKIES[n.sky]+'　风往'+COMPASS[n.direction],mark);
+  }).join('');
+  const text=braid?'把线一圈圈绕回掌心，最里面那道颜色来自'+CONTINENTS[dates[0]!]!.name+'。':
+    current?WINDS[current.face]!.verse[current.high?1:0]:
+    '竹篾撑起两片纸鳍。才放出一尺线，鱼尾就摇了起来。';
+  const design=current?.face??(braid?dates[0]!:Math.max(0,face));
+  const caption=braid?trail:current?CONTINENTS[design]!.name+'　'+reportDate(current)+'　'+WINDS[design]!.name+'纹':
+    air?CONTINENTS[face]!.name+'　风往'+COMPASS[air.direction]+'　'+WINDS[face]!.name+'纹':'去岸上找一块空地';
+  const breeze=air&&(braid||current)?'此地风往'+COMPASS[air.direction]+'。':'';
+  const how=breeze+'按住 T 牵线。青段松手，低飞留短穗。朱段松手，高飞留长绦。';
+  const detail='风绦可以系在引路的纸鱼和灯下。每一洲、每种放法，只记头一次。';
+  return {art:kitePlate(design,braid?dates:[]), title:escapeText(title),caption,text,
+    controls:'<p class="tj-hint">'+how+'</p>'+combined+records,hint:detail,
+    actions:(air?action('wind-fly','迎风放鸢',true):'')+action('wind-back','翻回前页')};
+}
+
 type Page = {
   title:string; text:string; hint:string; art:string; actions?:string; controls?:string; caption?:string; puzzle?:boolean;
 };
 export function pageFor(f:FieldNotes,id:Thread,offsets:readonly number[],help=false):Page {
+  if(f.wind?.reading)return winds(f);
   switch(id){
     case 'tide': return tide(f,offsets,help);
     case 'light': return paperLight(f);
@@ -498,7 +556,7 @@ export function pageFor(f:FieldNotes,id:Thread,offsets:readonly number[],help=fa
         caption:portrait?FISH_SPECIES.find(s=>s.key===portrait)!.name+(f.book.paper?' · 纸鱼的样子':' · 水边写生'):'',
         text:entries?'':'追上去，它们就散。离远一点，静一静，几片银光又在水底拢到一起。',
         hint:entries?'照着鱼谱折一尾纸鱼。选一条线索，纸鱼会在前头领路。':'面朝鱼群，隔十来步停住两秒，再按 T 描下鱼影。也可以把船停在水上看。',
-        controls:'<div class="tj-fish-list">'+entries+'</div>'};
+        controls:windLink(f)+'<div class="tj-fish-list">'+entries+'</div>'};
     }
   }
 }

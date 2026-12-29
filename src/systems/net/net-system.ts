@@ -104,6 +104,7 @@ export class NetSystem implements System, NetApi {
   private seq = 0;
   /** This player's patches the server has not answered yet. */
   private readonly pending = new Set<number>();
+  private readonly captures = new Map<number, Extract<Patch, {kind:'captureVillage'}>>();
   private factionReply: { seq: number; finish: (result: PatchResult) => void } | null = null;
   private keeping = new Set<string>();
   private readonly last = new THREE.Vector3();
@@ -196,6 +197,10 @@ export class NetSystem implements System, NetApi {
 
   visiblePeers() {
     return this.remote.visiblePeers();
+  }
+
+  contestedByPeer(site: {x: number; z: number}) {
+    return this.remote.contestedByPeer(site);
   }
 
   get down(): string | null {
@@ -306,6 +311,7 @@ export class NetSystem implements System, NetApi {
 
   sendPatch(patch: Patch): void {
     this.pending.add(++this.seq);
+    if (patch.kind === 'captureVillage') this.captures.set(this.seq, patch);
     this.conn.send({ t: 'patch', seq: this.seq, patch });
   }
 
@@ -448,11 +454,20 @@ export class NetSystem implements System, NetApi {
         if (who) this.ctx.events.emit('toast', { text: `${who} 离开了` });
         break;
       }
-      case 'ok':
+      case 'ok': {
         this.answered(m.seq, m.fix, m.you);
+        // Area and capture travel in order. Do not run a speculative capture
+        // against the pre-overrun state, or show a victory before the host accepts.
+        const capture = this.captures.get(m.seq);
+        if (capture) {
+          this.captures.delete(m.seq);
+          this.ctx.events.emit('patch:applied', { patch: capture });
+        }
         if (this.factionReply?.seq === m.seq) this.factionReply.finish({ ok: true });
         break;
+      }
       case 'rejected':
+        this.captures.delete(m.seq);
         this.answered(m.seq, m.fix, m.you);
         if (this.factionReply?.seq === m.seq) {
           this.factionReply.finish({ ok: false, reason: m.reason });
@@ -536,6 +551,7 @@ export class NetSystem implements System, NetApi {
     const rest = player.restMotion;
     this.conn.send({
       t: 'move',
+      ...(ref.kind === 'city' && inkModel && this.ctx.interactions?.holdKey === 'talk' ? { vigil: true } : {}),
       ...(this.aiPlayer && { aiHealth: displayHealth(this.ctx.combat) }),
       ...(windup && { prep: { fraction: windup.fraction, variant: windup.variant } }),
       ...(inkModel ? { inkModel } : {}),

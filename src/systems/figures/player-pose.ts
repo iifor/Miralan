@@ -12,6 +12,7 @@ import { rowHands, type RowingStroke } from './rowing';
 
 /** What a player's figure is doing this frame. */
 export interface PlayerPose {
+  readonly kite?: import('./kite-grip').KiteGrip;
   readonly releaseSocket?: (node: import('three').Object3D, drawHand?: import('three').Object3D) => void;
   readonly aimTarget?: Vector3;
   readonly groundSteps?: import('./attack-footwork').GroundSteps;

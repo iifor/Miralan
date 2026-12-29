@@ -77,6 +77,17 @@ export function inkForm(kills = 0) {
   return forms[inkLevel(kills) - 1]!;
 }
 export const INFECTION_RADIUS = 36;
+export const CAPTURE_SECONDS = 15;
+export const QUIET_ALTAR_SECONDS = 8;
+/** A fresh trace must post-date the latest restoration, not the arrival of the first household. */
+export function canReachAltar(site: InfectedPerson | undefined, altar: { x: number; z: number } | null | undefined,
+  saved: { completed: boolean; peaceful: boolean; restoredAt: number | null; defendedAt?: number },
+  clock: number): site is InfectedPerson & { since: number } {
+  return !!(altar && (saved.peaceful || saved.completed) && site && !site.occupationClaimed &&
+    (!site.defeated || site.fallenHuman) && site.since !== undefined &&
+    site.since > (saved.defendedAt ?? saved.restoredAt ?? -1) && site.since <= clock &&
+    clock - site.since <= CAPTURE_SECONDS && inInfectionArea(altar, site));
+}
 export function sameScene(a: SceneRef, b: SceneRef): boolean {
   return a.kind === b.kind && (a.kind === 'wild' || (b.kind === 'city' && a.id === b.id));
 }

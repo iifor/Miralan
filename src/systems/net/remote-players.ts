@@ -17,6 +17,7 @@ import { inkPlayerModel } from '@/content/player-model-roster';
 import { InkTransition, humanMelt, inkCastPose, monsterSize } from '@/systems/figures/ink-transition';
 import clips from '@/content/ink-clips';
 import { STARTING_INK_MODEL } from '@/content/wild-models';
+import { inInfectionArea } from '@/world/infection';
 import { swimPoseY } from '@/systems/figures/player-swim';
 import * as THREE from 'three';
 import { ENEMIES, enemyIndex } from '@/content/enemies';
@@ -214,6 +215,19 @@ export class RemotePlayers implements System {
       const eyeHeight = 1.5 - 0.65 * (rest?.sitting ?? 0) - 1.15 * (rest?.lying ?? 0);
       out.push({ id, x: r.at.x, y: r.at.y, z: r.at.z, eyeY: r.at.y + eyeHeight });
     }
+  }
+
+  /** Use the last reported point for the boundary, not the trailing render pose. */
+  contestedByPeer(site: {x: number; z: number}): boolean {
+    for (const [id, r] of this.players) {
+      const sample = r.samples.at(-1);
+      if (!r.drawn || !sample || this.t - sample.t >= STALE || r.dying >= 0 ||
+          sample.m.f & (DOWNED | OBSERVING | INFECTED) ||
+          this.ctx.arena?.state?.members.some(member => member.id === id)) continue;
+      const [x,,z] = sample.m.p;
+      if (inInfectionArea(site, {x, z})) return true;
+    }
+    return false;
   }
 
   /** Living, non-observing peers' factions and last known world positions. */

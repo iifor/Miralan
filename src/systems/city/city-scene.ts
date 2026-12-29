@@ -26,6 +26,7 @@ import { arenaGate } from '@/world/city/arena-gate';
 import { SettlementLights } from './settlement-lights';
 import { npcBattles } from '../combat/npc-combat';
 import { travelAltar } from '@/world/city/travel-altar';
+import { startsPeaceful } from '@/world/city/origin';
 
 /** Radians a second the waterwheel turns. */
 const WHEEL_TURN = 0.45;
@@ -56,6 +57,7 @@ export class CityScene implements GameScene {
   private altar: TravelAltar | null = null;
   monsters!: CityMonsters;
   private residents?: Residents;
+  private readonly nativeHomes: boolean;
   /** The rest of putting the town together, a step at a time; null once it stands. */
   private building: Generator<void, void, void> | null;
   private buildStarted = false;
@@ -74,6 +76,7 @@ export class CityScene implements GameScene {
     this.root.name = `city:${layout.id}`;
     const { defeated, reset } = cityStates(ctx.state, layout.id, layout);
     this.underMinglanControl = this.peaceful || this.completed;
+    this.nativeHomes = this.peaceful || startsPeaceful(ctx.state.seed, layout.id, ctx.state.peacefulVillageChance);
     this.wasReset = reset;
     if (reset) ctx.events.emit('toast', { text: `${layout.name}的布局已更新`, seconds: 6 });
     // A streamed correction can carry ownership before any legacy surface bytes arrive.
@@ -187,13 +190,14 @@ export class CityScene implements GameScene {
     yield;
     this.monsters = new CityMonsters(ctx, layout, defeated, this.physics, this.root, this.material);
     this.release.push(
-      ctx.events.on('patch:applied', ({ patch }) => {
+      ctx.events.on('patch:applied', ({ patch, remote }) => {
         if (!('city' in patch) || patch.city !== layout.id) return;
         const restored = patch.kind === 'restoreAltar' && this.completed;
         if (!restored && patch.kind !== 'captureVillage') return;
         const changed = this.syncControl();
         if (restored) this.claimReward();
-        if (changed && ctx.scenes.active === this) this.announceControl();
+        if (changed && ctx.scenes.active === this)
+          this.announceControl(!remote && patch.kind === 'captureVillage' && !!patch.quiet);
       }),
     );
     if (travelAltar(layout)) this.altar = new TravelAltar(ctx, layout, this.physics, this.root);
@@ -223,7 +227,9 @@ export class CityScene implements GameScene {
 
   updateResidents(dt: number): void {
     if (!this.ready) return;
-    if (this.peaceful || this.completed || this.ctx.state.rescueHomes.size || this.ctx.state.infectedPeople.size) {
+    const saved = this.ctx.state.cities.get(this.layout.id);
+    if (this.nativeHomes || saved?.peaceful || saved?.completed || saved?.restoredAt != null ||
+        this.ctx.state.rescueHomes.size || this.ctx.state.infectedPeople.size) {
       this.residents ??= new Residents(
         this.ctx,
         villagePopulation(this.ctx, this.layout, this.entrance, this.homecomings),
@@ -287,7 +293,7 @@ export class CityScene implements GameScene {
     if (!hadGlider) this.ctx.events.emit('toast', { text: '得到纸飞机：在空中按住空格滑翔', seconds: 6 });
   }
 
-  private announceControl(): void {
+  private announceControl(vigil: boolean): void {
     const { state, events } = this.ctx;
     const { id: city, name, square } = this.layout;
     const minglan = this.underMinglanControl;
@@ -304,11 +310,11 @@ export class CityScene implements GameScene {
         ? { text: `${name}的祭坛修好了`, sub: '灶火重新生起 · 守好回家的村民' }
         : { text: `${name}被墨漫过了`, sub: '祭坛沉进了墨池 · 打退守在那里的墨怪，还能修好' },
       ink: minglan
-        ? { text: `${name}失去了回应`, sub: '墨池干了 · 击倒祭坛边的人，这里还能再相连' }
-        : { text: `${name}重新相连`, sub: '墨莲盛开 · 留在墨池边，别让这里再断开' },
+        ? { text: `${name}失去了回应`, sub: '墨池干了 · 在祭坛边击退守卫，或等街上安静再回来' }
+        : { text: `${name}重新相连`, sub: vigil ? '最后一瓣沉下去，石台边留下八点金漆' : '墨莲盛开 · 留在墨池边，别让这里再断开' },
     });
     events.emit('title', card);
-    events.emit('city:completed', { city, name, owner, outcome, at });
+    events.emit('city:completed', { city, name, owner, outcome, at, ...(vigil && { vigil: true as const }) });
   }
 
   /** Which city chunk (0..chunks²-1) a position is in. */

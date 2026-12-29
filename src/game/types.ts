@@ -315,6 +315,8 @@ export interface ArenaApi {
 
 /** This client's part in a server world. */
 export interface NetApi {
+  /** A defender can interrupt a claim. Never expose their position as a navigation target. */
+  contestedByPeer?(site: { x: number; z: number }): boolean;
   /** Rendered, living peers only; AI perception still applies view and occlusion checks. */
   visiblePeers?(): readonly { id: number; name: string; x: number; y: number; z: number; ink: boolean }[];
   peerAimDistance?(range: number): number | undefined;

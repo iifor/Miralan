@@ -4,6 +4,7 @@ import { roleMove } from '@/content/role-combat';
 import * as THREE from 'three';
 import type { Look } from '@/content/characters';
 import type { PlayerPose } from './player-pose';
+import { KitePose } from './kite-grip';
 import { DuoAttackPose, duoAttackClips, duoAttackPhase } from './duo-attack-pose';
 import { HeroGear } from './hero-gear';
 import { ResidentFigure } from './kaykit-villager';
@@ -29,6 +30,7 @@ function clipsForPose(p: PlayerPose): string[] {
 type Source = Awaited<ReturnType<typeof loadResident>>;
 export class NativeModelActors {
   private readonly gear = new WeakMap<ResidentFigure, HeroGear>();
+  private readonly kites = new WeakMap<ResidentFigure, KitePose>();
   private readonly attacks = new WeakMap<ResidentFigure, DuoAttackPose>();
   private readonly back = new THREE.Vector3();
   private readonly leanTarget = new THREE.Vector3();
@@ -39,6 +41,7 @@ export class NativeModelActors {
     this.pools.set(key, { source, actors: [actor], used: 0 });
   }
   resetGear(actor: ResidentFigure): void {
+    this.kites.get(actor)?.reset();
     this.gear.get(actor)?.reset();
     this.attacks.get(actor)?.reset();
   }
@@ -169,7 +172,11 @@ export class NativeModelActors {
         anchor.add(this.back.set(0, -0.135, -0.105).applyQuaternion(actor.root.quaternion));
       }
     }
-    if (role && !this.armsOnly) {
+    if(p.kite && !this.armsOnly) {
+      let pose=this.kites.get(actor);
+      if (!pose) this.kites.set(actor,pose=new KitePose(actor.model));
+      pose.apply(p.kite);
+    } else if (role && !this.armsOnly) {
       let gear = this.gear.get(actor);
       if (!gear) {
         gear = new HeroGear(actor.model, this.portrait);

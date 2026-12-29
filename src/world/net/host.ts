@@ -11,12 +11,12 @@ import { humanCombatModel, humanPlayerModel, inkPlayerModel, pairedInk, inkComba
 //
 // Phase 1 of multiplayer (docs/game-design.md section 10): monsters still live on each client.
 // Clients may act only near their location. Failed patches roll back all state changes.
-import { ALTAR_RADIUS } from '../city/travel-altar';
+import { ALTAR_RADIUS, atTravelAltar, type AltarSite } from '../city/travel-altar';
 import { inWellPool, wellGarrisonSize, wellOfGuard } from '../wilderness/ink-wells';
 import clips from '@/content/ink-clips';
 
 
-import { areaKey, inInfectionArea } from '../infection';
+import { areaKey, inInfectionArea, QUIET_ALTAR_SECONDS } from '../infection';
 import { pathsOf } from '../wilderness/paths';
 import { activeTravelLeg, journeysOn, travellerPose } from '../wilderness/travellers';
 import { travelOptions, commitTravellerStop, decisionDue } from '../wilderness/traveller-talk';
@@ -86,6 +86,7 @@ interface Member {
   readonly slice: PlayerSlice;
   motion: Motion | null;
   motionAt: number;
+  vigil?: { city: string; altar: AltarSite; since: number };
   visitAt: number;
   nextRoleHitAt: number;
   readonly pattern: InkPattern;
@@ -364,6 +365,7 @@ export class WorldHost {
       m.lastComboOpener = undefined;
     }
     m.motion = { ...motion, inkModel: m.slice.infectedAt || motion.inkModel ? pairedInk(m.look.character) : undefined, inkKills: m.slice.infectedAt?.kills, f: (motion.f & ~(INFECTED | OBSERVING)) | (m.slice.observing ? OBSERVING : 0) | (m.slice.infectedAt && !inArena ? INFECTED : 0) };
+    if (this.uptime - m.motionAt > 0.75) m.vigil = undefined;
     m.motionAt = this.uptime;
     // a town a player claims to be in has to be where they stand (it makes them its keeper)
     const inTown =
@@ -387,6 +389,24 @@ export class WorldHost {
       return;
     }
     m.slice.player = { scene, x: motion.p[0], y: motion.p[1], z: motion.p[2], yaw: motion.yaw };
+    // A defender could step in and out between two packets from the claimant.
+    if (!m.slice.observing && !m.slice.infectedAt && !(motion.f & DOWNED)) {
+      for (const other of this.members.values()) {
+        if (other.vigil && inInfectionArea(other.vigil.altar, m.slice.player)) other.vigil = undefined;
+      }
+    }
+    // The keeper simulates the NPCs. Verify the human contest and the *entire* stay
+    // here, independently of the duration or location asserted by the client.
+    if (motion.vigil && !motion.h && inTown && scene.kind === 'city' && scene.id === inTown &&
+        !m.slice.observing && m.slice.infectedAt && !motion.rest && !motion.prep && !m.roleCharge &&
+        (motion.f & GROUNDED) && !(motion.f & (DOWNED | DASHING | GLIDING | SWIMMING | FLYING))) {
+      if (m.vigil?.city !== inTown) {
+        const altar = this.townAllowed(m, inTown) && this.patchContext.altarOf?.(inTown);
+        m.vigil = altar ? { city: inTown, altar, since: this.uptime } : undefined;
+      }
+      if (m.vigil && (!atTravelAltar(m.vigil.altar, m.slice.player) || this.humanAt(m.vigil.altar)))
+        m.vigil = undefined;
+    } else m.vigil = undefined;
     if (this.wilderness.planet) recordFootprint(m.slice.explored, this.wilderness.planet, m.slice.player);
     // where everyone stands is worth keeping too (saves still come at most every few seconds)
     this.dirty = true;
@@ -434,7 +454,7 @@ export class WorldHost {
     }
     if (patch.kind === 'hunt') fix.wildOccupations = [...this.state.wildOccupations];
     if (patch.kind === 'overrun') fix.inkArea = [areaKey(patch.site), this.state.inkAreas.get(areaKey(patch.site)) ?? null];
-    if ((patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') || patch.kind === 'defeatInfected' || (patch.kind === 'residentArrived' || patch.kind === 'replenishNpc'))
+    if ((patch.kind === 'captureVillage' && !patch.quiet) || (patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') || patch.kind === 'defeatInfected' || (patch.kind === 'residentArrived' || patch.kind === 'replenishNpc'))
       fix.infectedPerson = [patch.person, this.state.infectedPeople.get(patch.person) ?? null];
     if (city && 'city' in patch) {
       // Accepted operations transmit a delta. Rejections resync the entire village.
@@ -466,6 +486,7 @@ export class WorldHost {
   /** Going in or out of the arena: where they stood belongs to the place they left. Until their
    * first move in the new one they stand nowhere, and look after no town. */
   private setAside(m: Member): void {
+    m.vigil = undefined;
     m.motion = null;
     m.town = null;
     m.roleCharge = undefined;
@@ -488,6 +509,7 @@ export class WorldHost {
         this.uptime - a.motionAt > 1 || a.motion.h || a.motion.rest || !(a.motion.f & GROUNDED) ||
         (a.motion.f & (FLYING | GLIDING | DOWNED | SWIMMING | DASHING))) return [];
     const { pattern, motion } = a;
+    if (command.t === 'inkPlace' || command.t === 'inkCast') a.vigil = undefined;
     const model = pairedInk(a.look.character);
     const strike = ROLE_ATTACKS[model];
     if (pattern.pending && this.uptime > pattern.pending.due + 0.6) pattern.pending = undefined;
@@ -546,6 +568,7 @@ export class WorldHost {
     const m = this.members.get(id);
     if (!m) return;
     if (!active) { m.roleCharge = undefined; return; }
+    m.vigil = undefined;
     const role = m.slice.infectedAt ? inkPlayerModel(pairedInk(m.look.character)) : heroRole(m.look);
     if (role && m.roleCharge?.model !== role.key && m.motion && !m.motion.h && !(m.motion.f & DASHING) && (m.motion.f & GROUNDED) && !m.slice.observing && !this.arena.has(id))
       m.roleCharge = { model: role.key, at: this.uptime };
@@ -594,6 +617,7 @@ export class WorldHost {
       if (bodyRayDistance(d * d, forward, attack.range) === null) return [];
     } else if (d < 0.001 || d > attack.range || forward < d * Math.cos(meleeAngle(role.key, variant))) return [];
     a.roleCharge = undefined;
+    a.vigil = undefined;
     a.lastComboOpener = requested === undefined && canFollow(role.key) ? role.key : undefined;
     a.nextRoleHitAt = this.uptime + attack.interval;
     const damage = attack.damage * factionCombatScale(a.slice.growth, a.slice.infectedAt);
@@ -627,6 +651,7 @@ export class WorldHost {
   private issueRoleHit(id: number, from: Vec3, b: Member, model: ModelKey, variant: MoveVariant | undefined,
     ink: boolean, damage: number, ranged: boolean): Outgoing[] {
     if (!b.motion) return [];
+    b.vigil = undefined;
     for (const [key, blow] of b.blows)
       if (this.uptime - blow.at > 3) b.blows.delete(key);
     const serial = ++this.blowSerial;
@@ -666,6 +691,13 @@ export class WorldHost {
       return { to, m: { t: 'inkResult', model: receipt.model, variant: receipt.variant, attacker: receipt.attacker, target: id, serial, amount, absorbed, hp,
         at: viewer ? this.positionFor(at, viewer.p) : at } };
     });
+  }
+
+  private humanAt(site: {x: number; z: number}): boolean {
+    for (const p of this.members.values())
+      if (!this.arena.has(p.id) && p.motion && !(p.motion.f & DOWNED) && !p.slice.observing && !p.slice.infectedAt &&
+          p.slice.player && inInfectionArea(site, p.slice.player)) return true;
+    return false;
   }
 
   /** Judge a player's patch against their own things and the shared world. */
@@ -717,10 +749,16 @@ export class WorldHost {
         return fail('玩家附近不补充人口');
     }
     if (patch.kind === 'captureVillage') {
-      const site = this.state.infectedPeople.get(patch.person);
-      if (!site || this.arena.has(id) || [...this.members.values()].some(p =>
-        !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player && inInfectionArea(site, p.slice.player)))
-        return fail('附近还有未感染的玩家');
+      const vigil = m.vigil;
+      if (patch.quiet) {
+        m.vigil = undefined;
+        // Allow a few motion samples at the start of the hold to cross the wire.
+        if (!vigil || vigil.city !== patch.city || this.uptime - m.motionAt > 0.75 ||
+            this.uptime - vigil.since < QUIET_ALTAR_SECONDS - 0.2)
+          return fail('静守中断 · 在无人守卫的祭坛上长按 T');
+      }
+      const site = patch.quiet ? vigil?.altar : this.state.infectedPeople.get(patch.person);
+      if (!site || this.arena.has(id) || this.humanAt(site)) return fail('附近还有未感染的玩家');
     }
     if (
       (patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') || patch.kind === 'overrun' || patch.kind === 'defeatInfected' ||
@@ -736,8 +774,7 @@ export class WorldHost {
         Math.hypot(m.motion.p[0] - site.x, m.motion.p[2] - site.z) > (patch.kind === 'death' ? 12 : 110)
       )
         return fail('不在感染现场');
-      if (patch.kind === 'overrun' && [...this.members.values()].some(p => !this.arena.has(p.id) && !p.slice.observing && !p.slice.infectedAt && p.slice.player &&
-          inInfectionArea(site,p.slice.player))) return fail('附近还有未感染的玩家');
+      if (patch.kind === 'overrun' && this.humanAt(site)) return fail('附近还有未感染的玩家');
       if ((patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') && patch.byPlayer) {
         if (!(m.motion.f & GROUNDED) || (m.motion.f & (FLYING | GLIDING))) return fail('空中无法攻击');
         const form = m.slice.infectedAt;
@@ -784,6 +821,7 @@ export class WorldHost {
     if (!result.ok) return fail(result.reason);
     if (usedPulse) usedPulse.left--;
     if (patch.kind === 'death' || m.slice.observing || !m.slice.infectedAt) {
+      m.vigil = undefined;
       m.pattern.clear();
       m.lastPulse = undefined;
     }
@@ -801,6 +839,8 @@ export class WorldHost {
         }
       }
     }
+    if (patch.kind === 'restoreAltar' || patch.kind === 'captureVillage')
+      for (const peer of this.members.values()) if (peer.vigil?.city === patch.city) peer.vigil = undefined;
     this.dirty = true;
     // what the shared world ended with (stamped with the server's clock, where it matters)
     return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: this.truth(patch, cityBefore) };
@@ -964,10 +1004,10 @@ export class WorldHost {
     return out;
   }
 
-  /** Who gets to see this player's gesture: the players near them, or nobody when they send
-   * too many. The server only passes it on; nothing about it is judged. */
+  /** An attack, even a miss, ends the vigil. Rate limiting only affects the broadcast. */
   gesture(id: number): number[] {
     const m = this.members.get(id);
+    if (m) m.vigil = undefined;
     if (!m || m.slice.observing || m.gestures < 1) return [];
     m.gestures -= 1;
     return this.nearby(id).map((o) => o.id);

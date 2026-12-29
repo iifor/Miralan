@@ -1,4 +1,5 @@
 import { clearInk, leaveInk, updateInk } from './ink-painting';
+import { kiteGrips } from '@/systems/figures/kite-grip';
 import { RoleTrigger, windups } from '@/systems/tools/role-trigger';
 import { playerAimPoint, recordReleaseSocket } from '@/systems/player/aim-point';
 import { contactPhase, releasePhase, DRAW_PHASE } from '@/content/attack-motion';
@@ -25,11 +26,11 @@ import { STARTING_INK_MODEL, type WildModelKey } from '@/content/wild-models';
 import { TUNING } from '@/content/tuning';
 import { makeInkMaterial, shared } from '@/engine/render/ink-material';
 import type { GameContext, GameScene, System } from '@/game/types';
-import { areaKey, inInfectionArea, NEWCOMER_REACH, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, type InkSite } from '@/world/infection';
+import { NEWCOMER_REACH, NPC_REPLENISH_SECONDS, NPC_REPLENISH_DISTANCE, type InkSite } from '@/world/infection';
 import { MonsterFigures } from './monster-figure';
 import { MonsterGroup } from './monsters';
 import { npcBattles, type NpcEnemy, type NpcFighter } from './npc-combat';
-import { worded } from '@/world/wording';
+import { InkFront } from './ink-front';
 
 interface AreaColour {
   site: InkSite;
@@ -61,7 +62,7 @@ export class InfectionSystem implements System {
   private foe?: NpcEnemy;
   private readonly spawned = new Set<string>();
   private readonly preparing = new Map<string, { site: InkSite; steps: Generator<void, void> | null }>();
-  private readonly pending = new Map<string, { person: string; site: InkSite; at: number }>();
+  private readonly front: InkFront;
   private swing = 0;
   private attackAge = -1;
   private variant?: MoveVariant;
@@ -92,6 +93,7 @@ export class InfectionSystem implements System {
     private readonly spectated = false,
     private readonly getInkModel: () => WildModelKey | undefined = () => undefined,
   ) {
+    this.front = new InkFront(ctx);
     this.recovered = new RecoveredTravellers(ctx, this.root);
     this.root.add(this.avatarRoot);
     this.avatarRoot.name = 'ink-body-shadow';
@@ -116,51 +118,8 @@ export class InfectionSystem implements System {
       }
       if (patch.kind === 'overrun') this.refresh = 0;
       if (remote) return;
-      const person = (patch.kind === 'infectNpc' || patch.kind === 'defeatNpc') ? patch.person : 'player';
-      const site =
-        (patch.kind === 'infectNpc' || patch.kind === 'defeatNpc')
-          ? patch.site
-          : patch.kind === 'death' && patch.inkMonster
-            ? ctx.state.infectedAt
-            : null;
-      if (site) this.pending.set(areaKey(site), { person, site, at: ctx.state.clock + 0.55 });
-      if (site || patch.kind === 'overrun') this.refresh = 0;
+      if (this.front.note(patch)) this.refresh = 0;
     });
-  }
-
-  private checkPopulation(): void {
-    const { state, player, scenes } = this.ctx;
-    const scene = scenes.active,
-      battles = npcBattles(this.ctx);
-    for (const [key, event] of this.pending) {
-      if (event.at > state.clock) continue;
-      this.pending.delete(key);
-      const { site, person } = event;
-      const fallen = state.infectedPeople.get(person);
-      if (state.inkAreas.has(key) || (fallen?.defeated && !fallen.fallenHuman)) continue;
-      if (!state.observing && !state.infectedAt && inInfectionArea(site, player.position)) continue;
-      if (
-        Array.from(battles.people).some(
-          (p) => p.alive && p.physics === scene.physics && inInfectionArea(site, p.position),
-        )
-      )
-        continue;
-      if (Array.from(battles.census).some((hasHealthy) => hasHealthy(scene.physics, site.x, site.z)))
-        continue;
-      if (!this.ctx.apply({ kind: 'overrun', person, site }).ok) continue;
-      const town = person.startsWith('resident:') && this.ctx.wilderness?.townAt(site.x, site.z);
-      // The active village announces its new owner once, from each player's perspective.
-      if (town && this.ctx.apply({ kind: 'captureVillage', city: town.cityId, person }).ok) continue;
-      if (!this.ctx.net)
-        this.ctx.events.emit('toast', {
-          text: worded(state, {
-            villager: '这一带守着的人倒下了，墨正在漫开',
-            ink: '这一带守着的人倒下了，这里开始有回应',
-            traveller: '这一带守着的人倒下了，地面正在变黑',
-          }),
-          seconds: 5,
-        });
-    }
   }
 
   /** Where someone moving into a village house comes from: the edge of the village on that
@@ -393,7 +352,7 @@ export class InfectionSystem implements System {
     }
     this.recovered.update(dt);
     this.pools.update(this.ctx);
-    this.checkPopulation();
+    this.front.update();
     this.refresh -= dt;
     if (this.refresh <= 0) {
       this.refresh = 0.45;
@@ -453,12 +412,13 @@ export class InfectionSystem implements System {
     const climb = dt > 0 && this.previousFlightY !== undefined ? (player.position.y - this.previousFlightY) / dt : 0;
     this.previousFlightY = showHuman && state.observing ? player.position.y : undefined;
     this.flight.update(dt, flying, player.yaw, player.speed, climb);
+    const kite = kiteGrips.get(this.ctx);
     this.human?.begin();
     if (showHuman && this.human) {
       const rig = this.human.draw(this.getLook(), { x: player.position.x, y: swimPoseY(player.position.y, swim), z: player.position.z,
         flight: state.observing ? this.flight : undefined,
         verticalSpeed: climb,
-        yaw: player.walkYaw, pitch: swim ? player.pitch : 0, walk: this.walk, swim,
+        yaw: kite?.yaw ?? player.walkYaw, pitch: swim ? player.pitch : 0, walk: this.walk, swim, kite,
         onStroke: state.observing ? this.onStroke : undefined,
         stride: state.observing ? Math.min(1.7, player.speed / TUNING.player.walkSpeed) : 0, glide: player.gliding, air: !player.grounded && !swim,
         hurt: 0, dying: state.observing ? -1 : melt, t: state.clock });
@@ -598,7 +558,7 @@ export class InfectionSystem implements System {
         x,
         y,
         z,
-        yaw: player.restMotion?.yaw ?? (localEyes || windup || this.attackAge >= 0 || player.dashing ? player.yaw : player.walkYaw),
+        yaw: player.restMotion?.yaw ?? kite?.yaw ?? (localEyes || windup || this.attackAge >= 0 || player.dashing ? player.yaw : player.walkYaw),
         rest: player.restMotion,
         walk: this.walk,
         stride: Math.min(2, player.speed / visualForm.speed),
@@ -613,6 +573,10 @@ export class InfectionSystem implements System {
         colors: [form.eyes], height, emergence, washing: !infected,
       });
       const anchor = localEyes && animal?.firstPersonAnchor();
+      if (kite && infected) {
+        kite.posed = false;
+        kite.mouth = !!animal?.takeLine(kite.palm);
+      }
       if (anchor && animal) {
         this.localBodyRoot = animal.root;
         this.localBodyMaterial!.uniforms.uInkLimbFrame!.value.copy(anchor.frame);
@@ -624,6 +588,7 @@ export class InfectionSystem implements System {
     this.avatar?.end();
   }
   dispose(): void {
+    this.front.dispose();
     this.pools.dispose();
     localInk.delete(this.ctx);
     this.human?.dispose();

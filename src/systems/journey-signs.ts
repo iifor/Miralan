@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { color, LANTERN_BASE, type ColorKey } from '@/content/palette';
+import { color, LANTERN_BASE, PAPER_GLOW, type ColorKey } from '@/content/palette';
 import { rubbingFor, type Cut } from '@/content/rubbings';
 import { FISH_SPECIES, type FishKind } from '@/content/fish';
 import { ENEMIES } from '@/content/enemies';
@@ -10,7 +10,7 @@ import { BOULDER } from './wilderness/stone-shape';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { GameContext, System } from '@/game/types';
-import {knowsRealm, type Journal} from '@/world/journey';
+import {knowsRealm, villageReport, type Journal} from '@/world/journey';
 import type { Point } from '@/world/objectives';
 import { groundAt, type CityLayout } from '@/world/city/layout';
 import { DX,DZ } from '@/world/city/site';
@@ -19,15 +19,17 @@ import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import type { InkWell } from '@/world/wilderness/ink-wells';
 import { CityScene } from './city/city-scene';
 import { WildScene } from './wilderness/wild-scene';
+import { WindKite, Streamer } from './wind-kite';
+import type { WindFlight } from '@/shell/journal/wind';
 
 const TAU = Math.PI*2;
 
 /** Small painted carvings with their own local origin, including in the far charts. */
-function sculpt() {
+function sculpt(shine=LANTERN_BASE+.25) {
   const g=new GeometryBuilder();
   const pose=new THREE.Matrix4();
   function part(shape:THREE.BufferGeometry,key:ColorKey,x=0,y=0,z=0,lit=false) {
-    g.meshSmooth(shape, pose.makeTranslation(x,y,z), color(key)+(lit?LANTERN_BASE+0.25:0), ALWAYS_COLOR);
+    g.meshSmooth(shape, pose.makeTranslation(x,y,z), color(key)+(lit?shine:0), ALWAYS_COLOR);
     shape.dispose();
   }
   function rod(a:number[],b:number[],radius:number,key:ColorKey,lit=false) {
@@ -47,8 +49,8 @@ const pleats:Record<FishKind,ColorKey>={
   koi:'red',mackerel:'slateTile',seabream:'clayTile',bluefin:'blue',
 };
 function carving(kind:'dark'|'sun'|'guide'|'tail'|'bank',paper?:FishKind) {
-  const {part,rod,build}=sculpt();
   const guide=kind==='guide'||kind==='tail';
+  const {part,rod,build}=sculpt(guide?PAPER_GLOW:undefined);
   const dark=kind==='dark';
   const body=dark?'slateTile':paper==='bluefin'||paper==='mackerel'?'sky':paper==='carp'?'yellow':'cream';
   const stripe=dark?'sky':guide?paper?pleats[paper]:'red':'orange';
@@ -65,8 +67,8 @@ function carving(kind:'dark'|'sun'|'guide'|'tail'|'bank',paper?:FishKind) {
     }
     if(kind==='tail') return build();
   }
-  relief([[-0.25,0.08],[-0.32,0.21],[-0.1,0.19],[0.15,0.1]],stripe);
-  relief([[-0.2,-0.045],[-0.31,-0.16],[-0.08,-0.11]],stripe);
+  relief([[-0.25,0.08],[-0.32,0.21],[-0.1,0.19],[0.15,0.1]],stripe,guide);
+  relief([[-0.2,-0.045],[-0.31,-0.16],[-0.08,-0.11]],stripe,guide);
   const oval=(x:number,y:number,z:number,rx:number,ry:number,rz:number,key:ColorKey,lit=false)=>
     part(new THREE.SphereGeometry(1,14,9).scale(rx,ry,rz),key,x,y,z,lit);
   oval(0.05,0,0,0.39,0.148,0.115,body,guide);
@@ -75,7 +77,7 @@ function carving(kind:'dark'|'sun'|'guide'|'tail'|'bank',paper?:FishKind) {
     oval(0.305,0.025,0.085*s,0.056,0.056,0.014,stripe);
     oval(0.31,0.025,0.096*s,0.033,0.033,0.016,'ink');
     oval(0.32,0.032,0.11*s,0.012,0.012,0.007,'cream',true);
-    part(new THREE.OctahedronGeometry(1).scale(0.145,0.042,0.041).rotateZ(0.56),stripe,0.061,-0.09,s*0.112);
+    part(new THREE.OctahedronGeometry(1).scale(0.145,0.042,0.041).rotateZ(0.56),stripe,0.061,-0.09,s*0.112,guide);
     for(let i=0;i<4;i++){
       const z=s*(0.092 - Math.max(0,i-1)*0.008);
       if(paper==='mackerel') part(new THREE.BoxGeometry(.028,.133,.028).rotateZ(.32),stripe,.12-i*.091,.05,z);
@@ -254,6 +256,15 @@ function cutStoneFace(cut:Cut,moon:boolean){
 }
 // The guard's seal is a solid knot with crossed strands. Its tassels hang
 // above the health bar, and ordinary depth testing keeps it behind roofs.
+function fleck(lit:boolean) {
+  const {part,build}=sculpt(PAPER_GLOW);
+  for(let i=0;i<(lit?1:8);i++){
+    const a=i*TAU/8,x=lit?0:1.98*Math.sin(a),z=lit?0:1.98*Math.cos(a);
+    part(new THREE.OctahedronGeometry(1).scale(.116,.032,.079).rotateY(a),'yellow',x,0,z,lit);
+    part(new THREE.OctahedronGeometry(1).scale(.064,.022,.048).rotateY(a),'cream',x,.021,z,lit);
+  }
+  return build();
+}
 function guardKnot() {
   const {part,rod,build}=sculpt();
   for (const side of [-1,1]) {
@@ -268,7 +279,7 @@ function guardKnot() {
 }
 
 type GuideState={target?:Point; guiding?:boolean};
-type Notes = {book:Journal;canAnchor:boolean;watching?:Point & {alarm:boolean};readonly night:boolean};
+type Notes = {book:Journal;canAnchor:boolean;watching?:Point & {alarm:boolean};readonly night:boolean;wind?:{flight?:WindFlight}};
 
 /** Local, purely visual. Attach to the current scene, so an instance or arena can
  * never inherit a sign. The two lights are independent and can share the same beam. */
@@ -291,6 +302,8 @@ export class JourneySigns implements System {
   private post=this.mesh('post',hook());
   private bright=this.mesh('sun',carving('sun'));
   private ink=this.mesh('pool',carving('dark'));
+  private gilding=this.mesh('gilding',fleck(false));
+  private ember=this.mesh('last-glint',fleck(true));
   private bank=this.mesh('bank-fish',carving('bank'));
   private eddies=[0,1].map(()=>this.mesh('spring-ripple',eddy()));
   private poolLevel=0;
@@ -299,6 +312,8 @@ export class JourneySigns implements System {
   private tail=this.mesh('tail',carving('tail'),this.lead);
   private little=this.mesh('reply-fish',carving('guide','carp'));
   private fin=this.mesh('reply-tail',carving('tail','carp'),this.little);
+  private replyKind:FishKind='carp';
+  private replyAspect=1;
   private nick=this.mesh('water-datum',waterline());
   private seals=[0,1,2].map(i=>this.mesh('seal-'+i,wellSeal(i),this.nick));
   private reflection=this.mesh('lamp-reflection',glints());
@@ -309,6 +324,8 @@ export class JourneySigns implements System {
   private waves=Array.from({length:3},()=>({ring:this.mesh('glint',ripple()),age:1}));
   private waveIn=0;
   private paper?:FishKind;
+  private kite?:WindKite;
+  private tassels?:Streamer[];
   private aspect=1;
   private atSpring?:InkWell;
   private t=0;
@@ -410,15 +427,14 @@ export class JourneySigns implements System {
     this.sunlight.visible=both || !dark;
     this.moonlight.visible=both || dark;
   }
-  private changeFold(){
-    this.paper=this.notes.book.paper;
-    const species=FISH_SPECIES.find(s=>s.key===this.paper);
-    this.aspect=species ? .35+.65*species.height : 1;
-    this.tail.scale.x=species?.tail ?? 1;
-    this.lead.geometry.dispose();
-    this.tail.geometry.dispose();
-    this.lead.geometry=carving('guide',this.paper);
-    this.tail.geometry=carving('tail',this.paper);
+  private refold(body:THREE.Mesh,tail:THREE.Mesh,kind?:FishKind){
+    const species=FISH_SPECIES.find(s=>s.key===kind);
+    tail.scale.x=species?.tail ?? 1;
+    body.geometry.dispose();
+    tail.geometry.dispose();
+    body.geometry=carving('guide',kind);
+    tail.geometry=carving('tail',kind);
+    return species ? .35+.65*species.height : 1;
   }
   private cutStone(s:CityScene|WildScene) {
     if(s instanceof CityScene) {
@@ -429,6 +445,20 @@ export class JourneySigns implements System {
       fish.rotation.set(-Math.PI/2,a.yaw,0,'YXZ');
       fish.scale.set(1.42,1.42,.53);
       fish.visible=true;
+      const report=fish===this.ink && villageReport(this.notes.book,s.layout.id);
+      if(report && report.vigil){
+        const phase=(this.t%5.6)*2;
+        this.gilding.position.set(a.x,a.y+ALTAR_SURFACE+.041,a.z);
+        this.gilding.rotation.y=a.yaw;
+        this.gilding.visible=true;
+        if(phase<8){
+          const i=Math.floor(phase),angle=a.yaw+i*TAU/8;
+          this.ember.position.set(a.x+1.98*Math.sin(angle),a.y+ALTAR_SURFACE+.047,a.z+1.98*Math.cos(angle));
+          this.ember.rotation.y=angle;
+          this.ember.scale.setScalar(1.06+.28*Math.sin(Math.PI*(phase-i)));
+          this.ember.visible=true;
+        }
+      }
     } else {
       const w=s.nearbySpring();
       if(!w) return;
@@ -468,7 +498,10 @@ export class JourneySigns implements System {
     const {target:q,guiding}=this.guide;
     const p=this.ctx.player, pos=p.position;
     if(!guiding || !q || this.notes.watching || p.flying || p.gliding || p.resting || !this.ctx.combat.alive || this.ctx.input.suspended) return false;
-    if(this.paper!==this.notes.book.paper) this.changeFold();
+    if(this.paper!==this.notes.book.paper){
+      this.paper=this.notes.book.paper;
+      this.aspect=this.refold(this.lead,this.tail,this.paper);
+    }
     const dx=q.x-pos.x,dz=q.z-pos.z;
     const d=Math.hypot(dx,dz);
     if(d<2.3) return false;
@@ -503,6 +536,11 @@ export class JourneySigns implements System {
     this.lead.scale.y*=this.aspect;
     this.tail.rotation.y=.52*Math.sin(phase*1.8);
     if(this.notes.book.letter?.paired){
+      const kind=this.notes.book.letter.fish??'carp';
+      if(kind!==this.replyKind){
+        this.replyKind=kind;
+        this.replyAspect=this.refold(this.little,this.fin,kind);
+      }
       // The smaller fish trails a turn, then catches the leader. Sweep its own
       // sightline so it cannot swim through a gatepost on the inside of a bend.
       const side=.50+.29*Math.cos(phase*.66), back=.61+.27*Math.sin(phase*.8);
@@ -516,6 +554,7 @@ export class JourneySigns implements System {
         this.little.visible=true;
         this.little.position.copy(_aim);
         this.little.scale.setScalar(.63*this.lead.scale.x);
+        this.little.scale.y*=this.replyAspect;
         this.little.rotation.set(.16*Math.cos(phase),this.lastBearing+.32*Math.sin(phase*1.1),.13*Math.sin(phase),'YXZ');
         this.fin.rotation.y=.62*Math.sin(phase*2.3);
       }
@@ -542,6 +581,34 @@ export class JourneySigns implements System {
     }
   }
 
+  private showWind() {
+    const {book,wind,night}=this.notes;
+    if(wind?.flight){
+      if(!this.kite){
+        this.kite=new WindKite();
+        this.root.add(this.kite.root);
+      }
+      this.kite.root.visible=true;
+      this.kite.update(wind.flight,this.ctx.player,book,night);
+    }else if(this.kite)this.kite.root.visible=false;
+    if(book.ribbon===undefined && book.letter?.tie===undefined && !this.tassels)return;
+    this.tassels??=[this.lead,this.home,this.ferryLamp,this.little].map(at=>{
+      const fish=at===this.lead||at===this.little;
+      const trim=new Streamer(fish);
+      at.add(trim.root);
+      if(fish)trim.root.position.set(-.39,-.03,0);
+      else trim.root.position.y=-.80;
+      trim.root.scale.setScalar(fish?.8:.60);
+      return trim;
+    });
+    for(const [i,trim] of this.tassels.entries()){
+      if(!trim.root.parent?.visible)continue;
+      const ribbon=trim.root.parent===this.little?book.letter?.tie:book.ribbon;
+      if(ribbon===undefined)trim.root.visible=false;
+      else trim.update(book,this.t+.43*i,night,ribbon);
+    }
+  }
+
   update(dt:number) {
     const s=this.ctx.scenes.active;
     if(this.root.parent!==s.root) {
@@ -555,6 +622,7 @@ export class JourneySigns implements System {
     this.t+=dt;
     this.home.visible=this.letter.visible=this.post.visible=this.ink.visible=this.bright.visible=this.bank.visible=false;
     this.nick.visible=this.base.visible=this.reflection.visible=false;
+    this.gilding.visible=this.ember.visible=false;
     const ferry=this.ctx.scenes.ferry;
     this.ferryLamp.visible=!!ferry && s instanceof WildScene;
     if(ferry && this.ferryLamp.visible) {
@@ -575,9 +643,12 @@ export class JourneySigns implements System {
     this.little.visible=false;
     this.cutStone(s);
     this.showGuards(s);
-    this.lead.visible=this.showGuide(dt,city);
+    this.lead.visible=!this.notes.wind?.flight && this.showGuide(dt,city);
+    this.showWind();
   }
   dispose() {
+    this.kite?.dispose();
+    this.tassels?.forEach(trim=>trim.dispose());
     this.root.removeFromParent();
     this.root.traverse(obj=>{ if(obj instanceof THREE.Mesh) obj.geometry.dispose(); });
     this.material.dispose();

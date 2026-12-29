@@ -257,8 +257,14 @@ describe('village control and next steps', () => {
     expect(fight.text).toContain('让这里重新相连');
     expect(fight.target).toBe(nearest);
     const patrol = objective({ ...attack, city: { ...defended, threat: { count: 0, nearest: null } } });
-    expect(patrol.text).toContain('这里还没有回应');
-    expect(patrol.target).toBe(city.gate);
+    expect(patrol.text).toContain('长按 T 静守 8 秒');
+    expect(patrol.target).toBe(altar);
+    const contested = objective({ ...attack, city: { ...defended, contested: true } });
+    expect(contested.text).toContain('明澜行者仍在守坛');
+    expect(contested.target).toBeNull();
+    expect(objective({ ...attack, city: { ...defended, threat: { count: 1, nearest }, traceSeconds: 7 } }).text)
+      .toContain('墨痕还在 7 秒');
+    expect(objective({ ...attack, city: { ...defended, waiting: true } }).target).toBeNull();
     const captured = objective({ ...attack, city: { ...defended, completed: false } });
     expect(captured.text).toContain('墨池仍有回应');
   });

@@ -117,6 +117,9 @@ function parsePatch(p: Record<string, unknown>): Patch | null {
     case 'finishCounterattack':
       return validCity(p.city) ? { kind: p.kind, city: p.city } : null;
     case 'captureVillage':
+      if (p.quiet !== undefined)
+        return validCity(p.city) && p.quiet === true && p.person === undefined
+          ? { kind: 'captureVillage', city: p.city, quiet: true } : null;
       return validCity(p.city) && typeof p.person === 'string' && PERSON_ID.test(p.person)
         ? { kind: 'captureVillage', city: p.city, person: p.person } : null;
     case 'defeatAltarGuard':

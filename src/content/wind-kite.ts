@@ -66,12 +66,30 @@ export function kiteSail(face:number){
   return `<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768" viewBox="-144 -118 288 288">${kitePattern(face)}</svg>`;
 }
 
-export function kitePlate(face:number){
+// The four little silk ties follow the Bézier underneath the tail. Their
+// order, starting at the fish, is the player's own route across the world.
+function knots(order:readonly number[]) {
+  const ties=order.length===WINDS.length?order:[-1,-1];
+  const along=(t:number,a:number,b:number,c:number,d:number)=>
+    (1-t)**3*a+3*t*(1-t)**2*b+3*t*t*(1-t)*c+t**3*d;
+  return ties.map((id,i)=>{
+    const t=ties.length===2?.62+.18*i:.49+.134*i;
+    const x=along(t,285,212,223,28), y=along(t,74,117,181,166);
+    const dye=WINDS[id];
+    const color=dye?.silk??vermilion;
+    return `<g transform="translate(${x} ${y}) rotate(${-54+59*t})" stroke="${dye?.ink??'#933524'}" stroke-width=".9" stroke-linejoin="round">
+      <path fill="${color}" d="M0 0Q-4-6-3-14L.5-11L4-13L1 0L8 7L4 7L3 10L-1 0Z"/>
+      <path fill="${dye?.light??gold}" d="M-2 0L0-2L2 0L0 2Z"/>
+    </g>`;
+  }).join('');
+}
+
+export function kitePlate(face:number,order:readonly number[]=[]){
   return `<svg class="tj-print tj-kite-plate" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 180" role="img" aria-label="软翅金鱼纸鸢">
     <defs>
       <filter id="tj-air" x="-15%" y="-15%" width="130%" height="130%">
         <feTurbulence baseFrequency=".19" numOctaves="3" seed="28" type="fractalNoise" result="paper"/>
-        <feDisplacementMap in="SourceGraphic" in2="paper" scale="2.4" xChannelSelector="R" yChannelSelector="B"/>
+        <feDisplacementMap in="SourceGraphic" in2="paper" scale="1.25" xChannelSelector="R" yChannelSelector="B"/>
       </filter>
     </defs>
     <g filter="url(#tj-air)">
@@ -80,7 +98,7 @@ export function kitePlate(face:number){
         <path d="M89 34Q117 14 138 30M76 35L26 49M446 24l73-9M522 14l13-3M54 121l64-5M507 54l38-6" stroke-width="3" opacity=".45"/>
       </g>
       <path fill="none" stroke="#ab6639" stroke-width="1.25" d="M285 74C212 117 223 181 28 166"/>
-      <path fill="none" stroke="#cb4b27" stroke-width="2.4" d="M175 146l-2-12 12 7M121 161l-3-11 11 8"/>
+      ${knots(order)}
       <g transform="translate(280 73) rotate(18) scale(.60)">${kitePattern(face)}</g>
     </g>
   </svg>`;

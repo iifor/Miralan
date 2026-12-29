@@ -51,6 +51,61 @@ function village(){
 }
 
 describe('hands-on field interactions',()=>{
+  it('flies twice from the same ground without swapping an active investigation, and puts the line away before a fight',()=>{
+    const {h,ctx,move,notes:f,store}=village();
+    f.select('tide');
+    move(town.square);
+    const {player}=ctx;
+    player.yaw=1.4;
+    player.pitch=-.31;
+    const look=[player.yaw,player.pitch];
+    let down=false;
+    Object.assign(ctx.input,{held:(key:string)=>key==='talk' && down});
+    const fly=(seconds:number)=>{
+      expect(f.wind.start()).toBe('');
+      down=true;
+      h.run(seconds,dt=>f.update(dt));
+      down=false;
+      f.update(1/60);
+    };
+    fly(1.1);
+    expect(f.book.winds).toMatchObject([{face:0,place:town.name,high:false}]);
+    expect(f.book.ribbon).toBe(0);
+    expect(f.wind.wear(1)).toBe(false);
+    f.wind.stop();
+    expect([player.yaw,player.pitch]).toEqual(look);
+    fly(4);
+    expect(f.book.winds.at(-1)).toMatchObject({high:true});
+    expect(f.wind.wear(1)).toBe(true);
+    f.wind.reading=true;
+    const spread=()=>pageFor(f,'fish',[0,0]);
+    const firstReading=spread();
+    expect(firstReading.controls).toContain('wind-read-0');
+    expect(firstReading.controls).not.toContain('wind-read-2');
+    expect(f.wind.turnTo(2)).toBe(false);
+    expect(f.wind.turnTo(0)).toBe(true);
+    expect(spread().text).not.toEqual(firstReading.text);
+    expect(f.book.ribbon).toBe(1);
+    f.wind.reading=false;
+    player.yaw=-2.82;
+    f.wind.stop();
+    expect(player.yaw).toBe(-2.82);
+    expect(f.wind.start()).toBe('');
+    ctx.events.emit('player:attack',{seconds:.4});
+    expect(f.wind.flight).toBeUndefined();
+    expect(f.book.focus).toBe('tide');
+    const copy=new FieldNotes(ctx,store,()=>{});
+    expect(copy.book.winds).toEqual(f.book.winds);
+    expect(copy.book.ribbon).toBe(1);
+    expect(copy.wind.wear(1)).toBe(true);
+    expect(copy.book.ribbon).toBeUndefined();
+    copy.dispose();
+    const p=player.position;
+    h.physics.addBox('ceiling',{x:p.x-12,y:p.y+1.82,z:p.z-12},{x:p.x+12,y:p.y+2.5,z:p.z+12});
+    expect(f.wind.start()).toContain('挂住');
+    expect(f.wind.flight).toBeUndefined();
+    f.dispose();
+  });
   it('aims through each gate until the city scene really ends',()=>{
     for (const [i] of town.gates.entries()) {
       const q=gatePoint(town,i), out=beyondGate(town,q,q);
@@ -233,7 +288,26 @@ describe('hands-on field interactions',()=>{
     expect(notes.night).toBe(false);
     expect(notes.waitForMorning()).toBe(false);
   });
-  it.each(['plain','fish','stone'] as const)('carries one %s letter between real wells and opens it only back at the lamp',enclosure=>{
+  it.each(['light','roam','front','spring','echo','fish'] as const)('does not redirect %s while solving at a well', focus=>{
+    const {notes:f,move,ctx,store}=village();
+    move(town.square);
+    f.book.solved=true;
+    f.book.rubbings=[{source:'pool',place:'柳坡镇'},{source:'sun',place:'青原城'}];
+    f.select(focus);
+    const stream=focus==='spring'?{as:f.who}:undefined;
+    f.book.stream=stream;
+    for(const next of ['drift','home'] as const){
+      expect(f.choose(next)).toBe(true);
+      expect(f.book.focus).toBe(focus);
+      expect(f.book.stream).toBe(stream);
+      const reread=new FieldNotes(ctx,store,()=>{});
+      expect(reread.book.focus).toBe(focus);
+      expect(reread.book.lamp?.mode).toBe(next);
+      reread.dispose();
+    }
+    f.dispose();
+  });
+  it.each(['plain','fish','stone','knot'] as const)('carries one %s letter between real wells and opens it only back at the lamp',enclosure=>{
     const {ctx,notes:f,move,greet,h,store}=village();
     const enter=(l:typeof town)=>{
       Object.assign(ctx.scenes.active,{layout:l,ref:{kind:'city',id:l.id}});
@@ -246,9 +320,18 @@ describe('hands-on field interactions',()=>{
     expect(f.answer()).toBe(true);
     expect(f.carry('fish')).toBe(false);
     expect(f.carry('stone')).toBe(false);
+    expect(f.carry('knot')).toBe(false);
+    f.book.winds.push({face:0,high:false,direction:3,sky:0,season:1,night:false,place:'云港'});
+    f.book.ribbon=0;
+    expect(pageFor(f,'light',[0,0]).actions).toContain('系一段稻浪短穗');
     f.book.fish.push('koi');
     f.book.stones.push({id:'r23_51',light:'both'});
+    f.select('roam');
     expect(f.carry(enclosure)).toBe(true);
+    expect(f.wind.wear(0)).toBe(true);
+    expect(f.book.ribbon).toBeUndefined();
+    expect(f.book.letter?.tie).toBe(enclosure==='knot'?0:undefined);
+    expect(f.focus).toBe('roam');
     expect(f.carry('plain')).toBe(false);
     expect(f.deliver()).toBe(false);
     expect(f.unfold()).toBe(false);
@@ -257,6 +340,7 @@ describe('hands-on field interactions',()=>{
     enter(otherTown);
     expect(f.recipient?.id).toBe('well');
     expect(f.deliver()).toBe(true);
+    expect(f.focus).toBe('roam');
     const reply=()=>pageFor(f,'light',[0,0]);
     expect(reply().art).toContain('未拆的信');
     expect(JSON.stringify(reply())).not.toMatch(/两尾|折成|小纸鱼/);
@@ -290,6 +374,7 @@ describe('hands-on field interactions',()=>{
     expect(new FieldNotes(ctx,store,()=>{}).book.letter).toMatchObject({opened:true,paired:false});
     expect(f.book.letter?.fish).toBe(enclosure==='fish'?'koi':undefined);
     expect(f.book.letter?.stone).toBe(enclosure==='stone'?'r23_51':undefined);
+    expect(new FieldNotes(ctx,store,()=>{}).book.letter?.tie).toBe(enclosure==='knot'?0:undefined);
   });
   it('validates a crossing again after the map loads and if ownership changes mid-fade',()=>{
     const {ctx,notes:f,move,saved}=village();
@@ -485,6 +570,28 @@ it('checks old reports at the actual altar without overwriting a former victory'
   ctx.events.emit('city:completed',{city:town.id,name:town.name,owner:'ink',outcome:'loss',at:new Vector3()});
   expect(chapter().controls?.match(/go-visit-/g)).toHaveLength(1);
   expect(f.book.entries[0]?.owner).toBe('villager');
+});
+it('keeps the vigil in the personal account and yields T to other scenes after one response',()=>{
+  const {ctx,notes:f,saved,move,key,store}=village();
+  const at=travelAltar(town)!;
+  ctx.state.infectedAt={...at,scene:{kind:'city',id:town.id}};
+  ctx.state.observing=false;
+  saved.peaceful=false;
+  move(at);
+  f.select('front');
+  ctx.events.emit('city:completed',{city:town.id,name:town.name,owner:'ink',outcome:'victory',vigil:true,at:new Vector3()});
+  f.update(.15);
+  expect(f.prompt).toContain('金漆');
+  key();
+  f.update(.15);
+  expect(f.prompt).toContain('拓下');
+  expect(f.justRestored).toBe(false);
+  f.dispose();
+  const after=new FieldNotes(ctx,store,()=>{});
+  expect(after.book.entries.at(-1)).toMatchObject({city:town.id,vigil:true,listened:true});
+  after.update(.15);
+  expect(after.prompt).not.toContain('金漆');
+  after.dispose();
 });
 it('remembers a first infection through a fall, without giving back the lost growth',()=>{
   const form={scene:{kind:'wild' as const},x:2,y:0,z:5};

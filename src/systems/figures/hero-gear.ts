@@ -3,6 +3,7 @@ import { CONTACT_PHASE, DRAW_PHASE, releasePhase } from '@/content/attack-motion
 import type { Look } from '@/content/characters';
 import { heroClass, heroCombatKey, type HeroClass } from '@/content/player-model-roster';
 import { makeInkMaterial } from '@/engine/render/ink-material';
+import { handCurl, type FingerCurl } from './hand-curl';
 import { BladeTassel } from './blade-tassel';
 import { chordGeometry, heroGeometry, tasselGeometry } from './hero-gear-shape';
 import type { PlayerPose } from './player-pose';
@@ -10,20 +11,12 @@ import type { PlayerPose } from './player-pose';
 const { smoothstep } = T.MathUtils;
 const hands = { swordsman: ['R'], assassin: ['R', 'L'], archer: ['L'], mage: ['R'] } as const;
 const up = new T.Vector3(0, 1, 0);
-// Bend and slight sideways convergence, fitted to the contact arc at
-// each finger. The little finger starts farther back on the hand.
-const knuckles = [
-  [0.628, 1.004, 0.62, -0.008],
-  [0.766, 1.085, 0.62, 0],
-  [0.723, 0.857, 0.525, 0.014],
-  [0.472, 0.254, 0.59, 0.021],
-] as const;
 const cache = new Map<HeroClass, { geometry: T.BufferGeometry; tassel?: T.BufferGeometry; users: number }>();
 
 // Only the immutable ornament is shared. Hand transforms, fingers and the
 // animated line between the phoenix's wings belong to one individual rig.
 class Grip {
-  private readonly fingers: { joint: T.Object3D; saved: T.Quaternion; curl: T.Quaternion }[] = [];
+  private readonly fingers: FingerCurl[];
   private readonly rotation = new T.Quaternion();
   private readonly target = new T.Quaternion();
   private readonly axis = new T.Vector3();
@@ -58,27 +51,7 @@ class Grip {
     this.gripRest.setFromRotationMatrix(new T.Matrix4().makeBasis(across,this.channel,forward)).invert();
     this.mesh.visible = false;
     hand.add(this.mesh);
-    const sign = -this.side;
-    // Derive the local bind rotation once. The current clip may already
-    // be making a fist when a weapon appears.
-    const neutral = (joint: T.Object3D) => {
-      const index = skeleton?.bones.indexOf(joint as T.Bone);
-      const parent = skeleton?.bones.indexOf(joint.parent as T.Bone);
-      if (!skeleton || index === undefined || index < 0 || parent === undefined || parent < 0)
-        return joint.quaternion.clone();
-      const bind = skeleton.boneInverses[index]!.clone().invert().premultiply(skeleton.boneInverses[parent]!);
-      return new T.Quaternion().setFromRotationMatrix(bind.extractRotation(bind)).normalize();
-    };
-    for (const [n, name] of ['Index', 'Middle', 'Ring', 'Little', 'Thumb'].entries()) {
-      for (let i = 0; i < 3; i++) {
-        const joint = hand.getObjectByName(name + 'Finger' + (i + 1) + '_' + suffix);
-        if (!joint) continue;
-        const turn = name === 'Thumb'
-          ? new T.Euler(0, sign * [-0.362, -0.645, -0.38][i]!, sign * [0.583, -0.051, 0][i]!)
-          : new T.Euler(0, sign * knuckles[n]![3], sign * knuckles[n]![i]!);
-        this.fingers.push({ joint, saved: new T.Quaternion(), curl: neutral(joint).multiply(new T.Quaternion().setFromEuler(turn)) });
-      }
-    }
+    this.fingers = handCurl(hand,suffix,skeleton,'shaft');
   }
 
   reset(): void {

@@ -1,5 +1,5 @@
-// Only the first restoration time needs saving. The same real farm plots, order and
-// world clock reproduce the address of every family after a reload or on another client.
+// Both ends use the same farm plots, departure order and safe travel time. Returning
+// households pause during a new occupation, even after a reload or on another client.
 import { TUNING } from '@/content/tuning';
 import { type WorldState, peacefulVillage } from '../state';
 import { ruralSites } from '../wilderness/chunk';

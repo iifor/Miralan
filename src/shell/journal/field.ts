@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { readingAltar } from '@/systems/combat/ink-front';
 import type { GameContext } from '@/game/types';
 import type { KeyValue } from '@/world/store';
 import { CityScene } from '@/systems/city/city-scene';
@@ -12,6 +13,7 @@ import { ruinById } from '@/world/wilderness/ruins';
 import { isDeepWell } from '@/world/wilderness/realm-sites';
 import { RUINS } from '@/content/templates';
 import { rubbingFor } from '@/content/rubbings';
+import { knownRibbon } from '@/world/wind-line';
 import type { Point } from '@/world/objectives';
 import { identityOf } from '@/world/wording';
 import { chartAt } from '@/world/planet/surface';
@@ -21,7 +23,7 @@ import type { Ruin } from '@/world/wilderness/ruins';
 import {
   type Thread, type Witness, type Journal, type Lamp, type Focus, type Sight,
   readJournal, witnessTide, traceStone, sameWitness, hasLamp, canReturn, seekRuin,
-  SIGHT_RADIUS, WELL_REACH, focusOf,knowsRealm,keepWatermark,
+  SIGHT_RADIUS, WELL_REACH, focusOf,knowsRealm,keepWatermark, villageReport,
 } from '@/world/journey';
 import { loadRealmProgress, loadTravellerSights } from '../hints';
 import { SpringWalk } from './springs';
@@ -192,6 +194,8 @@ export class FieldNotes {
     let raw: unknown;
     try { raw = JSON.parse(kv?.getItem(KEY+this.key) ?? 'null'); } catch { /* Recover from an invalid personal notebook. */ }
     const b = this.book = readJournal(raw);
+    readingAltar.set(ctx,city => !!this.wind.flight || (this.focus==='tide' && !b.rubbings.some(r=>r.source==='sun')) ||
+      (this.focus==='front' && b.crossing?.aim==='visit' && b.crossing.city===city));
     if(ctx.dungeons && b.focus==='roam') ctx.dungeons.guided=false;
     const old = loadTravellerSights(this.key);
     if (old.altar) witnessTide(b,'sun','');
@@ -231,10 +235,10 @@ export class FieldNotes {
       }
       if(changed)this.save();
     }));
-    this.release.push(ctx.events.on('city:completed',({city,name,owner,outcome})=>{
+    this.release.push(ctx.events.on('city:completed',({city,name,owner,outcome,vigil})=>{
       const last=b.entries.at(-1);
-      if(last?.city===city && last.owner===owner) return;
-      b.entries.push({city,village:name,owner,outcome,...this.date()});
+      if(last?.city===city && last.owner===owner && !last.departed) return;
+      b.entries.push({city,village:name,owner,outcome,...(vigil && {vigil}),...this.date()});
       this.heldMoment=outcome==='victory'?{city,until:ctx.state.clock+35}:undefined;
       if(b.entries.length>6)b.entries.shift();
       if(b.crossing?.city===city && b.crossing.aim==='contest' && b.crossing.as===owner)b.crossing=undefined;
@@ -388,6 +392,18 @@ export class FieldNotes {
     if(report)return report;
     const atPool=this.who==='ink' && altar && !c.completed && !c.peaceful && distance(p,altar)<=4.5;
     if (altar && (!this.well || distance(p,altar)<distance(p,l.square))) {
+      const story=atPool && villageReport(b,l.id);
+      if (story && story.owner==='ink' && story.outcome==='victory' && !story.listened &&
+          (this.focus==='auto'||this.focus==='front') && !b.crossing) {
+        return {label:story.vigil?'T · 碰一碰池边的金漆':'T · 听一听刚接上的墨脉',do:()=>{
+          story.listened=true;
+          this.heldMoment=undefined;
+          this.save();
+          this.say(story.vigil?'一、二……指尖碰到第八点，墨莲才晃了晃。停一会儿，八点金漆又依次亮了。':
+            story.night?'池底还响着方才的脚步声。最后一声落下去，井下的水接着往前跑。':
+              '水里映出一圈屋檐。风一来，刚才交手的地方就散开了。',7);
+        }};
+      }
       const note=this.inscription(c.completed || c.peaceful ? 'sun':'pool', l.name,altar);
       if(note) return note;
       if(atPool)return this.meet({id:'pool',face:0,name:'池底的回声',city:l.id,village:l.name});
@@ -463,16 +479,23 @@ export class FieldNotes {
     this.select('light');
     return true;
   }
-  carry(enclosure:'plain'|'fish'|'stone'){
+  carry(enclosure:'plain'|'fish'|'stone'|'knot'){
     if(!this.byLetter || this.book.letter)return false;
     const b=this.book;
     const fish=b.paper ?? b.fish.at(-1);
     const stone=[...b.stones].reverse().find(r=>r.light==='both');
     if((enclosure==='fish' && !fish) || (enclosure==='stone' && !stone))return false;
-    b.letter=enclosure==='fish'?{fish}:enclosure==='stone'?{stone:stone!.id}:{};
-    this.select('light');
+    if(enclosure==='knot'&&(b.ribbon===undefined||!knownRibbon(b,b.ribbon)))return false;
+    b.letter=enclosure==='fish'?{fish}:enclosure==='stone'?{stone:stone!.id}:enclosure==='knot'?{tie:b.ribbon}:{};
+    this.mailFocus();
     this.say('信封上没写去处。下一座村子，交给谁都好。　L 看手记');
     return true;
+  }
+  /** Handling a letter is not a request to abandon a walk. Switching to
+   * the road or well explicitly still uses routeReply, even in free roam. */
+  private mailFocus(){
+    if(this.book.focus==='auto')this.select('light');
+    else this.save();
   }
   deliver(){
     const who=this.recipient;
@@ -481,7 +504,7 @@ export class FieldNotes {
     const {state,net}=this.ctx;
     a.to={...who,night:this.night,season:calendarAt(calendarClock(state,!!net)).season};
     this.addressee=undefined;
-    this.select('light');
+    this.mailFocus();
     return true;
   }
   unfold(){
@@ -610,8 +633,12 @@ export class FieldNotes {
     const well = this.well;
     if (!well || !this.book.solved) return false;
     this.book.lamp = {mode,city:well.id,village:well.name};
-    this.select(mode==='drift'?'stone':'auto');
-    this.say(mode==='home'?'灯系在'+well.name+'。在别处的村井边按 T 可以回来。':'小灯沉下去，鱼群朝着一处旧址游开。');
+    const focus=this.book.focus;
+    const follow=focus==='tide'||focus==='auto';
+    if(follow)this.select(mode==='drift'?'stone':'auto');
+    else this.save();
+    this.say(mode==='home'?'灯系在'+well.name+'。在别处的村井边按 T 可以回来。':
+      follow?'小灯沉下去，鱼群朝着一处旧址游开。':'灯已经入水。想跟上它时，翻一翻手记里的石拓。');
     return true;
   }
   fold(value:string) {
@@ -752,6 +779,8 @@ export class FieldNotes {
     if (press && action && input.consume('talk')) action.do();
   }
   dispose() {
+    readingAltar.delete(this.ctx);
+    this.wind.stop(false);
     this.spring.clear();
     this.stopSurvey();
     for(const off of this.release) off();

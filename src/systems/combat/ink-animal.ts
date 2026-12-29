@@ -117,6 +117,8 @@ export function animalClipList(key: InkAnimalKey): NativeClipInfo[] {
 
 export class InkAnimal {
   private attackAim?: AttackAim;
+  private bridle?: { mesh: THREE.Mesh; index: number };
+  private snout?: THREE.Vector3;
   private viewAnchor?: { height: number; forward: number; frame: THREE.Vector4 };
   private readonly limbSamples: { mesh: THREE.Mesh; index: number }[] = [];
   private readonly limbPoint = new THREE.Vector3();
@@ -174,6 +176,7 @@ export class InkAnimal {
       mesh.geometry.setAttribute('aFirstPersonWeight', new THREE.BufferAttribute(mask, 1));
     }
     const face = head.isEmpty() ? body : head;
+    this.snout = new THREE.Vector3(0, THREE.MathUtils.lerp(face.min.y, face.max.y, 0.18), face.max.z);
     // Size the view once from the rest pose so attacks never zoom the hands.
     const center = limbs.getCenter(new THREE.Vector3());
     // Track a fixed sample of the visible skin. This works for rigid hand-held
@@ -198,6 +201,34 @@ export class InkAnimal {
       forward: Math.max(0, (head.isEmpty() ? face.max.z : THREE.MathUtils.lerp(face.min.z, face.max.z, 0.67)) * scale),
     };
     return this.viewAnchor;
+  }
+
+  /** Choose a point on the skin once. It follows even a bobbing or
+   * deforming head on a rig with no hand bones (or no head bone). */
+  takeLine(out: THREE.Vector3): boolean {
+    this.root.parent?.updateWorldMatrix(true, false);
+    this.root.updateMatrixWorld(true);
+    if (!this.bridle) {
+      this.firstPersonAnchor();
+      const target = this.snout!;
+      let nearest = Infinity;
+      this.bodyInverse.copy(this.root.matrixWorld).invert();
+      for (const { mesh } of this.surfaces) {
+        const n = mesh.geometry.getAttribute('position').count;
+        for (let i = 0; i < n; i++) {
+          mesh.getVertexPosition(i, out).applyMatrix4(mesh.matrixWorld).applyMatrix4(this.bodyInverse);
+          const error = out.distanceToSquared(target);
+          if (error < nearest) {
+            nearest = error;
+            this.bridle = { mesh, index: i };
+          }
+        }
+      }
+    }
+    if (!this.bridle) return false;
+    const { mesh, index } = this.bridle;
+    mesh.getVertexPosition(index, out).applyMatrix4(mesh.matrixWorld);
+    return true;
   }
   private measureLimbCenter(target: THREE.Vector3): void {
     target.set(0, 0, 0);

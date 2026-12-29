@@ -16,6 +16,8 @@ export interface CityFix {
   readonly defeated?: Pairs;
   readonly completed?: boolean;
   readonly restoredAt?: number | null;
+  readonly defendedAt?: number | null;
+  readonly openRoadTime?: number | null;
   readonly peaceful?: boolean;
   readonly altarGuards?: number;
 }
@@ -56,6 +58,8 @@ export function cityFix(id: string, before: CitySave | undefined, after: CitySav
   }
   if (!before || before.completed !== after.completed) fix.completed = after.completed;
   if (!before || before.restoredAt !== after.restoredAt) fix.restoredAt = after.restoredAt;
+  if (!before || before.defendedAt !== after.defendedAt) fix.defendedAt = after.defendedAt ?? null;
+  if (!before || before.openRoadTime !== after.openRoadTime) fix.openRoadTime = after.openRoadTime ?? null;
   if (!before || before.peaceful !== after.peaceful) fix.peaceful = after.peaceful;
   if (!before || (before.altarGuards ?? 0) !== (after.altarGuards ?? 0))
     fix.altarGuards = after.altarGuards ?? 0;
@@ -129,6 +133,12 @@ export function applyFix(state: WorldState, fix: Fix | null | undefined): Change
       (typeof c.restoredAt === 'number' && Number.isFinite(c.restoredAt) && c.restoredAt >= 0)
     )
       saved.restoredAt = c.restoredAt;
+    if (c.defendedAt === null) delete saved.defendedAt;
+    else if (typeof c.defendedAt === 'number' && Number.isFinite(c.defendedAt) && c.defendedAt >= 0)
+      saved.defendedAt = c.defendedAt;
+    if (c.openRoadTime === null) delete saved.openRoadTime;
+    else if (typeof c.openRoadTime === 'number' && Number.isFinite(c.openRoadTime) && c.openRoadTime >= 0)
+      saved.openRoadTime = c.openRoadTime;
     if (typeof c.peaceful === 'boolean') saved.peaceful = c.peaceful;
     if (Number.isInteger(c.altarGuards) && c.altarGuards! >= 0 && c.altarGuards! <= 7)
       saved.altarGuards = c.altarGuards;

@@ -3,6 +3,7 @@
 // order of the rules here.
 import { defenceLabel, type StrongholdThreat } from './stronghold-status';
 import { ALTAR_REPAIR_SECONDS, type liberation } from './city/liberation';
+import { QUIET_ALTAR_SECONDS, INFECTION_RADIUS } from './infection';
 
 const CONTROL = {
   peaceful: { owner: 'villager', label: '明澜村落' },
@@ -84,6 +85,9 @@ export interface Situation {
     readonly deepWell?: boolean;
     /** The player has reached the central area of an opposing village. */
     readonly atCentre?: boolean;
+    readonly contested?: boolean;
+    readonly traceSeconds?: number;
+    readonly waiting?: boolean;
     readonly name: string;
     readonly completed: boolean;
     readonly peaceful?: boolean;
@@ -169,18 +173,20 @@ export function objective(s: Situation): Objective {
       };
     }
     if (ink) {
-      // Only the authoritative change of control confirms a takeover. A quiet centre
-      // may still have sheltered residents or defenders outside the loaded crowd.
+      // A quiet street is an invitation, not confirmation of a victory.
+      if (c.waiting) return {text:'静守坛心 · 留意来路',target:null};
       if (c.threat?.count) return {
-        text: '祭坛边有人守着 · 击倒他们，让这里重新相连',
+        text: c.traceSeconds ? '墨痕还在 ' + c.traceSeconds + ' 秒 · 留在坛边，逼退援手'
+          : '在坛边击退守卫，让这里重新相连',
         target: c.threat.nearest ?? c.altar ?? c.gate,
         teach: { id: 'ink-assault', text: '落地后按住左键攻击' },
       };
-      if (c.atCentre) return { text: '这里还没有回应 · 沿街走走，找到守着的人', target: c.gate };
+      if (c.atCentre && c.contested) return { text: '明澜行者仍在守坛 · 等对方离开再静守', target: null };
+      if (c.atCentre) return { text: '坛前无人 · 站上石台长按 T 静守 ' + QUIET_ALTAR_SECONDS + ' 秒', target: c.altar ?? c.gate };
       return {
-        text: '靠近祭坛，找到守在那里的人',
+        text: '去祭坛看看守在那里的人',
         target: c.altar ?? c.gate,
-        teach: { id: 'ink-approach', text: '落地后击倒守着的人，这里才会相连' },
+        teach: { id: 'ink-approach', text: '落地交手，尽量留在祭坛 ' + INFECTION_RADIUS + ' 米内' },
       };
     }
     if (c.liberation) {
@@ -230,7 +236,7 @@ export function objective(s: Situation): Objective {
       return {
         text: `首战 · 夺下${s.nextCity.name}化为墨池`,
         target: s.nextCity,
-        teach: { id: 'first-village-ink', text: '击倒祭坛边守卫即可夺村' },
+        teach: { id: 'first-village-ink', text: '引守卫到坛边交手，无人时也能静守接脉' },
       };
     }
     const status = s.nearbyWell ? '墨泉仍有回应 · ' : '';
