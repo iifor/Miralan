@@ -101,8 +101,12 @@ export class LocalWorldStore extends KeyValueStore {
     });
   }
 
+  isActive(id: string): boolean {
+    return this.storage.getItem(ACTIVE_WORLD) === id;
+  }
+
   override async save(state: WorldState): Promise<void> {
-    if (this.storage.getItem(ACTIVE_WORLD) === state.id) await super.save(state);
+    if (this.isActive(state.id)) await super.save(state);
   }
 
   replace(previous: string, seed: number): Promise<void> {

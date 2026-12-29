@@ -414,7 +414,14 @@ export class DistantTerrain {
           batch.dispose();
           this.batches.delete(key);
         }
-      for (const item of this.built.values()) item.mesh.removeFromParent();
+      // Once the batches own the view, only the CPU arrays of the original
+      // startup tiles are needed for future merges. Do not keep both sets of
+      // buffers resident, detached and unreachable on WebGL context loss.
+      for (const { mesh } of this.built.values()) {
+        if (!mesh.parent) continue;
+        mesh.removeFromParent();
+        mesh.geometry.dispose();
+      }
       for (const [key, item] of this.built) if (!this.visible.has(key)) this.remove(key, item);
     }
     for (const [key, { tile, mesh }] of this.built)

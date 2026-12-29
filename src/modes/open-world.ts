@@ -109,6 +109,7 @@ export async function startOpenWorld(opts: {
   onHeroReady: (source: GLTF | undefined) => void;
   look: Look;
   quality: 'high' | 'low';
+  limitBuffers?: boolean;
 }): Promise<OpenWorld> {
   const loading = opts.loading;
   // The player's model is by far the largest download, so it runs alongside the world build
@@ -142,7 +143,7 @@ export async function startOpenWorld(opts: {
   const ctx = {} as Mutable<GameContext>;
   ctx.state = opts.state;
   ctx.events = new EventBus<GameEvents>();
-  ctx.renderer = new InkRenderer(opts.canvas, loading.track('textures'));
+  ctx.renderer = new InkRenderer(opts.canvas, loading.track('textures'), opts.limitBuffers);
   ctx.renderer.setQuality(opts.quality);
   ctx.input = new Input(opts.canvas, lifetime.signal, !opts.spectate);
   ctx.wilderness = createWilderness(opts.state.seed, opts.state.legacyTowns, opts.state.terrainVersion, opts.state.circumference);

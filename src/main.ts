@@ -5,6 +5,7 @@ import { CHARACTER_KEYS, defaultLook, type Look } from './content/characters';
 import { ACCENT_COLORS } from './content/palette';
 import { startOpenWorld, type OpenWorld } from './modes/open-world';
 import { prepareOffline } from './shell/offline';
+import { takeGraphicsFallback, watchGraphics } from './shell/graphics-recovery';
 import { Menu } from './shell/menu';
 import { knownSettlements } from './shell/planet-settlements';
 import { aiRequest, type AiRun } from './shell/ai-session';
@@ -150,6 +151,7 @@ function showJoinFailed(kv: KeyValue, url: string, e: unknown, room?: RoomReques
 async function boot(): Promise<void> {
   loading.focus('world');
   const params = new URLSearchParams(location.search);
+  const limitBuffers = takeGraphicsFallback();
   const { kv, persistent } = browserKeyValue();
   let settings = loadSettings(kv);
   let profile = loadProfile(kv);
@@ -326,6 +328,7 @@ async function boot(): Promise<void> {
       startupScreen.startMusic(settings);
     },
     quality: settings.quality,
+    limitBuffers,
   });
   installDevTools(game);
   if (aiEmbedded) {
@@ -654,7 +657,7 @@ async function boot(): Promise<void> {
     if (!locked) void game.save.flush();
   };
   input.onPause = () => {
-    if (aiName) return;
+    if (aiName || input.suspended) return;
     if (!overlay.hidden) return;
     if (!net) game.loop.setPaused(true);
     input.suspended = true;
@@ -672,6 +675,7 @@ async function boot(): Promise<void> {
   canvas.inert = false;
   if (!aiEmbedded && net && !previewKey && !menu.visible) canvas.focus();
   game.loop.start();
+  if (!aiName) watchGraphics(canvas, game, persistent);
   if (net) {
     const { mountAiConversation } = await import('./shell/ai-conversation');
     mountAiConversation(game, canvas, aiEmbedded);

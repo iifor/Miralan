@@ -1,4 +1,5 @@
 import { GroundLight } from './ground-light';
+import { releaseTreeBuffers } from '@/engine/resources';
 import { REFLECTED_LAYER, WATER_TOP } from './observation';
 import { end } from './routes';
 import * as T from 'three';
@@ -358,9 +359,24 @@ export class Light {
     return { w, h };
   }
 
+  private disconnect?: () => void;
+
   async prepare(r: T.WebGLRenderer, camera: T.PerspectiveCamera, next: () => Promise<void>) {
     if (!this.resize(r, camera)) return;
     const scratch = new T.WebGLRenderTarget(1, 1);
+    // A warmed chamber can outlive several towns while detached from the world.
+    // Its cached buffers must be dropped even if the visitor is still at the well.
+    const lost = () => {
+      scratch.dispose();
+      this.picture.dispose();
+      this.reflection.dispose();
+      this.blur.dispose();
+      this.quad.dispose();
+      releaseTreeBuffers(this.scene);
+    };
+    this.disconnect?.();
+    r.domElement.addEventListener('webglcontextlost', lost);
+    this.disconnect = () => r.domElement.removeEventListener('webglcontextlost', lost);
     // Never hold shared renderer state across a frame of the overworld.
     const offscreen = <V>(target: T.WebGLRenderTarget | null, draw: () => V) => {
       const old = r.getRenderTarget(),
@@ -472,6 +488,7 @@ export class Light {
     }
   }
   dispose() {
+    this.disconnect?.();
     for (const r of [
       this.picture,
       this.reflection,

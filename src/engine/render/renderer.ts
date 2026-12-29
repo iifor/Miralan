@@ -23,6 +23,7 @@ import { sandLift, type SandTerrain } from './sand-field';
 import { lapseAt, marineInfluence, meanTemperature, snowCover, tropicalLatitude } from '@/world/climate/temperature';
 import { windOrigin } from './wind-front';
 import { GpuFrameQueue } from './frame-queue';
+import { releaseTreeBuffers } from '../resources';
 import { SurfSurvey } from './surf-survey';
 import { CRUISE_SAMPLES, CRUISE_SPAN, CruiseCoastSurvey } from './cruise-coast';
 import { TUNING } from '@/content/tuning';
@@ -220,7 +221,11 @@ export class InkRenderer {
   /** GPU time per pass while profiling (see passTimes). */
   private readonly timer = new PassTimer();
 
-  constructor(canvas: HTMLCanvasElement, textureProgress?: (done: number, total: number) => void) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    textureProgress?: (done: number, total: number) => void,
+    private limitBuffers = false,
+  ) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: false,
@@ -232,19 +237,8 @@ export class InkRenderer {
       reverseDepthBuffer: true,
     });
     this.frameQueue = new GpuFrameQueue(this.renderer.getContext() as WebGL2RenderingContext);
-    shared.uReversedDepth.value = this.renderer.capabilities.reverseDepthBuffer ? 1 : 0;
+    this.configureDepth();
     this.shadows = new SunShadows(this.renderer.capabilities.reverseDepthBuffer);
-    if (shared.uReversedDepth.value) {
-      // three (r170) turns depth round with the clip range and the clear value still set for
-      // the usual way: depth would land in 0.5..1 (no precision gained) and clear to the near
-      // end. Put both right: clip depth to 0..1, and clear to the far end through three's own
-      // state (a different value first, or it thinks nothing changed).
-      const ext = this.renderer.extensions.get('EXT_clip_control');
-      ext.clipControlEXT(ext.LOWER_LEFT_EXT, ext.ZERO_TO_ONE_EXT);
-      const depth = this.renderer.state.buffers.depth;
-      depth.setClear(0.5);
-      depth.setClear(1);
-    }
     if (!this.renderer.extensions.has('EXT_color_buffer_float')) {
       this.renderer.dispose();
       throw new Error('需要支持浮点渲染目标的 WebGL 2');
@@ -365,7 +359,53 @@ export class InkRenderer {
     // FXAA smooths the brushed frame, not the raw one
     this.fxaa.uniforms.tDiffuse!.value = this.brushRt.texture;
     this.resize();
+    canvas.addEventListener('webglcontextlost', this.dropFrames);
+    canvas.addEventListener('webglcontextrestored', this.restoreView);
   }
+
+  private configureDepth(): void {
+    shared.uReversedDepth.value = this.renderer.capabilities.reverseDepthBuffer ? 1 : 0;
+    if (shared.uReversedDepth.value) {
+      // three (r170) turns depth round with the clip range and the clear value still set for
+      // the usual way: depth would land in 0.5..1 (no precision gained) and clear to the near
+      // end. Put both right: clip depth to 0..1, and clear to the far end through three's own
+      // state (a different value first, or it thinks nothing changed).
+      const ext = this.renderer.extensions.get('EXT_clip_control');
+      ext.clipControlEXT(ext.LOWER_LEFT_EXT, ext.ZERO_TO_ONE_EXT);
+      const depth = this.renderer.state.buffers.depth;
+      depth.setClear(0.5);
+      depth.setClear(1);
+    }
+  }
+
+  private readonly dropFrames = (): void => {
+    this.frameQueue.dispose();
+    this.timer.dispose();
+    // Detach r170's per-context disposal hooks while the old context is lost.
+    // Delaying this until setSize on the new context deletes foreign framebuffers.
+    // The Three objects and their CPU data stay available for the next upload.
+    this.rt.dispose();
+    this.paintRt.dispose();
+    this.brushRt.dispose();
+    this.glow.dispose();
+    this.shadows.dispose();
+    this.wakes.dispose();
+    LandmarkBeacon.dropFrames(this.renderer);
+    for (const scene of [this.scene, this.postScene, this.brushScene, this.fxaaScene])
+      releaseTreeBuffers(scene);
+    this.renderer.properties.dispose();
+  };
+
+  // Three rebuilds WebGL state before this listener runs. Restore the depth convention
+  // and discard our cached shadow maps. Limit both the scene and the drawing buffer
+  // for this page only, keeping the player's saved rendering preferences intact.
+  private readonly restoreView = (): void => {
+    this.configureDepth();
+    this.shadows.invalidate();
+    this.limitBuffers = true;
+    this.pickResolution(this.quality);
+    this.resize();
+  };
 
   setFov(fov: number): void {
     this.baseFov = fov;
@@ -402,9 +442,9 @@ export class InkRenderer {
     this.quality = quality;
     this.qualityDpr = dpr;
     const r = PIXEL_RATIO[quality];
-    this.maxPixelRatio = Math.min(dpr, r.most);
+    this.maxPixelRatio = Math.min(dpr, this.limitBuffers ? 1 : r.most);
     this.startScale = Math.min(1, Math.min(dpr, r.start) / this.maxPixelRatio);
-    this.pixelBudget = PIXEL_BUDGET[quality];
+    this.pixelBudget = this.limitBuffers ? 1e6 : PIXEL_BUDGET[quality];
     this.governor.reset(this.startScale);
     this.pixelRatio = this.maxPixelRatio * this.governor.scale;
   }
@@ -1053,6 +1093,9 @@ export class InkRenderer {
   }
 
   dispose(): void {
+    const canvas = this.renderer.domElement;
+    canvas.removeEventListener('webglcontextlost', this.dropFrames);
+    canvas.removeEventListener('webglcontextrestored', this.restoreView);
     this.cruiseCoast.dispose();
     this.surfSurvey.texture.dispose();
     this.frameQueue.dispose();

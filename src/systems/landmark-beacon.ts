@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { disposeTree } from '@/engine/resources';
+import { disposeTree, releaseTreeBuffers } from '@/engine/resources';
 import { shared } from '@/engine/render/ink-material';
 import { OVERLAY_DEPTH } from '@/engine/render/precipitation';
 
@@ -33,6 +33,10 @@ export class LandmarkBeacon {
   // Keep a reference for each renderer: disposing the last beacon must not release
   // its programs and make the next streamed landmark compile during gameplay.
   private static readonly warmups = new WeakMap<THREE.WebGLRenderer, LandmarkBeacon>();
+  static dropFrames(renderer: THREE.WebGLRenderer): void {
+    this.warmups.delete(renderer);
+    releaseTreeBuffers(scene);
+  }
   readonly root = new THREE.Group();
   private readonly visual = new THREE.Group();
   private readonly tint = { value: new THREE.Color() };

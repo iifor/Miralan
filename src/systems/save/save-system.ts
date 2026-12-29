@@ -2,14 +2,14 @@
 // player's position. Browser storage is synchronous, so prefer idle time for autosaves.
 import { TUNING } from '@/content/tuning';
 import type { GameContext, System } from '@/game/types';
-import type { WorldStore } from '@/world/store';
+import { LocalWorldStore, type WorldStore } from '@/world/store';
 import { recordFootprint } from '@/world/planet/footprints';
 
 export class SaveSystem implements System {
   readonly id = 'save';
   private dirtyAt: number | null = null;
   private positionT = 10;
-  private saving = false;
+  private saving: Promise<boolean> | null = null;
   private idleSave: number | undefined;
   private exploring = false;
   private lastX = NaN;
@@ -66,10 +66,25 @@ export class SaveSystem implements System {
   }
 
   async flush(): Promise<void> {
+    await this.write();
+  }
+
+  /** An interruption can coincide with an older idle write. Capture the final position
+   * after that write has finished, and only confirm a save to the current world. */
+  async checkpoint(): Promise<boolean> {
+    if (this.saving) await this.saving;
+    return this.write();
+  }
+
+  private write(): Promise<boolean> {
     this.cancelPending();
-    if (this.saving) return;
+    return (this.saving ??= this.persist().finally(() => {
+      this.saving = null;
+    }));
+  }
+
+  private async persist(): Promise<boolean> {
     this.visit();
-    this.saving = true;
     this.dirtyAt = null;
     const { player, scenes, state } = this.ctx;
     const { ref } = scenes.active;
@@ -84,10 +99,10 @@ export class SaveSystem implements System {
       };
     try {
       await this.store.save(state);
+      return !(this.store instanceof LocalWorldStore) || this.store.isActive(state.id);
     } catch (e) {
       this.ctx.events.emit('toast', { text: `保存失败：${(e as Error).message}`, seconds: 6 });
-    } finally {
-      this.saving = false;
+      return false;
     }
   }
 

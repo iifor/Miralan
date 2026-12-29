@@ -38,6 +38,10 @@ export class Loop {
     return this.paused;
   }
 
+  get isSimulationOnly(): boolean {
+    return this.simulationOnly;
+  }
+
   /** Unwatched AI clients must simulate even when their iframe is not being painted. */
   setSimulationOnly(value: boolean): void {
     if (this.simulationOnly === value) return;

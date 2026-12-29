@@ -74,6 +74,21 @@
   outline: 2px solid var(--leaf-dark);
   outline-offset: 3px;
 }
+.graphics-recovery {
+  width: min(29rem, calc(100vw - 2rem));
+  max-height: 92dvh;
+}
+.graphics-recovery::backdrop { background: rgb(12 35 35 / 78%); }
+.graphics-recovery h2 { color: var(--leaf-dark); outline: none; }
+.graphics-recovery p { margin: .85rem 0; }
+.graphics-recovery aside {
+  margin-bottom: 1.5rem;
+  color: var(--wood-dark);
+  font: 0.95rem/1.65 var(--serif);
+}
+.graphics-recovery button:disabled { opacity: .55; cursor: progress; }
+.graphics-recovery button[value="return"] { background: var(--primary); color: var(--cream); }
+.graphics-recovery button[value="lose"] { color: var(--red); }
 @media (prefers-reduced-motion: no-preference) {
   .world-reset[open] { animation: world-reset-enter 160ms ease-out; }
   @keyframes world-reset-enter {

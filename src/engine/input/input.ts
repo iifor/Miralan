@@ -16,7 +16,22 @@ export class Input {
   private awaitingCanvas = false;
   private releasingLock = false;
   pointerLocked = false;
-  suspended = false;
+  private overlay = false;
+  private viewBlocked = false;
+
+  // An online hit can close a book underneath a graphics interruption. Each layer
+  // must be able to release its own suspension without unblocking the other.
+  get suspended(): boolean {
+    return this.overlay || this.viewBlocked;
+  }
+  set suspended(value: boolean) {
+    this.overlay = value;
+  }
+  blockView(value: boolean): void {
+    this.viewBlocked = value;
+    this.clear();
+    if (value) this.exitLock();
+  }
   sensitivity = 0.0022;
   onLockChange: ((locked: boolean) => void) | null = null;
   onPause: (() => void) | null = null;
@@ -196,6 +211,7 @@ export class Input {
   }
 
   async requestLock(): Promise<boolean> {
+    if (this.viewBlocked) return false;
     this.awaitingCanvas = false;
     try {
       await this.canvas.requestPointerLock();

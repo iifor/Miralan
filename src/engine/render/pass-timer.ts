@@ -79,6 +79,8 @@ export class PassTimer {
     this.inFrame = false;
     this.pending.length = 0;
     this.totals = null;
+    this.gl = null;
+    this.timer = undefined;
   }
 
   /** End the pass being timed, if any, and start timing `next` (null: the frame is done). */

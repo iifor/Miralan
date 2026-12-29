@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { SaveSystem } from '@/systems/save/save-system';
-import { KeyValueStore, MemoryKeyValue } from '@/world/store';
+import { KeyValueStore, LocalWorldStore, MemoryKeyValue } from '@/world/store';
 import { headless } from './support/headless';
 
 afterEach(() => {
@@ -47,4 +47,30 @@ it('flushes immediately on exit and cancels stale callbacks on disposal', async 
   save.dispose();
   expect(cancel).toHaveBeenCalledTimes(2);
   expect(write).toHaveBeenCalledOnce();
+});
+
+it('takes a final position after an in-flight save and reports storage failure', async () => {
+  const { save, write, h, store } = setup();
+  let finish!: () => void;
+  write.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  const earlier = save.flush();
+  h.place(37, 0, 16);
+  const final = save.checkpoint();
+  expect(write).toHaveBeenCalledTimes(1);
+  finish();
+  await earlier;
+  expect(await final).toBe(true);
+  expect((await store.load(h.ctx.state.id))?.player).toMatchObject({x:37,z:16});
+  write.mockRejectedValueOnce(new Error('quota'));
+  expect(await save.checkpoint()).toBe(false);
+  save.dispose();
+});
+
+it('does not confirm an ignored save to a world replaced in another tab', async () => {
+  const h = headless();
+  const store = new LocalWorldStore(new MemoryKeyValue());
+  const save = new SaveSystem(h.ctx,store);
+  expect(await save.checkpoint()).toBe(false);
+  expect(await store.load(h.ctx.state.id)).toBeNull();
+  save.dispose();
 });

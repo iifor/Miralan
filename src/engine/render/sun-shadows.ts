@@ -337,6 +337,10 @@ export class SunShadows {
     }
   }
 
+  invalidate(): void {
+    this.reusableUntil = this.staticValidUntil = -Infinity;
+  }
+
   dispose(): void {
     this.rt.dispose();
     this.staticRt.dispose();
