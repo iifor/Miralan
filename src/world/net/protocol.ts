@@ -14,6 +14,7 @@ import type { PlaceRef, SceneRef } from '../state';
 import type { TravelLeg } from '../wilderness/travellers';
 import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
+import { validKiteMotion, type KiteMotion } from './kite';
 
 export const PROTOCOL = 27;
 export const DEFAULT_PORT = 5195;
@@ -76,6 +77,8 @@ export function displayHealth({ hp, maxHp }: { hp: number; maxHp: number }): rea
 }
 
 export interface Motion {
+  /** Optional visual only. Disappears with the next ordinary movement. */
+  readonly kite?: KiteMotion;
   /** Held only during an uninterrupted vigil on a Minglan altar. */
   readonly vigil?: true;
   /** AI overhead display only. Never used to resolve damage or death. */
@@ -382,10 +385,13 @@ export function parseClientMessage(text: string): ClientMessage | null {
       const prep = m.prep as Partial<RolePrep> | undefined;
       if (prep !== undefined && (!prep || !finite(prep.fraction) || prep.fraction < 0 || prep.fraction > 1 || !validVariant(prep.variant))) return null;
       const health = m.aiHealth;
+      if (m.kite !== undefined && !validKiteMotion(m.kite)) return null;
       if (health !== undefined && (!Array.isArray(health) || health.length !== 2 ||
         !Number.isSafeInteger(health[0]) || !Number.isSafeInteger(health[1]) ||
         health[0] < 0 || health[1] < 1 || health[0] > health[1] || health[1] > 1_000_000)) return null;
       const move = {
+        ...(m.kite && s.kind!=='arena' && !m.vigil && !rest && !prep && !h && (m.f&GROUNDED) &&
+          !(m.f & (FLYING|GLIDING|SWIMMING|DOWNED|DASHING|AIMING)) ? {kite:m.kite} : {}),
         ...(m.vigil === true && s.kind === 'city' && s.id === town ? { vigil: true as const } : {}),
         ...(health ? { aiHealth: [health[0], health[1]] as const } : {}),
         ...(prep ? { prep: { fraction: prep.fraction!, variant: prep.variant } } : {}),

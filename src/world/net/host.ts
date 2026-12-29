@@ -27,6 +27,7 @@ import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
 import { fallenId, applyPatch, type Patch, type PatchResult } from '../patch';
 import { cleanName, validLook } from '../profile';
+import { turnKite } from './kite';
 import {
   type CitySave,
   type PlaceRef,
@@ -991,6 +992,7 @@ export class WorldHost {
         const [vx,vy,vz] = motion.v;
         out.push({ ...motion,id:m.id,p:[p.x,y,p.z],yaw:motion.yaw+p.turn,
           v:[c*vx+s*vz,vy,c*vz-s*vx],
+          ...(motion.kite ? {kite:turnKite(motion.kite,p.turn)} : {}),
           ...(motion.rest ? { rest:{ ...motion.rest,yaw:motion.rest.yaw+p.turn } } : {}) });
       } else if (Math.hypot(x - me.p[0], z - me.p[2]) <= range) {
         let sample = sameChart?.get(m.id);

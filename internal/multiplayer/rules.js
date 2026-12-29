@@ -1404,8 +1404,8 @@ var Rules = (() => {
       const m = v(n.x * ca + t.x * sa, n.y * ca + t.y * sa, n.z * ca + t.z * sa);
       const to = this.project(m), end = this.frame(to, m);
       const heading = v(t.x * ca - n.x * sa, t.y * ca - n.y * sa, t.z * ca - n.z * sa);
-      const turn = Math.atan2(dot(heading, end.e), dot(heading, end.s)) - Math.atan2(dx, dz);
-      return __spreadProps(__spreadValues({}, to), { turn: Math.atan2(Math.sin(turn), Math.cos(turn)) });
+      const turn2 = Math.atan2(dot(heading, end.e), dot(heading, end.s)) - Math.atan2(dx, dz);
+      return __spreadProps(__spreadValues({}, to), { turn: Math.atan2(Math.sin(turn2), Math.cos(turn2)) });
     }
     /** Render a nearby point and its heading on the viewer's chart. */
     onChart(p, face) {
@@ -7400,6 +7400,27 @@ var Rules = (() => {
     return s || DEFAULT_NAME;
   }
 
+  // src/world/net/kite.ts
+  var limits = [
+    [0, 3],
+    [-3.142, 3.142],
+    [-0.77, 0.77],
+    [0, 64],
+    [0, 1e8],
+    [0, 1.2],
+    [0, 1],
+    [0, 2],
+    [0, 8]
+  ];
+  function validKiteMotion(value) {
+    return Array.isArray(value) && value.length === limits.length && Number.isInteger(value[0]) && Number.isInteger(value[7]) && limits.every(([a, b], i) => Number.isFinite(value[i]) && value[i] >= a && value[i] <= b);
+  }
+  var turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  function turnKite(kite, angle) {
+    const [face, yaw, ...thread] = kite;
+    return [face, turn(yaw + angle), ...thread];
+  }
+
   // src/world/arena/hits.ts
   var BODY = { half: 0.35, height: 1.42 };
   var HEAD = { half: 0.18, centre: 1.62 };
@@ -8065,8 +8086,9 @@ var Rules = (() => {
         const prep = m.prep;
         if (prep !== void 0 && (!prep || !finite(prep.fraction) || prep.fraction < 0 || prep.fraction > 1 || !validVariant(prep.variant))) return null;
         const health = m.aiHealth;
+        if (m.kite !== void 0 && !validKiteMotion(m.kite)) return null;
         if (health !== void 0 && (!Array.isArray(health) || health.length !== 2 || !Number.isSafeInteger(health[0]) || !Number.isSafeInteger(health[1]) || health[0] < 0 || health[1] < 1 || health[0] > health[1] || health[1] > 1e6)) return null;
-        const move = __spreadValues(__spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues(__spreadValues({}, m.vigil === true && s.kind === "city" && s.id === town ? { vigil: true } : {}), health ? { aiHealth: [health[0], health[1]] } : {}), prep ? { prep: { fraction: prep.fraction, variant: prep.variant } } : {}), {
+        const move = __spreadValues(__spreadProps(__spreadValues(__spreadProps(__spreadValues(__spreadValues(__spreadValues(__spreadValues({}, m.kite && s.kind !== "arena" && !m.vigil && !rest && !prep && !h && m.f & GROUNDED && !(m.f & (FLYING | GLIDING | SWIMMING | DOWNED | DASHING | AIMING)) ? { kite: m.kite } : {}), m.vigil === true && s.kind === "city" && s.id === town ? { vigil: true } : {}), health ? { aiHealth: [health[0], health[1]] } : {}), prep ? { prep: { fraction: prep.fraction, variant: prep.variant } } : {}), {
           t: "move",
           p,
           v: v2,
@@ -9801,12 +9823,12 @@ var Rules = (() => {
           if (Math.hypot(delta.x, delta.z) > VIEW_RANGE) continue;
           const p = planet.onChart({ x, z }, face), c = Math.cos(p.turn), s = Math.sin(p.turn);
           const [vx, vy, vz] = motion.v;
-          out.push(__spreadValues(__spreadProps(__spreadValues({}, motion), {
+          out.push(__spreadValues(__spreadValues(__spreadProps(__spreadValues({}, motion), {
             id: m.id,
             p: [p.x, y, p.z],
             yaw: motion.yaw + p.turn,
             v: [c * vx + s * vz, vy, c * vz - s * vx]
-          }), motion.rest ? { rest: __spreadProps(__spreadValues({}, motion.rest), { yaw: motion.rest.yaw + p.turn }) } : {}));
+          }), motion.kite ? { kite: turnKite(motion.kite, p.turn) } : {}), motion.rest ? { rest: __spreadProps(__spreadValues({}, motion.rest), { yaw: motion.rest.yaw + p.turn }) } : {}));
         } else if (Math.hypot(x - me.p[0], z - me.p[2]) <= range) {
           let sample = sameChart == null ? void 0 : sameChart.get(m.id);
           if (!sample) {

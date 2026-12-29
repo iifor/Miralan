@@ -31,6 +31,9 @@ import type { GameContext, System } from '@/game/types';
 import { NameTags } from '@/shell/name-tags';
 import { ACTION_SECONDS, PlayerFigures } from '@/systems/figures/player-figure';
 import { FlightMotion } from '@/systems/figures/flight-motion';
+import { RemoteKite } from './remote-kite';
+import { kiteGrips } from '../figures/kite-grip';
+import { blendKite } from '@/world/net/kite';
 import { backpedaling, walkHeading } from '@/systems/figures/walk-heading';
 import { GroundSteps } from '@/systems/figures/attack-footwork';
 import type { Visitor } from '@/world/npc-attention';
@@ -69,6 +72,7 @@ interface Sample {
 }
 
 interface Remote {
+  kite?:RemoteKite;
   info: PlayerInfo;
   readonly samples: Sample[];
   morph?: InkTransition;
@@ -127,6 +131,8 @@ export function interpolate(samples: readonly Sample[], t: number): Motion | nul
     inkKills: b.m.inkKills,
     ...(b.m.aiHealth && { aiHealth: b.m.aiHealth }),
     inkModel: b.m.inkModel,
+    ...(b.m.prep && {prep:b.m.prep}),
+    ...(b.m.kite && {kite:blendKite(a.m.kite,b.m.kite,k)}),
     ...(rest ? { rest } : {}),
     p: [lerp(a.m.p[0], b.m.p[0]), lerp(a.m.p[1], b.m.p[1]), lerp(a.m.p[2], b.m.p[2])],
     v: [lerp(a.m.v[0], b.m.v[0]), lerp(a.m.v[1], b.m.v[1]), lerp(a.m.v[2], b.m.v[2])],
@@ -159,12 +165,20 @@ export class RemotePlayers implements System {
     return !!this.players.get(id)?.samples.at(-1)?.m.aiHealth;
   }
 
+  private readonly covered = (eye: THREE.Vector3, head: THREE.Vector3): boolean => {
+    if (kiteGrips.get(this.ctx)?.sail?.overlapsTag(eye, head)) return true;
+    for (const remote of this.players.values()) {
+      if (remote.kite?.sail.overlapsTag(eye, head)) return true;
+    }
+    return false;
+  };
+
   /** Use the view that drew this frame, not the actor's eye camera used for gameplay. */
   renderTags(camera: THREE.PerspectiveCamera, aiHead?: THREE.Vector3): void {
     const { combat } = this.ctx;
     if (aiHead && combat.alive && combat.hp > 0) this.tags.place(-1, '', aiHead, null, displayHealth(combat));
     else this.tags.remove(-1);
-    this.tags.render(camera);
+    this.tags.render(camera, this.covered);
   }
 
   /** Everyone in the world but this player, for the menu. */
@@ -400,6 +414,7 @@ export class RemotePlayers implements System {
   }
 
   remove(id: number): void {
+    this.players.get(id)?.kite?.dispose();
     this.players.delete(id);
     this.tags.remove(id);
   }
@@ -433,6 +448,7 @@ export class RemotePlayers implements System {
     this.inkFigures?.begin();
     for (const [id, r] of this.players) {
       const newest = r.samples[r.samples.length - 1];
+      r.kite?.hide();
       const m = newest && this.t - newest.t < STALE ? interpolate(r.samples, this.t - DELAY) : null;
       r.drawn = m !== null;
       if (!m) {
@@ -512,7 +528,6 @@ export class RemotePlayers implements System {
         if (speed > 0.12) r.walkYaw = Math.atan2(-m.v[0], -m.v[2]);
         else r.walkYaw ??= m.yaw;
       } else r.walkYaw = walking ? walkHeading(r.walkYaw ?? m.yaw, m.v[0], m.v[2], dt) : m.yaw;
-      const bodyYaw = rest?.yaw ?? r.walkYaw;
       const ease = 1 - Math.exp(-EASE * dt);
       if (swim) r.aim = 0;
       else r.aim += ((sighted ? 1 : 0) - r.aim) * ease;
@@ -524,6 +539,10 @@ export class RemotePlayers implements System {
       morph.grow(morph.kills, dt);
       const melt = humanMelt(morph.amount);
       const emergence = monsterSize(morph.amount);
+      const kite=m.kite && !morph.changing && !action && !prep && !rest && r.dying<0 &&
+        !this.ctx.arena?.inside && eye.distanceToSquared(this.head.set(...m.p)) < 140**2
+        ? (r.kite??=new RemoteKite(this.group)).pose(m.kite,m.p):undefined;
+      const bodyYaw=rest?.yaw ?? kite?.yaw ?? r.walkYaw;
       if (emergence > 0) {
         if(!this.inkFigures){this.inkFigures=new MonsterFigures(this.group,this.material);this.inkFigures.begin();}
         const model = m.inkModel && clips[m.inkModel] ? m.inkModel : STARTING_INK_MODEL;
@@ -538,8 +557,9 @@ export class RemotePlayers implements System {
           this.ctx.events.emit('ink:attack', { at: { x: r.at.x, y: r.at.y + Math.min(1.2, form.height * 0.65), z: r.at.z },
             yaw: m.yaw, color: form.eyes, size: form.key === 'giant' ? 1.35 : 1, stage: 'swing', remote: true, modelAttack: true });
         }
-        this.inkFigures.draw(form,{nativeOnly:true,swimming:swim,flying:!!(m.f & (FLYING | GLIDING)),x:r.at.x,y:r.at.y,z:r.at.z,yaw:bodyYaw,rest:rest ?? undefined,walk:r.walk,stride,groundSteps:r.groundSteps,air:!(m.f&GROUNDED),
+        const animal=this.inkFigures.draw(form,{nativeOnly:true,swimming:swim,flying:!!(m.f & (FLYING | GLIDING)),x:r.at.x,y:r.at.y,z:r.at.z,yaw:bodyYaw,rest:rest ?? undefined,walk:r.walk,stride,groundSteps:r.groundSteps,air:!(m.f&GROUNDED),
           hurt:r.hurt,aimPitch:m.pitch,aimDraw:action ? undefined : prep?.fraction,variant:action?.variant ?? prep?.variant,attack:phase >= 0 ? phase : prep ? prep.fraction * DRAW_PHASE : flourish,dying:r.dying,t:this.t,colors:[form.eyes], height:form.height, emergence, washing: !infected});
+        if(kite && infected)r.kite!.draw(this.ctx.renderer.night>.45,animal);
         this.head.set(r.at.x,r.at.y + form.height * emergence + 0.35,r.at.z);
         if (r.dying >= 0 || m.f & DOWNED) this.tags.remove(id);
         else this.tags.place(id, r.info.name + ' · ' + form.name, this.head, r.accent, m.aiHealth);
@@ -568,13 +588,15 @@ export class RemotePlayers implements System {
           hurt: r.hurt,
           dying: morph.changing ? melt : r.dying,
           t: this.t,
-          held: morph.changing ? null : held,
+          held: morph.changing || kite ? null : held,
+          kite,
           action: morph.changing ? null : action,
           prep: action ? undefined : prep,
           aim: r.aim,
         },
         this.head,
       );
+      if(kite && !infected)r.kite!.draw(this.ctx.renderer.night>.45);
       this.head.y += 0.4;
       if (r.dying >= 0 || m.f & DOWNED) this.tags.remove(id);
       else this.tags.place(id, r.info.name, this.head, r.accent, m.aiHealth);
@@ -584,6 +606,7 @@ export class RemotePlayers implements System {
   }
 
   dispose(): void {
+    for(const r of this.players.values())r.kite?.dispose();
     this.inkFigures?.dispose();
     this.figures.dispose();
     this.material.dispose();

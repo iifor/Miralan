@@ -2,8 +2,9 @@ import { Quaternion, Vector3, SkinnedMesh, type Object3D, type Skeleton } from '
 import type { GameContext } from '@/game/types';
 import { handCurl, type FingerCurl } from './hand-curl';
 import type { Reel } from '@/world/wind-line';
+import type { WindKite } from '../wind-kite';
 
-/** A local gesture. Never broadcast as an attack or write it into equipment. */
+/** Solve each rig in its own scene. The resulting grip is never a weapon. */
 export interface KiteGrip {
   yaw: number;
   reel: Reel;
@@ -12,7 +13,12 @@ export interface KiteGrip {
   posed: boolean;
   mouth?: boolean;
 }
-export const kiteGrips = new WeakMap<GameContext, KiteGrip>();
+export interface FlyingLine extends KiteGrip {
+  sail?: WindKite;
+  face:number;
+  air:{speed:number; yaw:number};
+}
+export const kiteGrips = new WeakMap<GameContext, FlyingLine>();
 
 interface Arm {
   upper: Object3D;

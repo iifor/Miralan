@@ -43,6 +43,8 @@ import { recordFootprint } from '@/world/planet/footprints';
 import type { InHand } from '@/systems/tools/tool';
 import type { Connection } from './connection';
 import type { RemotePlayers } from './remote-players';
+import {kiteGrips} from '@/systems/figures/kite-grip';
+import {lineSample} from './remote-kite';
 
 /** The clock jumps to the server's when this far off; closer, it eases over. */
 const CLOCK_SNAP = 0.5;
@@ -549,14 +551,17 @@ export class NetSystem implements System, NetApi {
       (hands.aiming ? AIMING : 0);
     const ref = scenes.active.ref;
     const rest = player.restMotion;
+    const line = !this.ctx.arena?.inside && !this.ctx.dungeons?.active && !rest && !windup &&
+      this.ctx.combat.alive && player.grounded && kiteGrips.get(this.ctx);
     this.conn.send({
       t: 'move',
+      ...(line ? {kite:lineSample(line,player.eye.y-p.y)} : {}),
       ...(ref.kind === 'city' && inkModel && this.ctx.interactions?.holdKey === 'talk' ? { vigil: true } : {}),
       ...(this.aiPlayer && { aiHealth: displayHealth(this.ctx.combat) }),
       ...(windup && { prep: { fraction: windup.fraction, variant: windup.variant } }),
       ...(inkModel ? { inkModel } : {}),
       ...(rest ? { rest } : {}),
-      ...(hands.item && HELD_ITEMS.includes(hands.item) ? { h: hands.item } : {}),
+      ...(!line && hands.item && HELD_ITEMS.includes(hands.item) ? { h: hands.item } : {}),
       p: [p.x, p.y, p.z],
       v: [this.vel.x, this.vel.y, this.vel.z],
       yaw: player.yaw,

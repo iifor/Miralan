@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { kiteGrips, type KiteGrip } from '@/systems/figures/kite-grip';
+import { kiteGrips, type FlyingLine } from '@/systems/figures/kite-grip';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
 import { createWeather, type WeatherAt } from '@/world/climate/weather';
 import { CONTINENTS } from '@/world/planet/geography';
@@ -8,7 +8,7 @@ import { BRAID, WINDS, COMPASS, LONG, SHORT, Reel, keepWind, knownRibbon, readAi
 import type { FieldNotes } from './field';
 
 export interface WindFlight {
-  grip:KiteGrip;
+  grip:FlyingLine;
   reel:Reel;
   launch:Vector3;
   air:ReturnType<typeof readAir>;
@@ -69,7 +69,7 @@ export class WindWalk {
     if(yaw===undefined)return '线会挂住。往开阔处挪几步，再从游鱼小记里放鸢。';
     if(scenes.active.ref.kind!=='city' && scenes.active.ref.kind!=='wild')return '先回到旷野。';
     const reel=new Reel();
-    const grip={reel,yaw,palm:new Vector3(),spool:new Vector3(),posed:false};
+    const grip={face,air,reel,yaw,palm:new Vector3(),spool:new Vector3(),posed:false};
     this.flight={face,air,yaw,oldYaw:player.yaw,oldPitch:player.pitch,launch:player.position.clone(),reel,grip};
     kiteGrips.set(this.notes.ctx,grip);
     player.yaw=yaw;

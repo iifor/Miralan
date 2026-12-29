@@ -3,8 +3,7 @@ import { kiteSail } from '@/content/wind-kite';
 import { paperDye as dye } from './painted-paper';
 import { NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import { WINDS, BRAID, weave, type WindBook } from '@/world/wind-line';
-import type { WindFlight } from '@/shell/journal/wind';
-import type { PlayerApi } from '@/game/types';
+import type { FlyingLine } from './figures/kite-grip';
 
 // All displacements stay in local metres even on the far side of the planet.
 const tmp = new THREE.Vector3();
@@ -49,11 +48,12 @@ function line(points: number, material: THREE.ShaderMaterial) {
  * the actual order in which this traveller let out the line. */
 export class Streamer {
   readonly root = new THREE.Group();
-  private readonly cloth = dye('trim');
+  private readonly cloth: THREE.ShaderMaterial;
   private readonly silk: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] = [];
   private pattern?: number;
   private ids: number[] = [];
-  constructor(private readonly onFish = false) {
+  constructor(private readonly onFish = false, flying = false) {
+    this.cloth = dye(flying ? 'tail' : 'trim');
     for (let i = 0; i < 2; i++) {
       const g = new THREE.PlaneGeometry(1, 1, 4, 20);
       g.setAttribute(
@@ -70,13 +70,13 @@ export class Streamer {
     }
   }
 
-  update(book: WindBook, t: number, night: boolean, id = book.ribbon) {
+  update(book: WindBook|undefined, t: number, night: boolean, id = book?.ribbon) {
     this.root.visible = id !== undefined;
     if (id === undefined) return;
     const long = id === BRAID || id % 2 === 1;
     if (this.pattern !== id) {
       this.pattern = id;
-      this.ids = id === BRAID ? weave(book) : [Math.floor(id / 2)];
+      this.ids = id === BRAID && book ? weave(book) : [Math.floor(id / 2)];
       for (const [s, mesh] of this.silk.entries()) {
         const rgb = mesh.geometry.attributes.color!;
         for (let i = 0; i < rgb.count; i++) {
@@ -232,12 +232,14 @@ export class WindKite {
   private readonly cord = line(23, this.twine);
   private readonly reel = spool();
   private readonly bridle = line(5, this.twine);
-  private readonly streamers = new Streamer();
+  private readonly streamers = new Streamer(false, true);
   private face = -1;
   private readonly maps = new Map<number, THREE.Texture>();
   private readonly start = new THREE.Vector3();
   private readonly unwindAt = new THREE.Vector3();
   private readonly end = new THREE.Vector3();
+  private readonly offset = new THREE.Vector3();
+  private readonly towards = new THREE.Vector3();
   constructor() {
     this.root.name = 'journey:fish-kite';
     this.root.add(this.frame, this.cord, this.reel);
@@ -263,7 +265,21 @@ export class WindKite {
     this.paper.uniforms.pattern!.value = map;
   }
 
-  update(f: WindFlight, p: PlayerApi, book: WindBook, night: boolean) {
+  /** Keep a floating name off the painted fish even when its owner is just
+   * in front of the sail. A tag's centre sits a little above its anchor. */
+  overlapsTag(eye: THREE.Vector3, head: THREE.Vector3): boolean {
+    if (!this.root.visible || !this.sail.visible) return false;
+    const fish = this.offset.addVectors(this.root.position, this.frame.position).sub(eye);
+    const ray = this.towards.subVectors(head, eye);
+    ray.y += ray.length() * 0.025;
+    const along = ray.dot(fish);
+    if (along <= 0) return false;
+    const radius = 1.1 + Math.min(0.4, fish.length() * 0.026);
+    return fish.addScaledVector(ray, -along / ray.lengthSq()).lengthSq() < radius * radius;
+  }
+
+  update(f: FlyingLine, anchor: THREE.Vector3, night: boolean) {
+    f.sail = this;
     if (this.face !== f.face) this.silk(f.face);
     this.sail.visible = !!this.paper.uniforms.pattern!.value?.image;
     const { reel: r, yaw, air } = f;
@@ -277,7 +293,7 @@ export class WindKite {
     const lift = 1.02 + v * 2.73 + 0.1 * Math.sin(t * 2.4);
     const cos = Math.cos(yaw),
       sin = Math.sin(yaw);
-    this.root.position.copy(p.eye);
+    this.root.position.copy(anchor);
     this.frame.position.set(-d * sin + across * cos, lift, -d * cos - across * sin);
     this.frame.rotation.set(
       0.23 + v * 0.24 + 0.05 * drift,
@@ -312,13 +328,13 @@ export class WindKite {
     bridle.setXYZ(3, 0, 0.062, 0.39);
     bridle.needsUpdate = true;
     this.end.set(0, 0.062, 0.39).applyQuaternion(this.frame.quaternion).add(this.frame.position);
-    const gripping = f.grip.posed && f.grip.palm.distanceToSquared(p.eye) < 3;
-    if (gripping || f.grip.mouth) this.start.copy(f.grip.palm).sub(p.eye);
+    const gripping = f.posed && f.palm.distanceToSquared(anchor) < 3;
+    if (gripping || f.mouth) this.start.copy(f.palm).sub(anchor);
     else this.start.set(0.3 * cos - 0.2 * sin, -0.47, -0.3 * sin - 0.2 * cos);
     this.reel.visible = gripping;
     if (gripping) {
       unwind(
-        tmp.copy(f.grip.spool).sub(p.eye),
+        tmp.copy(f.spool).sub(anchor),
         this.start,
         yaw,
         this.reel.position,
@@ -343,7 +359,7 @@ export class WindKite {
     paperPoint(this.streamers.root.position, 0, 60, t, load, wind);
     this.streamers.root.scale.setScalar(0.88 + 0.73 * load);
     this.streamers.update(
-      book,
+      undefined,
       t,
       night,
       2 * f.face + Number(r.flying === 'high' || (!r.flying && r.draw >= 0.78)),

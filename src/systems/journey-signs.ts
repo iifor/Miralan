@@ -338,6 +338,7 @@ export class JourneySigns implements System {
   private waveIn=0;
   private paper?:FishKind;
   private kite?:WindKite;
+  private readonly kiteAnchor=new THREE.Vector3();
   private tassels?:Streamer[];
   private aspect=1;
   private atSpring?:InkWell;
@@ -608,7 +609,9 @@ export class JourneySigns implements System {
         this.root.add(this.kite.root);
       }
       this.kite.root.visible=true;
-      this.kite.update(wind.flight,this.ctx.player,book,night);
+      const {position,eye}=this.ctx.player;
+      // The kite belongs to the player, not to a turning first-person camera.
+      this.kite.update(wind.flight.grip,this.kiteAnchor.set(position.x,eye.y,position.z),night);
     }else if(this.kite)this.kite.root.visible=false;
     if(book.ribbon===undefined && book.letter?.tie===undefined && !this.tassels)return;
     this.tassels??=[this.lead,this.home,this.ferryLamp,this.little].map(at=>{

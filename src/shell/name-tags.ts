@@ -91,7 +91,7 @@ export class NameTags {
     }
   }
 
-  render(camera: THREE.PerspectiveCamera): void {
+  render(camera: THREE.PerspectiveCamera, covered?: (eye: THREE.Vector3, head: THREE.Vector3) => boolean): void {
     if (!this.tags.size) return;
     const canvas = this.ctx.renderer.renderer.domElement;
     const viewport = { width: canvas.clientWidth, height: canvas.clientHeight };
@@ -102,7 +102,7 @@ export class NameTags {
       const wall = s
         ? this.ctx.scenes.active.physics.raycast(eye, this.dir.subVectors(head, eye).normalize(), dist)
         : null;
-      const shown = s !== null && (wall === null || wall.dist > dist - 0.5);
+      const shown = s !== null && (wall === null || wall.dist > dist - 0.5) && !covered?.(eye, head);
       el.style.opacity = shown ? String(Math.min(1, (MAX_DIST - dist) / 8)) : '0';
       if (shown) el.style.transform = `translate(${s.x}px, ${s.y}px) translate(-50%, -100%)`;
     }
