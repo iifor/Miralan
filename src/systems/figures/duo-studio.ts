@@ -190,7 +190,10 @@ export class DuoStudio {
     }
     const height = Math.max(size * (moving ? 1.35 : 1), span * h/w) / this.zoom;
     const center = this.target + (size - this.size) / 2;
-    const y = (this.ink && !moving && this.zoom === 1 ? height * .405 : center)
+    // A wide silhouette is fitted to the width of the portrait. On a
+    // very tall stage its paws no longer need to sit at the bottom edge.
+    const resting = Math.min(height * .405, center + height * .055);
+    const y = (this.ink && !moving && this.zoom === 1 ? resting : center)
       + Math.max(0, (this.size - height) * .43) + (/Jump|Flying|Hover/.test(name) ? .43 : 0);
     const cam = this.camera;
     const ease = this.frameHeight ? -Math.expm1(-13 * dt) : 1;

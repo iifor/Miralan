@@ -10,6 +10,8 @@ import { ROOM_CODE, type RoomRequest } from '@/world/net/protocol';
 import './character-picker.css';
 import './multiplayer-menu.css';
 import { controlsGuide } from './controls-guide';
+import { formChoice } from './form-choice';
+import { identityOf } from '@/world/wording';
 import { infectionCount, inkLevel } from '@/world/infection';
 import {
   BOOTS_COLORS,
@@ -358,12 +360,14 @@ export class Menu {
           ? 'disabled' : '';
         const villagerLabel = target ? '长按 · 接受祭坛洗礼（明澜）' : '人类 · 明澜';
         const inkLabel = target ? '长按 · 步入墨池洗礼（玄墨）' : '墨怪 · 玄墨';
+        const human = profile && humanPlayerModel(profile.look.character)?.name;
+        const beast = INK_AVATARS.find(m => m.key === (profile?.inkModel ?? STARTING_INK_MODEL))?.name;
         body = `<h2 id="faction-title" tabindex="-1">${target === 'ink' ? '墨池洗礼 · 玄墨' : target === 'villager' ? '祭坛洗礼 · 明澜' : '选择身份'}</h2>
           <p>${target === 'ink' ? '这里的墨脉汇入墨池。长按接受洗礼，加入玄墨后可挑选形态。' : target === 'villager' ? '这里住着明澜人。长按接受祭坛洗礼，加入明澜后可挑选装束。' : '你可以继续以旅人的身份自由探索。'}</p>
           ${this.factionAltar && w.infectedAt && ((w.infectedAt.kills ?? 0) > 0 || infectionCount(w.infectedAt) > 0)
             ? '<p>转投明澜会清除当前玄墨的进化与同化进度。</p>' : ''}
-          ${target !== 'ink' ? `<button class="faction-ritual villager" data-hold-faction="villager" data-base-label="${villagerLabel}" ${disable('villager')}><span class="ritual-fill"></span><span class="ritual-label">${villagerLabel}</span>${target ? '' : '<small>守着家和灶火，把祭坛修好</small>'}</button>` : ''}
-          ${target !== 'villager' ? `<button class="faction-ritual ink" data-hold-faction="ink" data-base-label="${inkLabel}" ${disable('ink')}><span class="ritual-fill"></span><span class="ritual-label">${inkLabel}</span>${target ? '' : '<small>循着墨脉，让断开的地方重新相连</small>'}</button>` : ''}
+          ${target !== 'ink' ? `<button class="faction-ritual villager" data-hold-faction="villager" data-base-label="${villagerLabel}" ${disable('villager')}><span class="ritual-fill"></span><span class="ritual-label">${villagerLabel}</span>${target ? '' : `<small>${human ? human+'　·　' : ''}守着家和灶火，把祭坛修好</small>`}</button>` : ''}
+          ${target !== 'villager' ? `<button class="faction-ritual ink" data-hold-faction="ink" data-base-label="${inkLabel}" ${disable('ink')}><span class="ritual-fill"></span><span class="ritual-label">${inkLabel}</span>${target ? '' : `<small>${beast ? '化为'+beast+'，' : '循着墨脉，'}让断开的墨脉重新相连</small>`}</button>` : ''}
           <p class="ritual-hint">长按确认，松开取消。${target ? '' : '此后可在祭坛或墨泉改变身份。'}</p>
           <button data-a="faction-cancel" ${this.factionPending ? 'disabled' : ''}>${this.factionAltar ? '返回游戏' : '继续探索'} · Esc</button>
           ${this.factionPending ? '<p class="inkling-busy" role="status">流光已成，正在凝聚身份…</p>' : ''}
@@ -487,6 +491,7 @@ export class Menu {
         const current = characterDef(d.look.character);
         const garments = humanGarmentSlots(d.look.character);
         const currentInk = INK_AVATARS.find((m) => m.key === (d.inkModel ?? STARTING_INK_MODEL))!;
+        const choice = formChoice(current.name, currentInk.name, identityOf(w), inkMode, this.firstRun, !!arena?.inside);
         const row = (label: string, swatches: string): string =>
           `<div class="swatches"><span>${label}</span>${swatches}</div>`;
         const resetSwatch = (attr: 'coat' | 'pants' | 'boots', active: boolean): string =>
@@ -582,7 +587,10 @@ export class Menu {
             </div>
           </aside>
           <footer><button class="leave" data-a="${npc ? 'player-preview' : 'back'}">←　${npc ? '返回选角' : '返回'}</button>
-            ${npc ? '' : `<button class="primary" data-a="char-ok">${this.firstRun ? '确认并开始' : '确认选择'}<i></i></button>`}
+            ${npc ? '' : `<button class="primary${choice.hint?' form-choice':''}" data-a="char-ok"
+              aria-label="${choice.label}"${choice.hint?' aria-describedby="picker-entry"':''}>
+              <span>${choice.label}</span>${choice.hint?`<small id="picker-entry">${choice.hint}</small>`:'<i></i>'}
+            </button>`}
           </footer></section>`;
         break;
       }
