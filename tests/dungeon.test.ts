@@ -70,6 +70,27 @@ for (const variant of [0, 1, 2])
           expect(mapSteps.every((v) => room.plan.at(v.x, v.z))).toBe(true);
           const goal = room.plan.lamps[0]!;
           expect(mapSteps.at(-1)!.distanceTo(new Vector3(goal.x, 0, goal.z))).toBeLessThan(1);
+          if (variant === 1) expect(room.goal).toBe(goal.x > 0 ? '东阙' : '西阙');
+          room.switchGoal();
+          expect(room.destination).toBe(1);
+          room.guided = false;
+          room.switchGoal();
+          expect(room.destination).toBe(1);
+          room.guided = true;
+          room.switchGoal();
+          expect(room.destination).toBe(2);
+          room.switchGoal();
+          // Nothing behind a wall can be selected on a fresh visit.
+          expect(room.destination).toBe(0);
+          expect(room.sighted).toBe(0);
+          room.sighted = 4;
+          for (let i=0; i<3; i++) room.switchGoal();
+          expect(room.destination).toBe(5);
+          expect(room.goal).toBe('重访紫光');
+          expect(room.goal).not.toContain(room.echoes[2]!.name);
+          room.switchGoal();
+          expect(room.destination).toBe(0);
+          room.sighted = 0;
           if (variant === 2) {
             const posts = room.physics
               .query({ x: -50, y: 0, z: -94 }, { x: 50, y: 5, z: 16 })

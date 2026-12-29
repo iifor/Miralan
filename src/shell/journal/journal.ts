@@ -1,0 +1,346 @@
+import type { GameContext, System } from '@/game/types';
+import type { KeyValue } from '@/world/store';
+import { alignFish, type Thread } from '@/world/journey';
+import type { CharacterPanel } from '../character-panel';
+import { FieldNotes } from './field';
+import { leaves, pageFor, today, action, escapeText } from './pages';
+import './journal.css';
+
+export class JournalSystem implements System {
+  readonly id='journal';
+  readonly field:FieldNotes;
+  private readonly el=document.createElement('dialog');
+  private readonly release: (()=>void)[] = [];
+  private page:Thread='tide';
+  private offsets:[number,number]=[-2,3];
+  private fish = 0;
+  private puzzle = false;
+  private askedForHint = false;
+  private nameTimer?:number;
+  private drag?: {id:number; start:number; offset:number; step:number};
+  constructor(private ctx:GameContext, kv:KeyValue|null, private panel:CharacterPanel,
+    private canvas:HTMLCanvasElement, private pause:(on:boolean)=>void) {
+    this.field = new FieldNotes(ctx,kv,page=>this.show(page));
+    const el=this.el;
+    el.className='tide-journal';
+    el.setAttribute('aria-labelledby','tj-title');
+    document.body.append(el);
+    el.addEventListener('click',e=>{
+      const btn=(e.target as Element).closest('button');
+      if (btn?.dataset.page) { this.page=btn.dataset.page as Thread; this.render('nav'); }
+      else if(btn?.dataset.act) this.perform(btn.dataset.act);
+      else if(e.target===el) {
+        const r=el.getBoundingClientRect();
+        if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) this.close();
+      }
+    });
+    el.addEventListener('cancel',e=>{ e.preventDefault(); this.close(); });
+    el.addEventListener('toggle',e=>{
+      const section=e.target;
+      if (!(section instanceof HTMLDetailsElement) || !section.open || !el.contains(section))return;
+      if(section.dataset.realm) this.field.lastEcho=Number(section.dataset.realm);
+      const summary=section.querySelector('summary');
+      if(document.activeElement===summary && section.querySelector('.tj-banks,.tj-record'))summary?.scrollIntoView({block:'start'});
+    },true);
+    el.addEventListener('keydown',e=>{
+      if(e.ctrlKey || e.metaKey || e.altKey) return;
+      if((e.code==='Enter'||e.code==='Space') && e.repeat) { e.preventDefault(); return; }
+      if (e.code==='KeyL' || e.code==='Escape' || e.code==='KeyP') {
+        e.preventDefault();e.stopPropagation();
+        if(!e.repeat) this.close();
+        return;
+      }
+      const horizontal=e.code==='ArrowLeft'||e.code==='ArrowRight';
+      const vertical=e.code==='ArrowUp'||e.code==='ArrowDown';
+      const nav=(e.target as Element).closest('nav');
+      if(e.code==='Enter' && nav && (e.target as Element).closest('[aria-current="page"]')) {
+        e.preventDefault();
+        el.querySelector<HTMLButtonElement>('footer button')?.focus();
+        return;
+      }
+      if (!horizontal && !vertical) return;
+      if(vertical && !this.puzzle && (e.target as Element).closest('.tj-leaf')) return;
+      e.preventDefault();
+      const step=e.code==='ArrowLeft'||e.code==='ArrowUp'?-1:1;
+      if(this.puzzle && !(nav && vertical)) {
+        if(horizontal) this.fish = step===1?1:0;
+        this.move(this.offsets[this.fish]!+(vertical?step:0));
+      } else {
+        const pages=leaves(this.field);
+        const current=pages.findIndex(item=>item.id===this.page);
+        this.page=pages[(current+pages.length+step)%pages.length]!.id;
+        this.render('nav');
+      }
+    });
+    el.addEventListener('pointerdown',e=>{
+      const svg=(e.target as Element).closest('.tj-print');
+      if(!svg || !this.puzzle || e.button!==0) return;
+      const rect=svg.getBoundingClientRect();
+      this.fish=e.clientX<rect.left+rect.width/2?0:1;
+      el.setPointerCapture(e.pointerId);
+      this.drag={id:e.pointerId,start:e.clientY,offset:this.offsets[this.fish]!,step:rect.height/15};
+      this.move(this.drag.offset);
+    });
+    el.addEventListener('pointermove',e=>{
+      if(this.drag?.id===e.pointerId) this.move(this.drag.offset+Math.round((e.clientY-this.drag.start)/this.drag.step));
+    });
+    el.addEventListener('lostpointercapture',()=>{this.drag=undefined;});
+    this.release.push(ctx.events.on('player:hurt',()=>this.close(false)),
+      ctx.events.on('scene:entered',()=>this.close(false)));
+  }
+  private move(n:number) {
+    this.offsets[this.fish]=Math.max(-3,Math.min(3,n));
+    this.el.dataset.fish=String(this.fish);
+    for(const [i,name] of ['白鱼','墨纹'].entries()){
+      const offset=this.offsets[i]!;
+      const g=this.el.querySelector(i?'[data-print="dark"]':'[data-print="sun"]');
+      g?.setAttribute('transform',`translate(${i?541:19} ${104+14*offset})`+(i?' scale(-1 1)':''));
+      const note=this.el.querySelectorAll('.tj-scales span')[i];
+      const exact = name+' · '+(offset===0?'平齐':(offset<0?'高':'低')+Math.abs(offset)+' 格');
+      if(note) {
+        note.textContent = this.askedForHint || offset===0 ? exact:name;
+        note.setAttribute('aria-label',exact);
+      }
+    }
+    this.message(this.offsets.every(v=>v===0)?'水痕连起来了。按下拓纸看看。':'');
+    this.el.querySelector<HTMLButtonElement>('[data-act="align"]')?.focus({preventScroll:true});
+  }
+  private message(line:string) { this.el.querySelector('.tj-message')!.textContent=line; }
+
+  private perform(key:string) {
+    const f=this.field, b=f.book;
+    if(key==='close') return this.close();
+    if(key==='see-spring'){
+      this.page='spring';
+      return this.render('main');
+    }
+    if(key==='spring-village'||key==='spring-wild'||key==='spring-next'){
+      if(f.spring.begin(key==='spring-village'?'village':key==='spring-next'?'next':'wild'))return this.close();
+      return this.message('已离开这个村子，可以去野外寻泉。');
+    }
+    if(key.startsWith('spring-view-')){
+      const well=key.slice('spring-view-'.length);
+      if(!f.book.springs.some(n=>n.well===well))return;
+      f.spring.preview=well;
+      this.render('main');
+      const summary=this.el.querySelector<HTMLElement>('.tj-memories summary');
+      summary?.focus({preventScroll:true});
+      summary?.scrollIntoView({block:'start'});
+      return;
+    }
+    if(key.startsWith('spring-return-')){
+      if(f.spring.begin('return',key.slice(14)))return this.close();
+      return this.message('要回到那片地方，才能循着泉记找路。');
+    }
+    if(key==='dawn'){
+      if(f.waitForMorning())return this.close();
+      return this.message('等天亮要在有炊烟的村井边。');
+    }
+    if(key==='carry-plain'||key==='carry-fish'||key==='carry-stone') {
+      if(f.carry(key==='carry-plain'?'plain':key==='carry-fish'?'fish':'stone'))return this.close();
+      return this.message('得在那盏灯下把信折好。');
+    }
+    if(key==='deliver'||key==='unfold'||key==='pair') {
+      if(!(key==='deliver'?f.deliver():key==='unfold'?f.unfold():f.pair())){
+        return this.message(key==='deliver'?'刚才的收信人已经走远。信还在。':'得回到原来的灯下。');
+      }
+      this.render('main');
+      return;
+    }
+    if(key==='older'||key==='newer'){
+      const n=b.stones.length;
+      if(n<2)return;
+      const index=b.stones.findIndex(s=>s.id===f.reading);
+      f.reading=b.stones[((index<0?n-1:index)+n+(key==='older'?-1:1))%n]!.id;
+      this.render('main');
+      this.el.querySelector<HTMLButtonElement>(`[data-act="${key}"]`)?.focus();
+      return;
+    }
+    if(key.startsWith('revisit-')){
+      if(f.revisit(key.slice(8)))return this.close();
+      return this.message('这处旧址已经找不到了。');
+    }
+    const place=/^go-(gate|contest|visit)-(c-?\d+_-?\d+)$/.exec(key);
+    if(place){
+      if(f.goTo(place[2]!,place[1]==='gate'?'gate':place[1]==='visit'?'visit':'contest'))return this.close();
+      return this.message('路上有变，再看一眼洲图。');
+    }
+    if(key==='see-tide'||key==='see-light'||key==='see-echo'){
+      this.page=key.slice(4) as Thread;
+      return this.render('main');
+    }
+    const echo=/^(hear|sail|etch)-([012])$/.exec(key);
+    if(key==='listen' || echo) {
+      const variant=echo ? Number(echo[2]) : undefined;
+      if(echo?.[1]==='etch' && variant!==undefined){
+        if(f.etch(variant)) {
+          this.render('main');
+          this.message('水痕刻在了'+f.well!.name+'的井沿上。');
+          return;
+        }
+        return this.message('一口井只能留一道水痕。到另一口村井试试。');
+      }
+      if(echo?.[1]==='sail' ? f.recall(variant):f.listen(variant)) return this.close();
+      return this.message('水声断了。看看两村的归属，回到井边再试。');
+    }
+    if(key==='reply-well'||key==='reply-road') {
+      if(f.routeReply(key==='reply-well'))return this.close();
+      return this.message('井里的路断了。沿路走回去看看吧。');
+    }
+    if(key==='to-gate'||key==='to-well'||key==='to-voice'){
+      if(f.routeLetter(key==='to-gate'?'gate':key==='to-well'?'well':'voice')) return this.close();
+      return this.render('main');
+    }
+    if(key.startsWith('fold-') && f.fold(key.slice(5))) {
+      const y=this.el.querySelector('.tj-leaf')!.scrollTop;
+      this.render('main');
+      this.el.querySelector('.tj-leaf')!.scrollTop=y;
+      this.el.querySelector<HTMLButtonElement>(`[data-act="${key}"]`)?.focus({preventScroll:true});
+      this.message(b.paper?'下一次循着线索走，它就会跟来。':'又折回了原来的朱红纸鱼。');
+      return;
+    }
+    if(key==='rest' || key==='seek'){
+      if(key==='rest'?f.rest():f.onward()) return this.close();
+      this.message('天色或位置变了，重新看看这张拓片。');
+      return;
+    }
+    if(key==='pin' || key==='auto' || key==='roam'){
+      const focus=key==='pin'?this.page:key;
+      if(focus==='front')b.crossing=undefined;
+      f.select(focus);
+      this.close();
+      return;
+    }
+    if(this.puzzle && /^(up|down)[01]$/.test(key)) {
+      this.fish=Number(key.slice(-1));
+      return this.move(this.offsets[this.fish]!+(key.startsWith('up')?-1:1));
+    }
+    if(key==='align') {
+      if(!alignFish(b,!!f.well,...this.offsets)) {
+        this.askedForHint=true;
+        this.move(this.offsets[this.fish]!);
+        this.message(!f.well?'要在井边站稳。':'看两端的朱红缺口，让两只鱼眼和缺口一样高。');
+        return;
+      }
+      f.save();
+      this.render('main');
+      return;
+    }
+    if (key==='home'||key==='drift') {
+      if(f.choose(key)) return this.close();
+    } else if(key==='recall'){
+      if(f.recall()) return this.close();
+      return this.message('灯影断了。确认两村归属，稍后再试。');
+    } else if ((key==='hang' && f.hang('well')) || (key==='gate' && f.gate!==undefined && f.hang(f.gate)) || (key==='answer' && f.answer())) {
+      return this.close();
+    }
+    this.message('得回到村井边，站稳了再试。');
+  }
+
+  // Settlement names arrive asynchronously. Update the text in
+  // place so a focused button and the player's scroll position survive.
+  private fillNames(attempt=0) {
+    if(!this.el.open || this.page!=='front')return;
+    let pending=false;
+    for(const node of this.el.querySelectorAll<HTMLElement>('[data-town]')){
+      const id=node.dataset.town!,e=this.ctx.cities.entranceOf(id);
+      const name=e && this.ctx.cities.nameOf(e);
+      if(!name)pending=true;
+      else {
+        const {lamp,errand,marks,letter,entries}=this.field.book;
+        const sources=[lamp,errand,letter?.to,...marks,...entries];
+        const tag=node.closest('button')?.querySelector('small:last-child');
+        if(tag && sources.some(note=>note?.village===name && note.city!==id)) {
+          tag.textContent+=' · '+(sources.some(note=>note?.city===id)?'旧地':'同名异地');
+        }
+        node.textContent=name;
+        delete node.dataset.town;
+      }
+    }
+    if(pending && attempt<24)this.nameTimer=window.setTimeout(()=>this.fillNames(attempt+1),180);
+  }
+  private render(focus:'main'|'nav') {
+    window.clearTimeout(this.nameTimer);
+    const f=this.field;
+    const list=leaves(f);
+    if(!list.some(p=>p.id===this.page)) this.page='tide';
+    const p=pageFor(f,this.page,this.offsets,this.askedForHint);
+    const pinned=f.book.focus===this.page;
+    this.puzzle=!!p.puzzle;
+    this.el.dataset.fish=String(this.fish);
+    this.el.dataset.page=this.page;
+    this.el.classList.toggle('tj-puzzle',this.puzzle);
+    const nav=list.map(item=>`<button type="button" data-page="${item.id}" aria-current="${this.page===item.id?'page':'false'}">
+      <span>${item.name}</span><small>${escapeText(item.note)}</small>${f.book.focus===item.id?'<i>在寻</i>':''}</button>`).join('');
+    this.el.innerHTML=`<div class="tj-bind">
+      <aside><h2 id="tj-title">听潮手记<span aria-hidden="true">澜</span></h2>
+        <nav aria-label="手记目录">${nav}</nav>
+        <div class="tj-mode">
+          <button data-act="auto" aria-pressed="${f.book.focus==='auto'}">随行指引</button>
+          <button data-act="roam" aria-pressed="${f.book.focus==='roam'}">自由走走</button>
+        </div>
+      </aside>
+      <article>
+        <header><span>${today(f)}</span>${f.canWaitAtWell?'<button type="button" data-act="dawn">在井边等到天亮</button>':''}<button data-act="close" aria-label="合上手记">×</button></header>
+        <div class="tj-leaf" tabindex="0">
+          <h3>${p.title}</h3>${p.art}${p.caption?`<div class="tj-caption">${p.caption}</div>`:''}
+          ${p.text?`<p class="tj-note">${p.text}</p>`:''}${p.controls??''}
+          <p class="tj-hint">${p.hint}</p>
+        </div>
+        <div class="tj-message" role="status"></div>
+        <footer>
+          <small>${this.puzzle?'方向键 对齐':'方向键 翻页'}　·　L 合上${this.ctx.net?'　联机中，世界仍在继续':''}</small>
+          <div>${p.actions || (pinned?action('auto','收起这条线索'):action('pin',this.page==='stone' && f.canDrift?'随灯寻迹':'循此线索',true))}</div>
+        </footer>
+      </article>
+    </div>`;
+    const primary=focus==='nav'?'[aria-current="page"]':'footer button';
+    const selected=this.el.querySelector<HTMLButtonElement>(primary);
+    selected?.focus({preventScroll:true});
+    this.el.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest'});
+    this.fillNames();
+  }
+  private show(page?:Thread) {
+    if(this.el.open || this.ctx.input.suspended || this.ctx.dungeons?.active || this.ctx.arena?.inside || !this.ctx.combat.alive) return;
+    this.panel.open=false;
+    const {input}=this.ctx;
+    input.suspended=true;
+    input.clear();
+    input.exitLock();
+    this.pause(true);
+    const pin=this.field.focus;
+    this.page=page ?? this.field.fresh ?? (pin==='auto'||pin==='roam'?this.page:pin);
+    const stone=this.field.stone;
+    if(stone && this.field.book.stones.some(m=>m.id===stone.id))this.field.reading=stone.id;
+    this.field.fresh=undefined;
+    this.el.showModal();
+    this.render('main');
+  }
+  private close(relock=true) {
+    if(!this.el.open) return;
+    window.clearTimeout(this.nameTimer);
+    this.field.readingReport=undefined;
+    this.field.spring.preview=undefined;
+    this.field.clearRecipient();
+    this.drag=undefined;
+    this.el.close();
+    const {input}=this.ctx;
+    input.clear();
+    input.suspended=false;
+    this.pause(false);
+    this.canvas.focus();
+    if(relock) void input.requestLock();
+  }
+  update(dt:number) {
+    const {input,state}=this.ctx;
+    if (input.suspended) return;
+    if (input.consume('journal') || (state.observing && input.consume('character'))) this.show();
+    else if(!this.panel.open) this.field.update(dt);
+  }
+  dispose() {
+    window.clearTimeout(this.nameTimer);
+    for (const off of this.release) off();
+    this.field.dispose();
+    this.el.remove();
+  }
+}

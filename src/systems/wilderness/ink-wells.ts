@@ -1,9 +1,7 @@
 // Ink wells in loaded chunks. Guards belong to WildMonsterCamps. Defeating them opens
 // the well to purification from the bank. A player in the pool can join 玄墨 instead.
 import * as THREE from 'three';
-import { color } from '@/content/palette';
 import { TUNING } from '@/content/tuning';
-import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { MAX_WELLS, shared } from '@/engine/render/ink-material';
 import type { GameContext } from '@/game/types';
 import { wildMonsterBack } from '@/world/state';
@@ -15,101 +13,16 @@ import {
   cachedInkWellsNear,
   wellGuards,
   inWellPool,
-  WELL_POOL_RADIUS,
   wellSeeping,
 } from '@/world/wilderness/ink-wells';
 import { chunkMinglanInfluence } from '@/world/wilderness/wild-monsters';
 import { WellGarrison } from './well-garrison';
-import { BOULDER } from './stone-shape';
+import { BLOOMS, buildWell, type SpringLook as Look } from './spring-bank';
 import { LandmarkBeacon } from '@/systems/landmark-beacon';
 import { strongholdThreats } from '@/systems/combat/stronghold-threats';
 import { defenceLabel } from '@/world/stronghold-status';
 import { worded } from '@/world/wording';
 
-type Look = 'seeping' | 'clear' | 'dry';
-
-const ROCK = BOULDER;
-const DISC = new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2);
-const BALL = new THREE.SphereGeometry(1, 6, 4);
-/** The pool's radius, metres. */
-const POOL = WELL_POOL_RADIUS;
-const BLOOMS = [color('pink'), color('yellow'), color('sky'), color('cream'), color('red')];
-
-const roll = (seed: number, k: number): number => {
-  const v = Math.sin(seed * 0.0001 + k * 12.9898) * 43758.5453;
-  return v - Math.floor(v);
-};
-
-function buildWell(
-  well: InkWell,
-  look: Look,
-  heightAt: (x: number, z: number) => number,
-): THREE.BufferGeometry {
-  const g = new GeometryBuilder();
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const level =
-    Math.max(
-      ...[0, 1, 2, 3, 4, 5].map((k) => heightAt(well.x + Math.cos(k) * POOL, well.z + Math.sin(k) * POOL)),
-    ) + 0.06;
-  // the pool: ink, clear water, or bare cracked earth
-  const surface = look === 'seeping' ? color('ink') : look === 'clear' ? color('water') : color('rock');
-  g.meshSmooth(
-    DISC,
-    m.compose(new THREE.Vector3(well.x, level, well.z), q.identity(), new THREE.Vector3(POOL, 1, POOL)),
-    surface,
-    look === 'seeping' ? ALWAYS_COLOR : undefined,
-  );
-  // a ring of stones, black with ink while it seeps
-  const stones = 11;
-  for (let i = 0; i < stones; i++) {
-    const a = (i / stones) * Math.PI * 2 + roll(well.seed, i) * 0.3;
-    const size = 0.22 + roll(well.seed, i + 20) * 0.28;
-    const x = well.x + Math.cos(a) * (POOL + size * 0.3);
-    const z = well.z + Math.sin(a) * (POOL + size * 0.3);
-    q.setFromEuler(new THREE.Euler(roll(well.seed, i + 40), roll(well.seed, i + 60) * 6, 0));
-    m.compose(
-      new THREE.Vector3(x, heightAt(x, z) + size * 0.2, z),
-      q,
-      new THREE.Vector3(size * 1.2, size * 0.8, size),
-    );
-    g.meshSmooth(ROCK, m, look === 'seeping' ? color('charcoal') : color('rock'));
-  }
-  if (look === 'seeping') {
-    // the stain creeping out from the pool in long tongues
-    for (let i = 0; i < 7; i++) {
-      const a = roll(well.seed, i + 80) * Math.PI * 2;
-      const reach = 2.5 + roll(well.seed, i + 90) * 4;
-      for (let k = 0; k < 3; k++) {
-        const d = POOL + (reach * (k + 0.5)) / 3;
-        const x = well.x + Math.cos(a) * d;
-        const z = well.z + Math.sin(a) * d;
-        const w = (1 - k / 3) * 0.9 + 0.3;
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a);
-        m.compose(
-          new THREE.Vector3(x, heightAt(x, z) + 0.04, z),
-          q,
-          new THREE.Vector3(reach / 3 + 0.4, 1, w),
-        );
-        g.meshSmooth(DISC, m, color('ink'), ALWAYS_COLOR);
-      }
-    }
-  } else if (look === 'clear') {
-    // flowers come up round the rim
-    for (let i = 0; i < 26; i++) {
-      const a = roll(well.seed, i + 120) * Math.PI * 2;
-      const d = POOL + 0.6 + roll(well.seed, i + 140) * 3.5;
-      const x = well.x + Math.cos(a) * d;
-      const z = well.z + Math.sin(a) * d;
-      const y = heightAt(x, z);
-      m.compose(new THREE.Vector3(x, y + 0.2, z), q.identity(), new THREE.Vector3(0.012, 0.2, 0.012));
-      g.meshSmooth(BALL, m, color('green'));
-      m.compose(new THREE.Vector3(x, y + 0.42, z), q.identity(), new THREE.Vector3(0.1, 0.06, 0.1));
-      g.meshSmooth(BALL, m, BLOOMS[i % BLOOMS.length]!);
-    }
-  }
-  return g.build();
-}
 
 interface Shown {
   readonly beacon: LandmarkBeacon;
@@ -157,11 +70,12 @@ export class WildInkWells {
   }
 
   /** Show a loaded chunk's well, if it has one. Returns a function that removes it again. */
-  add(chunk: WildChunk): () => void {
+  add(chunk: Pick<WildChunk, 'cx' | 'cz'>): () => void {
     const well = inkWellInChunk(this.ctx.wilderness, chunk.cx, chunk.cz);
     if (!well) return () => {};
     const look = this.lookOf(well);
     const mesh = new THREE.Mesh(buildWell(well, look, this.ctx.wilderness.heightAt), this.material);
+    mesh.position.copy(well);
     mesh.name = `ink-well:${well.id}`;
     const beacon = new LandmarkBeacon();
     beacon.root.position.set(well.x, well.y, well.z);
@@ -170,17 +84,47 @@ export class WildInkWells {
     this.root.add(beacon.root);
     this.root.add(mesh);
     this.shown.set(well.id, { well, mesh, look, beacon });
-    const off = this.ctx.interactions.add({
+    const site = {
       availableToObserver: true,
       scene: 'wild',
       pos: new THREE.Vector3(well.x, well.y + 0.5, well.z),
       radius: TUNING.combat.wells.reach,
-      label: () => this.label(well),
-      activate: () => this.cleanse(well),
+    };
+    // These are distinct targets. Crossing the rim during a hold must
+    // cancel the choice, never spend it on the opposite action.
+    const atHeart = () => {
+      const p = this.ctx.player.position;
+      return !this.ctx.state.infectedAt && inWellPool(well, p.x, p.y, p.z) &&
+        !this.ctx.state.heldWells.has(well.id) && this.lookOf(well) === 'seeping';
+    };
+    const canEnter = () => {
+      const p = this.ctx.player;
+      return atHeart() && this.ctx.combat.alive && !p.flying && p.grounded &&
+        !p.gliding && !p.resting && !p.gettingUp && !p.pilotBoat && !this.ctx.arena?.inside;
+    };
+    const off = this.ctx.interactions.add({
+      ...site,
+      label: () => atHeart() ? null : this.label(well),
+      activate: () => { if (!atHeart()) this.cleanse(well); },
+    });
+    let progress = 0;
+    const offHeart = this.ctx.interactions.add({
+      ...site,
+      holdSeconds: 1.5,
+      label: () => atHeart() ? '长按 E 接受泉墨，归入玄墨' +
+        (progress ? ' · ' + Math.floor(100 * progress) + '%' : '（1.5 秒）') : null,
+      canHold: canEnter,
+      onHold: value => { progress = value; },
+      activate: () => {
+        if (!canEnter()) return;
+        const result = this.ctx.apply({ kind: 'enterInkWell', well: well.id });
+        this.ctx.events.emit('toast', { text: result.ok ? '泉墨漫过身体，你与墨脉相连 · 已归入玄墨' : result.reason });
+      },
     });
     this.updateShader();
     return () => {
       off();
+      offHeart();
       beacon.dispose();
       this.shown.get(well.id)?.garrison?.dispose();
       mesh.geometry.dispose();
@@ -191,11 +135,11 @@ export class WildInkWells {
   }
 
   /** HUD queries only loaded wells; never performs a new terrain survey. */
-  nearby(): InkWell | null {
+  nearby(onlySeeping = true): InkWell | null {
     const p = this.ctx.player.position;
     let best: InkWell | null = null, distance = 30;
     for (const { well, look } of this.shown.values()) {
-      if (look !== 'seeping' || this.ctx.state.heldWells.has(well.id)) continue;
+      if (onlySeeping && (look !== 'seeping' || this.ctx.state.heldWells.has(well.id))) continue;
       const d = Math.hypot(well.x - p.x, well.z - p.z);
       if (d < distance) { best = well; distance = d; }
     }
@@ -220,16 +164,10 @@ export class WildInkWells {
       traveller: '泉水是清的，岸边开着花',
     });
     if (look === 'dry') return '干涸的墨泉';
-    const p = this.ctx.player.position;
-    if (inWellPool(well, p.x, p.y, p.z)) return worded(this.ctx.state, {
-      villager: 'E 接受泉墨，化为墨怪',
-      ink: '泉墨与你相连',
-      traveller: 'E 接受泉墨，归入玄墨',
-    });
-    if (this.ctx.state.observing) return '进入泉心按 E，归入玄墨阵营';
+    if (this.ctx.state.observing) return '走进泉心，长按 E 可归入玄墨';
     const n = this.standing(well);
     const W = TUNING.combat.wells;
-    return n ? `墨泉：还有 ${n} 只墨怪守着` : `E 净化墨泉（墨 +${W.ink}）`;
+    return n ? `墨泉 · 还有 ${n} 只墨怪守着` : `E 在岸边净化墨泉（墨 +${W.ink}）`;
   }
 
   private cleanse(well: InkWell): void {
@@ -237,11 +175,7 @@ export class WildInkWells {
     if (this.lookOf(well) !== 'seeping') return;
     if (this.ctx.player.flying || !this.ctx.combat.alive || this.ctx.arena?.inside) return;
     const p = this.ctx.player.position;
-    if (inWellPool(well, p.x, p.y, p.z)) {
-      const result = this.ctx.apply({ kind: 'enterInkWell', well: well.id });
-      this.ctx.events.emit('toast', { text: result.ok ? '泉墨漫过身体，你与墨脉相连 · 已归入玄墨' : result.reason });
-      return;
-    }
+    if (this.ctx.state.heldWells.has(well.id) || inWellPool(well, p.x, p.y, p.z)) return;
     if (this.ctx.state.observing) return;
     const r = this.ctx.apply({ kind: 'cleanse', well: well.id });
     if (!r.ok) {
@@ -341,8 +275,8 @@ export class WildInkWells {
           text: this.ctx.state.infectedAt
             ? this.guardLabel(s.well)
             : this.ctx.state.observing
-              ? '这是一口墨泉。进入泉心按 E，可归入玄墨。'
-              : '墨泉：打退守泉的墨怪后，在岸边按 E 净化。走进泉心按 E，会化为墨怪。',
+              ? '墨泉边露出一截石鱼。走进泉心长按 E 可归入玄墨。'
+              : '打退守泉的墨怪后，在岸边按 E 净化。泉心长按 E 会归入玄墨。',
           seconds: 7,
           once: this.ctx.state.infectedAt ? 'ink-well:defend' : 'ink-well:visitor',
         });

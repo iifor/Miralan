@@ -217,7 +217,7 @@ export function sculptPortrait(g, f, cheek) {
   );
 }
 
-export function sculptSpirit(g, brows) {
+export function sculptSpirit(g, brows, skull) {
   const ids = [];
   for (let i = 0; i < g.p.length; i++) {
     const joint = g.names[g.bones[i * 4]];
@@ -261,7 +261,8 @@ export function sculptSpirit(g, brows) {
         m === 'lash'
           ? (s.eye - 1) * 0.098 + tilt + 1.65 * s.arc * (1 - clamp(t * t))
           : mix(s.inner, s.outer, clamp(0.5 + t * 0.5)) * 0.97 + (name === 'Smirk' ? 0.05 * sign : 0);
-      return [x, y + d, z - d * (m === 'lash' ? 0.22 : 0.64)];
+      // A raised brow travels along the convex skull in profile.
+      return [x, y + d, z + skull(x, y+d) - skull(x, y)];
     },
   );
 }

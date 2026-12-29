@@ -100,7 +100,7 @@ vec2 cumulusRing(float turn, float el, float count, float base, float seed, floa
 
 /** Painted sky along a world-space ray: a deep turquoise overhead fading to a pale horizon,
  * with big cumulus clouds, white on the sunny side and blue-violet underneath. */
-vec3 skyPaint(vec3 rd, vec3 haze) {
+vec3 skyPaint(vec3 rd, vec3 haze, bool rippled) {
   float e = rd.y;
   // High cirrus is a broken, wind-swept wash behind the painted cumulus.
   // Only build an opaque low ceiling in unsettled weather. The same ray is
@@ -154,7 +154,7 @@ vec3 skyPaint(vec3 rd, vec3 haze) {
     float dried = smoothstep(0.0, 0.035, wet - 0.50) * (1.0 - smoothstep(0.035, 0.16, wet - 0.50));
     c *= 1.0 - vec3(0.055, 0.030, 0.016) * dried * lift;
   }
-  // The sun is paper left bare: a warm clearing in the wash, not light added on top.
+  // Reserve a warm area of bare paper around the light.
   c = mix(c, vec3(1.0, 0.93, 0.79) * mix(vec3(1.0), uSunColor, 0.4 * amber), (0.30 * halo + 0.52 * pow(towardSun, 55.0)) * openSky);
   if (openSky > 0.0 && storm < 1.0 && e > 0.08) {
     vec2 strands = vec2(2.6 * cuv.x + 1.9 * cuv.y, 11.0 * e + 2.6 * cuv.y + broad * 2.1);
@@ -162,11 +162,41 @@ vec3 skyPaint(vec3 rd, vec3 haze) {
     float veil = smoothstep(0.48, 0.85, fibre * 0.64 + broad * 0.36);
     c = mix(c, cloudLit, veil * openSky * (1.0 - storm) * smoothstep(0.08, 0.36, e) * 0.34);
   }
+  // Both discs sit behind the cloud layers and use the same direction
+  // as the shadows and the reflected ray. Fade before the day/night handoff.
+  // Moving water resolves the disc as many small highlights in water-paint.
+  if (!rippled && towardSun > 0.96 && storm < 1.0) {
+    float separation = length(rd - uSun);
+    float moon = smoothstep(0.92, 1.0, uNight) * (1.0 - uOvercast);
+    float sun = openSky * (1.0 - smoothstep(0.12, 0.51, uNight));
+    // Keep a calligraphic circle near the edges of a wide field of view.
+    // Project both directions onto the same camera plane before measuring it.
+    vec3 viewRay = rd * mat3(uInvView);
+    vec3 viewLight = uSun * mat3(uInvView);
+    if (max(viewRay.z, viewLight.z) < -0.25) {
+      separation = length(viewRay.xy / viewRay.z - viewLight.xy / viewLight.z);
+    }
+    float bloom = exp(-separation * 15.0);
+    float radius = 0.021 + 0.009 * amber + 0.008 * moon;
+    float disc = 1.0 - smoothstep(radius - 0.0023, radius + 0.0023, separation);
+    c = mix(c, vec3(1.12, 0.855, 0.56), 0.44 * sun * bloom);
+    c = mix(c, vec3(1.26, 1.16, 0.96), sun * disc);
+    if (moon > 0.0) {
+      vec3 right = vec3(-vSunPhase.y, 0.0, vSunPhase.x);
+      vec2 face = vec2(dot(rd, right), dot(rd, cross(right, uSun)));
+      float mottling = smoothstep(0.37, 0.79, vnoise(face * 92.0 + 6.1) + 0.22 * vnoise(face * 240.0));
+      vec3 lunar = mix(vec3(0.89, 0.92, 0.83), vec3(0.48, 0.62, 0.72), 0.62 * mottling);
+      c += moon * vec3(0.19, 0.28, 0.37) * bloom;
+      c = mix(c, lunar, moon * disc);
+    }
+  }
   // stars, only on clear nights (hidden by thick cloud cover, rain and thunderstorms)
   if (uNight > 0.0 && vSkyPhase.w > 0.0 && e > 0.02) {
     vec2 sp = rd.xz / (max(e, 0.0) + 0.3) * 160.0;
-    float star = step(0.9975, hash21(floor(sp))) * smoothstep(0.02, 0.25, e) * uNight * vSkyPhase.w;
-    c += vec3(star * 0.8);
+    float star = smoothstep(0.9962, 0.9999, hash21(floor(sp)));
+    vec2 point = fract(sp) - 0.5;
+    float core = exp(-dot(point, point) * 14.0);
+    c += vec3(0.72, 0.8, 0.94) * star * core * smoothstep(0.04, 0.30, e) * uNight * vSkyPhase.w;
   }
   // The painted cumulus: three rings round the horizon, the far ones small, low and pale with
   // haze, the near ones towering. More of them as the weather clouds over, until the grey deck

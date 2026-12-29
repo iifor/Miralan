@@ -79,50 +79,108 @@ export class LandmarkBeacon {
     this.root.name = 'landmark-beacon';
     const material = (beam: boolean) => new THREE.ShaderMaterial({
       uniforms: { ...depth, tint: this.tint },
-      vertexShader: `uniform float uPlanetBend; varying vec2 vUv; varying float vDepth;
+      defines: beam ? { COLUMN: 1 } : {},
+      vertexShader: /* glsl */ `
+        uniform float uPlanetBend;
+        #ifdef COLUMN
+          varying vec2 vUv;
+          varying float vFar;
+        #else
+          varying vec3 vFacet, vAxis;
+        #endif
+        varying float vDepth;
         void main() {
-          vUv = uv;
-          vec4 world = modelMatrix * vec4(position, 1.0);
-          ${beam ? `vec4 center = modelMatrix * vec4(0.0, position.y, 0.0, 1.0);
-          vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-          world = vec4(center.xyz + right * position.x, 1.0);` : ''}
-          vec2 offset = world.xz - cameraPosition.xz;
-          world.y -= dot(offset, offset) * uPlanetBend;
-          vec4 view = viewMatrix * world;
+          // Let Three subtract the camera origin in double precision. Forming
+          // world coordinates here makes the small gemstone jitter miles away.
+          #ifdef COLUMN
+            vec4 view = modelViewMatrix * vec4(0.0, position.y, 0.0, 1.0);
+            view.x += position.x * length(modelMatrix[0].xyz);
+            vUv = uv;
+            float distanceToBase = length((modelViewMatrix * vec4(0.0, -11.0, 0.0, 1.0)).xyz);
+            vFar = smoothstep(12.0, 64.0, distanceToBase);
+          #else
+            vec4 view = modelViewMatrix * vec4(position, 1.0);
+            vFacet = normalize(transpose(mat3(viewMatrix)) * normalMatrix * normal);
+            vAxis = position / 0.3;
+          #endif
+          vec2 offset = (transpose(mat3(viewMatrix)) * view.xyz).xz;
+          view.xyz -= viewMatrix[1].xyz * (dot(offset, offset) * uPlanetBend);
           vDepth = -view.z;
           gl_Position = projectionMatrix * view;
         }`,
-      fragmentShader: `${OVERLAY_DEPTH}
-        uniform vec3 tint; uniform float uTime; varying vec2 vUv;
+      fragmentShader: /* glsl */ `${OVERLAY_DEPTH}
+        uniform vec3 tint;
+        uniform float uTime;
+        #ifdef COLUMN
+          varying vec2 vUv;
+          varying float vFar;
+        #else
+          varying vec3 vFacet, vAxis;
+        #endif
         void main() {
-          float light = 0.0;
-          // 10 rising flowing-light ribbons with varied speeds, phases, widths and gentle sway.
-          for (int i = 0; i < 10; i++) {
-            float seed = float(i);
-            float speed = 0.065 + fract(seed * 0.37) * 0.055;
-            float phase = fract(seed * 0.193 + 0.11);
-            float head = fract(uTime * speed + phase) * 1.38 - 0.08;
-            float behind = head - vUv.y;
-            float len = 0.24 + fract(seed * 0.61) * 0.20;
-            float tail = 1.0 - smoothstep(0.0, len, max(behind, 0.0));
-            float tip = smoothstep(-0.015, 0.012, behind);
-            float lane = 0.16 + 0.68 * fract(seed * 0.417 + 0.07);
-            float sway = sin(vUv.y * 7.5 + seed * 2.1 + uTime * (0.35 + fract(seed * 0.29) * 0.25)) * 0.032;
-            float center = lane + sway;
-            float width = 0.0085 + 0.012 * tail;
-            float d = abs(vUv.x - center) / width;
-            float core = exp(-d * d * 1.35);
-            float glow = exp(-d * d * 0.11) * 0.34;
-            light += (core + glow) * tail * tip;
-          }
-          float breathe = 0.82 + 0.18 * sin(uTime * 1.4);
-          float cx = (vUv.x - 0.5) * 2.0;
-          float aura = exp(-cx * cx * 7.5) * (0.16 + 0.06 * sin(vUv.y * 8.0 - uTime * 1.5)) * breathe;
-          float vFade = smoothstep(0.0, 0.03, vUv.y) * (1.0 - smoothstep(0.72, 1.0, vUv.y));
-          float alpha = ${beam ? 'min(0.95, (light * 0.92 + aura)) * vFade' : '0.78 * breathe'};
+          float breathe = 0.86 + 0.14 * sin(uTime * 1.4);
+          #ifdef COLUMN
+            // Long enough to guide the traveller across the plain, but up
+            // close each trail resolves into one small, rising point of light.
+            float light = 0.0;
+            float pixel = fwidth(vUv.x);
+            for (int i = 0; i < 10; i++) {
+              float seed = float(i);
+              float rate = 0.065 + fract(seed * 0.37) * 0.055;
+              float phase = fract(seed * 0.193 + 0.11);
+              float head = fract(uTime * rate + phase) * 1.55 - 0.08;
+              float behind = head - vUv.y;
+              float trail = (0.24 + fract(seed * 0.61) * 0.20) * mix(0.15, 1.0, vFar);
+              float tail = 1.0 - smoothstep(0.0, trail, behind);
+              float tip = smoothstep(-0.004, 0.005 + 0.008 * vFar, behind);
+              float lane = 0.16 + 0.68 * fract(seed * 0.417 + 0.07);
+              float sway = sin(vUv.y * 12.0 + seed * 2.1 + uTime * (0.35 + fract(seed * 0.29) * 0.25));
+              float center = lane + sway * mix(0.072, 0.032, vFar);
+              float width = mix(0.003 + 0.0035 * tail, 0.0085 + 0.012 * tail, vFar);
+              float d = (vUv.x - center) / max(width, 0.55 * pixel);
+              float core = exp(-d * d * 1.35);
+              float halo = exp(-d * d * 0.085) * 0.29;
+              light += (core + halo) * tail * tip;
+            }
+            float cx = (vUv.x - 0.5) * 2.0;
+            float y = vUv.y * 22.0;
+            float rise = 1.0 - smoothstep(1.2, 6.8, y);
+            if (y < 4.5 && vFar < 1.0) {
+              // A few embers rise continuously out of the plinth. Their
+              // centres stay within each drifting cell so no spark wraps in view.
+              vec2 grid = vec2(vUv.x * 5.0, y * 0.75 - uTime * 0.43);
+              grid.y += fract(floor(grid.x) * 0.73);
+              float phase = dot(floor(grid), vec2(4.39, 2.08));
+              vec2 local = fract(grid) - 0.5 - vec2(0.24 * sin(phase + uTime), 0.21 * cos(phase));
+              local *= vec2(0.88, 1.13);
+              float radius = 0.018 + min(0.013, pixel * 1.4);
+              float d2 = dot(local, local) / (radius * radius);
+              float mote = exp(-d2) + 0.2 * exp(-d2 * 0.11);
+              light += mote * (1.0 - vFar) * (1.0 - smoothstep(1.0, 4.5, y)) * (0.75 + 0.44 * sin(phase));
+            }
+            float aura = exp(-cx * cx * 7.5) * (0.16 + 0.06 * sin(vUv.y * 8.0 - uTime * 1.5));
+            float gemY = 2.0 + sin(uTime * 1.2) * 0.15;
+            float pool = 0.24 * exp(-cx * cx * 2.4 - y * 1.4);
+            float glow = 0.33 * exp(-cx * cx * 14.0 - (y - gemY) * (y - gemY) * 3.3);
+            float vFade = smoothstep(0.0, 0.014, vUv.y) * (1.0 - smoothstep(0.72, 1.0, vUv.y));
+            float strength = mix(0.12 + 0.56 * rise, 0.92, vFar);
+            float ambient = mix(glow + pool + aura * 0.37, aura, vFar);
+            float alpha = min(0.95, light * strength + breathe * ambient) * vFade;
+            vec3 col = mix(tint, vec3(1.0), min(0.68, light * 0.45));
+          #else
+            // Each face of the octahedron has three local coordinates adding
+            // up to one. A thin bevel follows all twelve edges as it turns.
+            vec3 triangle = abs(vAxis);
+            float edge = min(min(triangle.x, triangle.y), triangle.z);
+            float rim = 1.0 - smoothstep(0.0, 0.045 + min(0.09, fwidth(edge)), edge);
+            float light = 0.5 + 0.5 * dot(vFacet, normalize(vec3(-0.48, 0.8, 0.34)));
+            vec3 col = tint * (0.59 + 0.58 * light);
+            col = mix(col, vec3(1.0, 0.98, 0.93), 0.58 * pow(light, 4.0) + 0.41 * rim);
+            float alpha = 0.84 + 0.14 * breathe;
+          #endif
           alpha *= visible();
           if (alpha < 0.003) discard;
-          gl_FragColor = vec4(${beam ? 'mix(tint, vec3(1.0), min(0.68, light * 0.45))' : 'mix(tint, vec3(1.0), 0.22 * breathe)'}, alpha);
+          gl_FragColor = vec4(col, alpha);
         }`,
       transparent: true, depthTest: false, depthWrite: false,
       side: beam ? THREE.DoubleSide : THREE.FrontSide,

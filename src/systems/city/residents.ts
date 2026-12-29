@@ -274,6 +274,7 @@ export class Residents {
   private sheltering = false;
   private spots: ResidentSpot[] = empty;
   private readonly attention = new WeakMap<ResidentSpot, NpcAttention>();
+  private conversation?: { spot: ResidentSpot; face: number; until: number };
   private readonly visitors: NpcVisitors;
   private readonly stopCounters = [
     perfCounter('town residents', () => this.actors.size),
@@ -513,6 +514,39 @@ export class Residents {
   private nameOf(spot: ResidentSpot): string {
     const face = this.face(spot);
     return face === spot.seed ? spot.name : RESIDENT_NAMES[hashInts(face, 7) % RESIDENT_NAMES.length]!;
+  }
+
+  /** Only someone the player can see and who is free to answer. The voice
+   * seed changes when the home acquires a new resident with the same name. */
+  listener(reach: number, friend?: {id:string;face:number}) {
+    const player = this.ctx.player;
+    const p = player.position;
+    const visitor = {id: 0, x:p.x,y:p.y,z:p.z,eyeY:player.eye.y};
+    let nearest;
+    for (const [spot, actor] of this.actors) {
+      if(friend && (residentId(spot)!==friend.id || this.face(spot)!==friend.face))continue;
+      const at = actor.root.position;
+      const d = at.distanceTo(p);
+      const fighter = this.fighters.get(spot);
+      if (d > reach || !actor.root.visible || !fighter?.alive || fighter.busy || fighter.down ||
+          npcInfected(this.ctx.state.infectedPeople, residentId(spot)) ||
+          this.ctx.state.infectedPeople.get(residentId(spot))?.returnFrom ||
+          !this.visitors.canSee(at,visitor)) continue;
+      if (d > 1.6 && (at.x-p.x)*player.forward.x + (at.z-p.z)*player.forward.z < -0.1*d) continue;
+      reach = d;
+      const face = this.face(spot);
+      nearest = { id: residentId(spot), face, name: this.nameOf(spot), at,
+        greet: () => { this.conversation = { spot, face, until: this.ctx.state.clock + 6.3 }; } };
+    }
+    return nearest;
+  }
+
+  /** A familiar person's doorstep stays findable when a crowd is culled. No
+   * live position is revealed through walls or if the original family has gone. */
+  doorstep(friend:{id:string;face:number}) {
+    const spot=this.population().find(s=>residentId(s)===friend.id);
+    if(!spot || this.face(spot)!==friend.face || npcInfected(this.ctx.state.infectedPeople,friend.id))return;
+    return {x:spot.x,z:spot.z};
   }
 
   private modelFor(spot: ResidentSpot) {
@@ -776,6 +810,21 @@ export class Residents {
         distSq <= 15 * 15 ||
         _viewFrustum.intersectsSphere(_actorSphere.set(fighter.position, 4));
       const animDistSq = inView ? distSq : Math.max(distSq, 60 * 60);
+      // Speaking is a voluntary pause, including for travellers who don't trigger
+      // collision greetings. A fight, a successor or walking away ends it immediately.
+      const line = this.conversation;
+      if (line?.spot === spot) {
+        if (clock < line.until && distSq < 25 && !fighter.busy && !fighter.down && fighter.alive &&
+            this.ctx.combat.alive && !this.ctx.state.infectedAt && this.face(spot) === line.face) {
+          attention.hold(clock);
+          const desired = Math.atan2(player.x - fighter.position.x, player.z - fighter.position.z);
+          actor.root.rotation.y = fighter.facing = attentionYaw(actor.root.rotation.y, desired, dt);
+          actor.workPose(undefined, clock);
+          actor.update(dt, true, 'idle', this.ctx.player.eye, animDistSq);
+          continue;
+        }
+        this.conversation = undefined;
+      }
       if (fighter.busy) {
         actor.workPose(undefined, clock);
         attention.hold(clock);

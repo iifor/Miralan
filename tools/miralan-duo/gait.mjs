@@ -1,3 +1,4 @@
+import { plumeRig, sway } from './spirit-plumes.mjs';
 import { Vector3, Quaternion, Euler, Matrix4 } from 'three';
 import { clamp, mix, sides, sin, cos, tau, PI } from './forms.mjs';
 export const beats = {
@@ -55,15 +56,8 @@ export function animalRig(f) {
       legs.push({ a, b, c, d, x, s, fore });
     }
   }
-  const tail = [
-    [0, 1.211, -0.852],
-    [0, 1.331, -1.19],
-    [0, 1.565, -1.454],
-    [0, 1.929, -1.602],
-    [0, 2.216, -1.827],
-    [0, 2.245, -2.131],
-  ];
-  tail.forEach((p, i) => joint('Tail' + i, i ? 'Tail' + (i - 1) : 'Spine', p));
+  if (f) joint('EarDrop','EarL',[.563,2.061,1.032]);
+  const brushes = plumeRig(f,joint);
   const skins = [{ name: 'Spirit', joints: names.map((_, i) => i), inverseBindMatrices: 0, skeleton: 0 }];
   for (const n of nodes) if (!n.children.length) delete n.children;
   const mesh = nodes.push({ mesh: 0, skin: 0 }) - 1;
@@ -84,10 +78,10 @@ export function animalRig(f) {
     const hit = key === 'Hit' ? pulse(p, 0, 0.24, 1) : 0,
       down = key === 'Death' ? smooth((p - 0.08) / 0.71) : 0;
     const jump = key === 'Jump' ? pulse(p, 0.16, 0.474, 0.806) : 0;
-    const attack = key === 'Attack' ? pulse(p, 0.238, 0.456, 0.818) : 0;
+    const attack = key === 'Attack' ? pulse(p, f ? .191 : .204, .46, f ? .758 : .787) : 0;
     const crouch =
       key === 'Attack'
-        ? pulse(p, 0, 0.222, 0.352) + 0.75 * pulse(p, 0.568, 0.72, 1)
+        ? (f?.53:1) * pulse(p, 0, .199, .38) + (f?.36:.61) * pulse(p,.574,.742,1)
         : key === 'Jump'
           ? pulse(p, 0, 0.139, 0.29) + 0.76 * pulse(p, 0.69, 0.837, 1)
           : 0;
@@ -102,7 +96,7 @@ export function animalRig(f) {
         ? 0.066 * sin(t)
         : wet
           ? -0.122 + 0.042 * sin(t)
-          : 0.18 * crouch - 0.21 * outgoing + 0.14 * hit + 0.12 * down;
+          : 0.18 * crouch - (f && attack ? .134 : .21) * outgoing + 0.14 * hit + 0.126 * down;
     const lift = move
       ? run
         ? 0.033 * sin(2 * t) - 0.032
@@ -114,42 +108,41 @@ export function animalRig(f) {
           : idle
             ? 0.018 * sin(t * 2)
             : 0;
-    const drop = lift + 0.83 * jump - 0.185 * crouch + 0.17 * attack - 0.1 * hit - 0.721 * down;
-    const push = 0.438 * attack - 0.135 * crouch - 0.168 * hit;
+    const drop = lift + 0.83 * jump - 0.185 * crouch + (f?.065:.17) * attack - 0.1 * hit - 0.542 * down;
+    const push = (f?.079:.438) * attack - 0.135 * crouch - 0.168 * hit;
     pos.Root = [0, drop, push];
     pos.Spine = nodes[1].translation.map((v, i) => (i === 1 ? v + 0.53 * pitch : v));
     rot.Spine = [pitch, 0, 0];
     rot.Chest = [-0.38 * pitch, 0, 0];
-    const nod = idle ? 0.043 * cos(2 * t - 0.43) : move ? 0.036 * cos(2 * t - 0.3) : 0.06 * sin(t);
-    rot.Neck = [nod - 0.24 * jump - 0.21 * hit + 0.32 * down - 0.16 * flight + 0.12 * attack, 0, 0];
+    const nod = idle ? 0.043 * cos(2 * t - 0.43) : move ? 0.036 * cos(2 * t - 0.3) : 0.06 * sin(t) * (1 - down);
+    rot.Neck = [nod - 0.24 * jump - 0.21 * hit + 0.558 * down - 0.16 * flight + (f?-.196:.135) * attack, 0, 0];
     rot.Head = [
-      -0.52 * nod - 0.12 * hit + 0.27 * down - 0.17 * attack,
+      -0.52 * nod - 0.12 * hit + 0.45 * down + (f?.191:-.092) * attack + (f?-.267:.06)*crouch,
       (idle ? 0.18 * sin(t) : 0.026 * sin(t)) + 0.18 * hit,
-      (idle ? 0.075 * sin(t - 0.33) : 0) + 0.34 * down,
+      (idle ? 0.075 * sin(t - 0.33) : 0) + 0.24 * down,
     ];
     size.Eyes = [1, 1 - 0.966 * (idle ? pulse(p, 0.565, 0.59, 0.62) : down || hit * 0.86), 1];
     for (const s of sides)
       rot['Ear' + (s === 1 ? 'L' : 'R')] = [
-        -0.27 * run - 0.37 * attack - 0.34 * flight - 0.57 * down + 0.1 * sin(t * 2 + s * 0.6),
-        0.05 * s * cos(t),
-        s * (0.11 * cos(t + s) + 0.32 * hit),
+        -0.27 * run - 0.37 * attack - 0.34 * flight - 0.57 * down + 0.1 * sin(t * 2 + s * 0.6) * (1 - down),
+        0.05 * s * cos(t) * (1 - down),
+        s * (0.11 * cos(t + s) * (1 - down) + 0.32 * hit),
       ];
-    tail.forEach((_, i) => {
-      const delay = t - 0.53 * i;
-      rot['Tail' + i] = [
-        (run ? -0.22 : air || wet ? -0.152 : -0.052) +
-          0.094 * cos(delay) +
-          0.052 * sin(delay * 2) -
-          0.175 * down -
-          0.119 * attack,
-        (f ? 0.17 : 0.23) * sin(delay) * (1 - 0.88 * down),
-        0.06 * sin(delay + 0.6),
+    if (f) {
+      // The gold chain hangs from its own hinge. Counter the ear and neck
+      // with a short lag, giving it a little lift on the forward pounce.
+      const ring = move ? .19*sin(2*t-.54) : .064*sin(2*t-.71);
+      rot.EarDrop=[
+        -.78*(rot.EarL[0]+rot.Head[0]+rot.Neck[0]+.62*pitch)+ring+.37*jump+.16*attack,
+        .21*sin(t-.45),
+        -.81*(rot.EarL[2]+rot.Head[2])+.098*sin(t+.46)+.082*attack,
       ];
-    });
+    }
+    sway(brushes,rot,{run,move,wet,air,f,down,attack,crouch,jump,t,hit});
     // Each paw travels on a stance arc and a raised return. Solve the two
     // upper links in the sagittal plane, keeping the pads level in stance.
     for (const { a, b, c, d, s, fore } of legs) {
-      const phase = (p + (fore ? 0 : run ? 0.41 : 0.735) + (s > 0 ? (run ? 0.138 : 0.5) : 0)) % 1;
+      const phase = (p + (fore ? 0 : run ? .246 : .735) + (s > 0 ? (run ? 0.138 : 0.5) : 0)) % 1;
       const w = phase * tau,
         stance = run ? 0.385 : 0.593;
       const back = phase < stance;
@@ -160,18 +153,21 @@ export function animalRig(f) {
       const stride = progress - ((1 - stance) / stance) * progress * (1 - progress) * (1 - 2 * progress);
       const sweep = smooth(progress) + stride - progress;
       const stroke = move ? (back ? 0.5 - progress : sweep - 0.5) * (run ? 0.955 : 0.566) : 0;
-      const curl = move ? heel * (run ? 0.366 : 0.198) : 0;
+      const curl = move ? heel * (run ? (fore?.296:.266) : .198) : 0;
       const flail = air
         ? (fore ? (flying ? 0.52 : -0.055) : -0.459) + 0.111 * sin(w)
         : wet
           ? (swim ? 0.36 : 0.205) * sin(w) + (fore ? 0.12 : -0.238)
           : 0;
-      const kick = (fore ? 0.329 : -0.257) * jump + (fore ? 0.51 : -0.144) * attack;
-      const reach = stroke + kick + flail + down * (fore ? 0.53 : -0.196) + (air || wet || attack ? push : 0);
+      const kick = (fore ? 0.329 : -0.257) * jump + (f ? (fore ? .23-.068*s : -.079) : (fore ? .476 : -.113)) * attack;
+      // A gather moves the centre of mass, never the planted pads. The
+      // outer paws clear the ground before their forward swing begins.
+      const reach = (run ? (fore?.041:-.04):0) + stroke + kick + flail + down * (fore ? .105 : .187)
+        + (air || wet ? push : (f ? .079 : .438) * attack);
       const rise =
-        curl + (air || wet ? drop + 0.173 + 0.118 * cos(w) : 0.995 * jump + 0.174 * attack + 0.121 * hit);
+        curl + (air || wet ? drop + 0.173 + 0.118 * cos(w) : 0.995 * jump + (f ? (fore ? .378+.084*s : 0) : (fore ? .362+.029*s : .202)) * attack + 0.121 * hit);
       const bend =
-        (fore ? 1 : -0.64) * (0.46 * heel + 0.39 * jump + 0.45 * flight + 0.25 * paddle + 0.85 * down);
+        (fore ? 1 : -0.64) * (0.46 * heel + 0.39 * jump + (f && fore ? .661 : 0)*attack + 0.45 * flight + 0.25 * paddle) - (fore ? .789 : .82) * down;
       // A foreleg inherits chest counter-rotation as well as the spine.
       // Solve from that actual shoulder pivot to keep the pads planted.
       const hip = fore
@@ -217,5 +213,5 @@ export function animalRig(f) {
     }
     return { name, times, tracks };
   });
-  return { scene: 0, scenes, nodes, skins, inverse, names, rest, legs, tail, animations: [], clips };
+  return { scene: 0, scenes, nodes, skins, inverse, names, rest, legs, brushes, animations: [], clips };
 }

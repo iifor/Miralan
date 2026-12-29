@@ -35,6 +35,18 @@ const city = {
 };
 
 describe('objectives', () => {
+  it.each([
+    ['晴川城', '晴川城门口'],
+    ['鹭桥镇', '鹭桥镇口'],
+    ['松湾村', '松湾村口'],
+    ['橘港', '橘港村口'],
+  ])('names the entrance to %s without repeating the settlement type', (name, entrance) => {
+    const nextCity = { ...base.nextCity!, name };
+    const first = objective({ ...base, nextCity, traveller: { altar: false, ink: false } });
+    expect(first.text).toBe('沿路走到' + entrance);
+    expect(first.target).toBe(nextCity);
+  });
+
   it('walks a traveller past both sides before asking them to choose', () => {
     const fresh = { altar: false, ink: false };
     const first = objective({ ...base, traveller: fresh });
@@ -68,6 +80,15 @@ describe('objectives', () => {
     const unnamed = { ...base.nextCity!, name: '' };
     expect(objective({ ...base, nextCity: unnamed, traveller: fresh }).text).toBe('沿路走到前面的村口');
     expect(objective({ ...base, nextCity: unnamed, traveller: seenAltar }).text).toBe('前往那座村子，那里的地面是黑的');
+  });
+
+  it('respects an unprompted visit to the pool before the altar',()=>{
+    const altar={x:0,z:14},pool={...city,altar};
+    const enter=(ink:boolean)=>objective({...base,scene:'city',city:pool,traveller:{altar:false,ink}});
+    expect(enter(false).target).toBe(altar);
+    expect(enter(false).text).toContain('墨池');
+    expect(enter(true).target).toBe(city.gate);
+    expect(enter(true).text).toContain('炊烟');
   });
 
   it('keeps faction words out of what a traveller is told', () => {
@@ -218,6 +239,16 @@ describe('village control and next steps', () => {
     expect(fight.text).toContain('0/3');
   });
 
+  it('tracks the altar guard drawn into the street until the garrison really falls', () => {
+    const liberation = { altar, defeated: 3, required: 3, total: 5, unlocked: true, remaining: 1, captured: false };
+    const nearestGuard = { x: 31, z: 2 };
+    const defend = { ...city, liberation, nearestGuard };
+    expect(objective({ ...inside, city: defend }).target).toEqual(nearestGuard);
+    expect(objective({ ...inside, city: { ...defend, nearestGuard: null } }).target).toEqual(altar);
+    const done = { ...defend, liberation: { ...liberation, remaining: 0, captured: true } };
+    expect(objective({ ...inside, city: done }).target).toEqual(altar);
+  });
+
   it('points at a visible defender without treating an empty perimeter as occupation', () => {
     const attack = { ...inside, faction: 'ink' as const };
     const defended = { ...city, completed: true, altar, atCentre: true };
@@ -312,6 +343,7 @@ describe('post-faction onboarding milestones', () => {
     expect(step1.text).toBe('试身手 · 击败附近墨怪');
     expect(step1.target).toEqual(monster);
     expect(step1.teach?.id).toBe('first-fight-villager');
+    expect(step1.teach?.text).toContain('1–3 切换装备');
 
     const step2 = objective({
       ...base,

@@ -1,6 +1,7 @@
 import { Matrix4, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { color } from '@/content/palette';
+import { CEDAR_PROFILE, SPRAY_PROFILES } from '@/engine/render/crown-sprays';
 import { GeometryBuilder } from '@/engine/render/geometry-builder';
 import { appendTree } from '@/systems/wilderness/tree-geometry';
 
@@ -36,7 +37,7 @@ it('keeps every close-up leaf UV in its own species strip', () => {
   for (const [pigment, kind, profile] of [
     [color('red'), undefined, 1], [color('orange'), undefined, 1],
     [color('leaf'), undefined, 0], [color('grass'), 'willow', 2], [color('green'), 'bamboo', 2],
-    [color('pink'), 'blossom', 3],
+    [color('pink'), 'blossom', 3], [color('cedar'), undefined, CEDAR_PROFILE],
   ] as const) {
     const mesh = new GeometryBuilder();
     appendTree(mesh, pigment, new Matrix4(), false, kind);
@@ -46,9 +47,9 @@ it('keeps every close-up leaf UV in its own species strip', () => {
       let count = 0;
       for (let i = 0; i < index.count; i += 3) {
         if (pane.getX(index.getX(i)) === 0) continue;
-        const u = [0, 1, 2].map(j => (pane.getX(index.getX(i + j)) + 2.25) * 8);
+        const u = [0, 1, 2].map(j => (pane.getX(index.getX(i + j)) + 2.25) * 2 * SPRAY_PROFILES);
         const column = Math.floor((u[0]! + u[1]! + u[2]!) / 3);
-        if (column % 4 !== profile || Math.min(...u) < column || Math.max(...u) > column + 1)
+        if (column % SPRAY_PROFILES !== profile || Math.min(...u) < column || Math.max(...u) > column + 1)
           throw Error('triangle crosses the leaf atlas boundary');
         count++;
       }

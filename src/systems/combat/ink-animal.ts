@@ -1,10 +1,13 @@
+import type { AnimalSpecies } from '@/world/wilderness/ambient-life';
 import { MotionBlend } from '@/systems/figures/motion-blend';
 import { duoFace } from '@/systems/figures/duo-face';
 import { modelLoading } from '@/engine/render/model-loading';
 import { attackClipPhase, strokeMotion } from '@/content/attack-motion';
 import { AttackAim } from '@/systems/figures/attack-aim';
 import { ROLE_ATTACKS, roleMove } from '@/content/role-combat';
-import { inkCombatModel } from '@/content/player-model-roster';
+import { inkCombatModel, inkPlayerModel } from '@/content/player-model-roster';
+import { SnakeTrail } from './snake-trail';
+import { SpiritMotion } from './spirit-motion';
 import * as THREE from 'three';
 import { NativeAttackTrail } from '@/systems/figures/native-attack-trail';
 import { sharedGltfLoader, type GLTF } from '@/engine/render/gltf-loader';
@@ -14,6 +17,8 @@ import { WILD_MODELS, type WildModelKey } from '@/content/wild-models';
 import { color } from '@/content/palette';
 import { ALWAYS_COLOR } from '@/engine/render/geometry-builder';
 import { NO_SHADOW_LAYER } from '@/engine/render/ink-material';
+import { bestiaryMaterial, prepareBestiary } from '@/engine/render/ink-bestiary';
+import { herdMaterial } from '@/engine/render/wildlife-paint';
 import { characterAlbedoMaterial } from '@/engine/render/character-paint';
 import { AnimationCadence } from '@/systems/figures/animation-cadence';
 import { AttackFootwork } from '@/systems/figures/attack-footwork';
@@ -39,7 +44,8 @@ const animalKeys = [
 const countryAnimals = ['Fox', 'Cow', 'Donkey', 'Horse'] as const;
 type CountryAnimal = (typeof countryAnimals)[number];
 const countryKeys = new Set<string>(countryAnimals);
-export type InkAnimalKey = (typeof animalKeys)[number] | WildModelKey | CountryAnimal;
+type FieldAnimal = `fauna/${Exclude<AnimalSpecies, 'fox' | 'cow' | 'horse' | 'donkey'>}`;
+export type InkAnimalKey = (typeof animalKeys)[number] | WildModelKey | CountryAnimal | FieldAnimal;
 const imported = new Set<string>(WILD_MODELS.map((m) => m.key));
 export function isInkAnimal(key: string): key is InkAnimalKey {
   return !!inkCombatModel(key) || imported.has(key) || animalKeys.some((k) => k === key);
@@ -55,6 +61,7 @@ export function animalModelUrl(key: InkAnimalKey): string {
   const avatar = inkCombatModel(key);
   const file = avatar && 'file' in avatar ? `miralan/${avatar.file}.glb`
     : avatar ? (key.includes('/') ? `quaternius/${key}.glb` : `kaykit/${key}.glb`)
+    : key.startsWith('fauna/') ? `${key}.glb`
     : countryKeys.has(key)
     ? `countryside/${key}.glb`
     : imported.has(key) ? `wild/${key}.glb` : `quaternius/ink-${key}.glb`;
@@ -205,6 +212,23 @@ export class InkAnimal {
   }
   private readonly restHeight: number;
   private readonly floor: number;
+  private readonly strideLength?: readonly [number, number];
+  private readonly turnArc?: number;
+  private readonly snake?: SnakeTrail;
+  private readonly hopPath?: readonly number[];
+
+  get hopDuration() {
+    return this.actions.get('Hop')?.getClip().duration ?? 0.692;
+  }
+
+  // Authored ground travel for the same phase as the planted toes.
+  hopProgress(phase: number): number {
+    const path = this.hopPath;
+    if (!path || path.length<2) return phase;
+    const u = THREE.MathUtils.clamp(phase,0,1) * (path.length - 1);
+    const i=Math.min(path.length-2,Math.floor(u));
+    return THREE.MathUtils.lerp(path[i]!,path[i+1]!,u-i);
+  }
   private readonly walkClip: string;
   private readonly runClip: string;
   private readonly meleeClip?: string;
@@ -213,6 +237,9 @@ export class InkAnimal {
   private readonly hurtClip?: string;
   private readonly deathClip?: string;
   private readonly airborne: boolean;
+  private readonly field: boolean;
+  private watchHead?: THREE.Object3D;
+  private glance = 0;
   private swimRig?: SwimRig;
   private readonly idle: string;
   readonly root = new THREE.Group();
@@ -226,6 +253,7 @@ export class InkAnimal {
   get attackTrail(): NativeAttackTrail { return this.trail ??= new NativeAttackTrail(this.root); }
   private fadingFrom?: THREE.AnimationAction;
   private playerBlend?: MotionBlend;
+  private spirit?: SpiritMotion;
   private transitionAt = 0;
   private worldActor?: number;
   private footwork?: AttackFootwork;
@@ -237,9 +265,12 @@ export class InkAnimal {
   private feedRig?: { neck: THREE.Object3D; head: THREE.Object3D; lip: THREE.Vector3 };
   private readonly animatedNeck = new THREE.Quaternion();
   private adjustedNeck = false;
+  private lastMealAt = -Infinity;
+  private lipHeight = 0;
   private readonly surfaces: {
     mesh: THREE.Mesh;
     material: THREE.Material;
+    shared?: boolean;
     original?: Float32Array;
     /** The flash colour, or the accents last painted into a coat that has them. */
     painted?: string;
@@ -269,15 +300,27 @@ export class InkAnimal {
     useLocalSkinning(model, this.root);
     this.mixer = new THREE.AnimationMixer(model);
     this.face = duoFace(model);
+    const bodyData = model.getObjectByName('Body')?.userData;
+    this.field = key.startsWith('fauna/') && !!bodyData?.fauna;
+    const wildlife = this.field || countryKeys.has(key);
+    if (this.field && (key === 'fauna/cat'||key==='fauna/elderSpirit')) this.watchHead = model.getObjectByName('Head');
     for (const clip of gltf.animations) {
-      const divider = countryKeys.has(key) ? '|' : '_';
+      const divider = wildlife ? '|' : '_';
       const action = this.mixer.clipAction(clip);
       this.actionsByRaw.set(clip.name, action);
       this.actions.set(clip.name.slice(clip.name.lastIndexOf(divider) + 1), action);
     }
     const rawNames = gltf.animations.map((c) => c.name);
-    this.airborne = !inkCombatModel(key) && rawNames.some((n) => /fly|hover|float/i.test(n));
-    this.idle =
+    this.airborne = !wildlife && !inkCombatModel(key) && rawNames.some((n) => /fly|hover|float/i.test(n));
+    if (wildlife) {
+      this.strideLength = bodyData?.strideLength;
+      this.turnArc = bodyData?.turnArc;
+      this.hopPath=bodyData?.hopPath;
+      if(this.field && key==='fauna/grassSnake' && this.strideLength){
+        this.snake=new SnakeTrail(model,this.actions.get('Walk')!,this.actions.get('Sense')!,this.strideLength[0]);
+      }
+    }
+    this.idle = (wildlife ? this.actions.get('Idle')?.getClip().name : undefined) ??
       matchClip(rawNames, [/^idle$/i, /^idle/i, /^fly/i, /^hover/i]) ?? rawNames[0] ?? 'Idle';
     this.walkClip =
       matchClip(rawNames, [/^walk/i, /^crawl|slither/i, /^fly/i, /^run/i, /^jump/i]) ?? this.idle;
@@ -303,8 +346,10 @@ export class InkAnimal {
     this.mixer.update(0);
     model.updateMatrixWorld(true);
     const bounds = new THREE.Box3().setFromObject(model, true);
-    this.floor = bounds.min.y;
-    this.restHeight = bounds.max.y - bounds.min.y;
+    // A flying species uses its trunk as a scale reference. Wing phase
+    // must not change its apparent size or its height on the flight path.
+    this.floor = this.field ? bodyData?.datum ?? bounds.min.y : bounds.min.y;
+    this.restHeight = this.field ? bodyData?.modelHeight ?? (bounds.max.y - bounds.min.y) : bounds.max.y - bounds.min.y;
     // These imports have an offset root. Centre the rest pose on the collision body.
     if (this.airborne || key === 'star-brute' || imported.has(key) || countryKeys.has(key)) {
       const center = bounds.getCenter(new THREE.Vector3());
@@ -312,7 +357,7 @@ export class InkAnimal {
       model.position.z -= center.z;
     }
     const bones = key.startsWith('skeleton/');
-    const dyes = appearance?.inked && imported.has(key) && !bones ? modelInkCoat(gltf.scene) : appearance?.dyes;
+    const dyes = appearance?.inked && !bodyData?.inkForm && imported.has(key) && !bones ? modelInkCoat(gltf.scene) : appearance?.dyes;
     model.traverse((mesh) => {
       if (!(mesh instanceof THREE.Mesh)) return;
       const slot = mesh.material.name;
@@ -331,6 +376,29 @@ export class InkAnimal {
           this.feedRig = { head, neck, lip: head.worldToLocal(lip) };
         }
       }
+      const finish = mesh.geometry.getAttribute('_hide');
+      if (wildlife && finish) {
+        // Herd members share the immutable sculpt. Only their skeletons,
+        // timings and bind matrices are private to the instance.
+        const g = mesh.geometry;
+        if (!g.hasAttribute('aPropAlbedo')) {
+          g.setAttribute('aPropAlbedo', g.getAttribute('color'));
+          g.setAttribute('aPane', finish);
+          g.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(finish.count).fill(INK), 1));
+          g.setAttribute('aSurface', new THREE.BufferAttribute(new Float32Array(finish.count).fill(-1), 1));
+        }
+        // All authored skin meshes share model coordinates. Keep a fixed
+        // conservative envelope for outstretched wings, ears, strides and
+        // jumps instead of re-skinning vertices during frustum tests.
+        if (mesh instanceof THREE.SkinnedMesh) {
+          mesh.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
+          mesh.boundingSphere.radius *= 2.2;
+          mesh.frustumCulled = true;
+        }
+        mesh.material = herdMaterial(material);
+        this.surfaces.push({ mesh, material: mesh.material, paint: 'ink', shared: true, pigment: g.getAttribute('aColor') });
+        return;
+      }
       mesh.geometry = mesh.geometry.clone();
       const count = mesh.geometry.getAttribute('position').count;
       const pigment = new THREE.BufferAttribute(new Float32Array(count).fill(-1), 1);
@@ -339,6 +407,13 @@ export class InkAnimal {
         'aSurface',
         new THREE.BufferAttribute(new Float32Array(count).fill(countryKeys.has(key) ? -1 : ALWAYS_COLOR), 1),
       );
+      if (bodyData?.inkForm && finish) {
+        const original=prepareBestiary(mesh.geometry,!!appearance?.inked);
+        mesh.material=bestiaryMaterial(material);
+        this.surfaces.push({mesh,material:mesh.material,paint:'ink',pigment,original,accented:true});
+        mesh.frustumCulled=false;
+        return;
+      }
       const pane = new Float32Array(count * 2);
       mesh.geometry.setAttribute('aPane', new THREE.BufferAttribute(pane, 2));
       mesh.frustumCulled = false;
@@ -399,10 +474,11 @@ export class InkAnimal {
     for (const { mesh } of this.surfaces) mesh.layers.set(layer);
   }
 
-  pose(p: Pose, height: number, foodY?: number, distanceSquared = 0): void {
+  pose(p: Pose & { turnSpeed?: number; glance?: number; withdraw?: number; terrain?: { heightAt(x:number,z:number):number } }, height: number, foodY?: number, distanceSquared = 0): void {
     this.attackAim?.reset();
     if (p.localEyes && !this.viewAnchor) this.firstPersonAnchor();
     if (this.chickHeadPitch) this.peck(0);
+    if (this.glance) this.watchHead?.rotateY(-this.glance);
     if (this.adjustedNeck && this.feedRig) {
       this.feedRig.neck.quaternion.copy(this.animatedNeck);
       this.adjustedNeck = false;
@@ -419,7 +495,8 @@ export class InkAnimal {
     if (p.clipName && this.actionsByRaw.has(p.clipName)) {
       clip = p.clipName;
       const dur = this.actionsByRaw.get(clip)?.getClip().duration ?? 1;
-      phase = (p.t / Math.max(0.25, dur)) % 1;
+      const progress = p.t / Math.max(.25, dur);
+      phase = clip === this.deathClip ? Math.min(.99999,progress) : progress % 1;
     } else if (p.dying >= 0) {
       clip = this.deathClip ?? this.idle;
       phase = p.dying;
@@ -451,24 +528,57 @@ export class InkAnimal {
     }
     const urgent = firstFrame || !!p.clipName || p.dying >= 0 || p.hurt > 0 || p.attack >= 0;
     const stepDt = this.cadence.step(rawDt, urgent ? 0 : distanceSquared);
-    if (countryKeys.has(this.key)) {
-      const gait =
-        p.stride > 1.8
+    if (inkPlayerModel(this.key)) {
+      this.spirit ??= new SpiritMotion(this.mixer, this.actionsByRaw);
+      this.spirit.pose(p, clip, phase, rawDt, height / this.restHeight, firstFrame || this.worldActor !== p.worldActor);
+      this.worldActor = p.worldActor;
+    } else if(this.field && p.withdraw!==undefined && this.actions.has('Hide')){
+      // The observer may leave halfway through the gesture. Sample it
+      // directly so a retreat can reverse at any point without a cut.
+      const idle=this.actions.get('Idle')!;
+      const shelter=this.actions.get('Hide')!;
+      const amount=THREE.MathUtils.clamp(p.withdraw,0,1);
+      const weight=THREE.MathUtils.smoothstep(amount,0,.346);
+      idle.time=p.t%idle.getClip().duration;
+      idle.setEffectiveWeight(1-weight).play();
+      shelter.time=Math.min(.99999,amount)*shelter.getClip().duration;
+      shelter.setEffectiveWeight(weight).play();
+      this.mixer.update(0);
+      this.current=weight>.5?shelter:idle;
+    } else if(this.snake){
+      this.snake.sample(this.mixer,p,rawDt,height/this.restHeight,p.terrain);
+      this.current=this.actions.get('Walk');
+    } else if (countryKeys.has(this.key) || this.field) {
+      const turn = p.stride <= 0.1 && this.turnArc && Math.abs(p.turnSpeed ?? 0) > 0.18 ? p.turnSpeed! : 0;
+      const hop=p.air && !!this.hopPath;
+      const gait = hop ? 'Hop' : turn ? (turn > 0 ? 'Turn_Right' : 'Turn_Left') :
+        p.stride > (this.key === 'fauna/penguin' || this.key === 'fauna/chick' ? 1 : 1.8)
           ? 'Gallop'
           : p.stride > 0.1
             ? 'Walk'
-              : this.key !== 'Fox' && (foodY !== undefined || p.t % 15 < 6)
+              : !this.field && this.key !== 'Fox' && (foodY !== undefined || p.t % 15 < 6)
               ? 'Eating'
               : 'Idle';
-      const next = this.actions.get(gait)!;
-      if (next !== this.current) {
-        next.reset().fadeIn(0.28).play();
-        this.current?.fadeOut(0.28);
-        this.current = next;
+      const next = this.actions.get(gait) ?? this.actions.get('Walk') ?? this.actions.get('Idle')!;
+      const changed = next !== this.current;
+      const duration = next.getClip().duration;
+      if (firstFrame) {
+        this.current?.stop();
+        next.reset().setEffectiveWeight(1).play();
+        if (gait === 'Idle' || gait === 'Eating') next.time = p.t % duration;
+      } else if (changed) {
+        const eat = gait === 'Eating' || this.current === this.actions.get('Eating');
+        this.playerBlend ??= new MotionBlend();
+        this.playerBlend.start(this.current, next, hop ? 0.052 : eat ? 0.46 : this.field || this.key === 'Fox' ? 0.126 : 0.226);
       }
-      next.timeScale =
-        p.stride > 0.1 ? THREE.MathUtils.clamp(p.stride / (gait === 'Gallop' ? 3.5 : 0.95), 0.55, 1.5) : 0.85;
-      if (stepDt > 0 || firstFrame) this.mixer.update(stepDt);
+      this.current = next;
+      const travel = this.strideLength?.[gait === 'Gallop' ? 1 : 0];
+      const speed = travel ? (travel * height) / (duration * this.restHeight) : gait === 'Gallop' ? 3.5 : 0.95;
+      const rate = turn ? (Math.abs(turn) * duration) / this.turnArc! : p.stride > 0.1 ? p.stride / speed : 1;
+      next.setEffectiveTimeScale(hop ? 0 : THREE.MathUtils.clamp(rate, 0.18, 3.1));
+      if(hop)next.time = duration*THREE.MathUtils.clamp(p.walk/(2*Math.PI),0,.99999);
+      this.playerBlend?.advance(stepDt);
+      if (stepDt > 0 || firstFrame || changed) this.mixer.update(stepDt);
     } else {
       const action = this.actionsByRaw.get(clip) ?? this.actions.get(clip);
       const steps = p.groundSteps;
@@ -531,13 +641,17 @@ export class InkAnimal {
       }
     }
 
+    if (this.watchHead) {
+      this.glance = p.glance ?? 0;
+      this.watchHead.rotateY(this.glance);
+    }
     if (p.localEyes && this.limbSamples.length && this.viewAnchor) {
       this.measureLimbCenter(this.limbAnchorNow);
       this.limbAnchorNow.sub(this.limbAnchorRest).multiplyScalar(0.72).add(this.limbFrameRest);
       const frame = this.viewAnchor.frame;
       frame.set(this.limbAnchorNow.x, this.limbAnchorNow.y, this.limbAnchorNow.z, frame.w);
     }
-    this.face?.(rawDt, clip);
+    this.face?.(rawDt, clip, phase);
     const hover = this.airborne ? height * 0.27 : 0;
     const fit = (height - hover) / this.restHeight;
     const squash = p.nativeOnly ? 1 : 1 - 0.94 * Math.max(0, p.dying);
@@ -548,10 +662,11 @@ export class InkAnimal {
     this.root.position.set(p.x, p.y + (hover * (1 - fall) - this.floor * fit) * sy, p.z);
     this.root.rotation.set(
       -(p.roll ?? 0),
-      p.yaw + (countryKeys.has(this.key) ? 0 : this.key === 'wasp' ? Math.PI / 2 : Math.PI),
+      (this.spirit?.yaw ?? p.yaw) + (countryKeys.has(this.key) || this.key.startsWith('fauna/') ? 0 : this.key === 'wasp' ? Math.PI / 2 : Math.PI),
       p.nativeOnly ? 0 : 0.18 * p.hurt,
       'YXZ',
     );
+    if (this.spirit) this.root.position.y -= this.spirit.airLift * fit;
     if (p.roll) {
       const radius = height * 0.45;
       this.root.position.y += radius * (1 - Math.cos(p.roll));
@@ -560,14 +675,15 @@ export class InkAnimal {
       this.root.rotateX(-0.45 * Math.sin(Math.PI * p.attack));
     }
     this.root.scale.set(fit * sxz, fit * sy, fit * sxz);
-    if (p.nativeOnly && clip === this.deathClip && fall > 0.35 && distanceSquared < 32 ** 2) {
+    if (!this.spirit && p.nativeOnly && clip === this.deathClip && fall > 0.35 && distanceSquared < 32 ** 2) {
       this.root.position.y += fallenLift(this.root, p.y, fall);
     }
     if ((p.aimTarget || p.aimPitch !== undefined) && p.nativeOnly && !p.localEyes && !p.swimming &&
         p.attack >= 0 && p.hurt <= 0 && p.dying < 0 && !p.clipName) {
       const role = inkCombatModel(this.key);
       const move = role && roleMove(role.key, p.variant);
-      if (role && move) {
+      if (this.spirit) this.spirit.steer(p);
+      else if (role && move) {
         const aim = this.attackAim ??= new AttackAim(this.mixer.getRoot() as THREE.Object3D);
         const attackClip = this.actionsByRaw.get(clip)?.getClip();
         aim.apply(p.aimTarget ?? aim.alongView(p.x, p.y, p.z, p.yaw, p.aimPitch ?? 0),
@@ -582,6 +698,14 @@ export class InkAnimal {
     this.swimRig?.stow(swimming);
     if (p.swimming && p.dying < 0)
       this.swimRig?.align(this.root, swimPoseY(p.y, true), p.t, p.stride > 0.05, p.onStroke);
+    if (foodY !== undefined) {
+      this.lastMealAt = p.t;
+      this.lipHeight = foodY - p.y;
+    } else if (p.t >= this.lastMealAt && p.t - this.lastMealAt < .51) {
+      // While leaving the manger, the eating clip still contributes to
+      // the blend. Keep its constraint until the nose has cleared the rim.
+      foodY = p.y + this.lipHeight * (1 - THREE.MathUtils.smoothstep(p.t - this.lastMealAt, .19, .51));
+    }
     if (foodY !== undefined && this.feedRig) {
       const { head, neck, lip } = this.feedRig;
       head.localToWorld(mouth.copy(lip));
@@ -602,6 +726,7 @@ export class InkAnimal {
     this.root.visible = true;
     const a = p.colors[0] ?? color('green');
     for (const surface of this.surfaces) {
+      if (surface.shared) continue;
       const { paint, pigment, original } = surface;
       if (original) {
         const b = p.colors[1] ?? a;
@@ -633,8 +758,8 @@ export class InkAnimal {
     this.root.removeFromParent();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.mixer.getRoot());
-    for (const { mesh } of this.surfaces) {
-      mesh.geometry.dispose();
+    for (const { mesh, shared } of this.surfaces) {
+      if (!shared) mesh.geometry.dispose();
       if (mesh instanceof THREE.SkinnedMesh) mesh.skeleton.dispose();
     }
   }

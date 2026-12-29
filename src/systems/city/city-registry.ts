@@ -22,6 +22,8 @@ export class CityRegistry implements CityApi {
   /** Finished in the worker and not yet taken, oldest first. */
   private readonly built = new Map<string, BuiltCity>();
   private readonly pending = new Set<string>();
+  private readonly names = new Map<string, string>();
+  private lookingUp?: string;
   private readonly aerial = new Map<string, Mesh>();
   private aerialMaterial?: ReturnType<typeof makeInkMaterial>;
   private aerialRequest?: Entrance;
@@ -93,9 +95,17 @@ export class CityRegistry implements CityApi {
   }
 
   nameOf(entrance: Entrance): string | null {
-    const l = this.layouts.get(entrance.cityId);
-    if (l) return l.name;
-    this.prefetch(entrance);
+    const id = entrance.cityId;
+    const name = this.layouts.get(id)?.name ?? this.names.get(id);
+    if (name) return name;
+    // A map can list hundreds of towns. Never evict playable geometry to
+    // label a remote one. Let movement and live construction cut in first.
+    if (this.pending.size || this.lookingUp || this.aerialRequest || this.routes) return null;
+    const worker = this.ensureWorker();
+    if (worker) {
+      this.lookingUp = id;
+      worker.postMessage({ ...this.job(entrance), nameOnly: true } satisfies CityJob);
+    }
     return null;
   }
 
@@ -144,6 +154,12 @@ export class CityRegistry implements CityApi {
       return null;
     }
     this.worker.addEventListener('message', (event: MessageEvent<CityResult>) => {
+      if ('name' in event.data) {
+        const { cityId, name } = event.data;
+        if (this.lookingUp === cityId) this.lookingUp = undefined;
+        this.names.set(cityId, name);
+        return;
+      }
       if ('aerial' in event.data) {
         const town = this.aerialRequest;
         this.aerialRequest = undefined;

@@ -39,12 +39,20 @@ it.each(PLAYER_MODEL_ROSTER.human)('$name holds the current class ornaments in t
       const meshes = hands.map(hand => group.getObjectByName('miralan-gear-' + hand) as T.Mesh);
       expect(group.getObjectsByProperty('type', 'Mesh').filter(m => m.name.startsWith('miralan-gear-'))).toHaveLength(hands.length);
       const v = new T.Vector3(), w = new T.Vector3();
+      const frame = new T.Quaternion();
       for (const [index, mesh] of meshes.entries()) {
         const suffix = hands[index]!;
         expect(mesh.parent?.name).toBe('Fist_' + suffix);
         expect(mesh.visible).toBe(true);
         expect(mesh.material).toBeInstanceOf(T.ShaderMaterial);
-        expect(mesh.geometry.index!.count / 3).toBeLessThan(2000);
+        let triangles=0;
+        mesh.traverse(child=>{
+          if (child instanceof T.Mesh) triangles += child.geometry.index!.count/3;
+        });
+        expect(triangles).toBeLessThan(2000);
+        const rails=mesh.geometry.getAttribute('aPane');
+        expect(rails.count).toBe(mesh.geometry.getAttribute('position').count);
+        expect((mesh.material as T.ShaderMaterial).defines.HERO_GEAR).toBeDefined();
         const normals = mesh.geometry.getAttribute('normal');
         for (let i = 0; i < normals.count; i++) {
           if (Math.abs(v.fromBufferAttribute(normals, i).length() - 1) > 0.001) throw Error('invalid normal');
@@ -54,6 +62,11 @@ it.each(PLAYER_MODEL_ROSTER.human)('$name holds the current class ornaments in t
           expect(mesh.visible).toBe(true);
           expect(mesh.getWorldPosition(v).distanceTo(middle.getWorldPosition(w))).toBeLessThan(0.033);
           expect(mesh.quaternion.length()).toBeCloseTo(1);
+          // Distance to a knuckle alone cannot tell a held blade from
+          // one passing straight through the wearer's palm.
+          const shaft=v.set(0,1,0).applyQuaternion(mesh.quaternion);
+          const channel=w.set(suffix==='R'?-1:1,.186,.193).normalize();
+          expect(shaft.dot(channel)).toBeGreaterThan(.9999);
         };
         checkGrip();
         const prev = mesh.getWorldQuaternion(new T.Quaternion());
@@ -73,6 +86,27 @@ it.each(PLAYER_MODEL_ROSTER.human)('$name holds the current class ornaments in t
             for (let i = 0; i < pos.count; i++)
               lowest = Math.min(lowest, v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).y);
           }
+        }
+        // Near vertical camera angles used to fold the arm through the
+        // head and drive the staff or sword beneath the standing plane.
+        for (const pitch of [-1.49, -.84, .84, 1.49]) {
+          const step = new T.Quaternion();
+          for (let i=0;i<=60;i++) {
+            const t=i/60;
+            draw({ t, pitch, action:{kind:'attack',t} });
+            checkGrip();
+            mesh.getWorldQuaternion(frame);
+            if (i) maxTurn=Math.max(maxTurn,frame.angleTo(step));
+            step.copy(frame);
+            for(let j=0;j<pos.count;j++) lowest = Math.min(lowest,v.fromBufferAttribute(pos,j).applyMatrix4(mesh.matrixWorld).y);
+          }
+        }
+        if(profession==='swordsman'){
+          draw({t:5});
+          const drop=mesh.getObjectByName('Blade_Tassel')!;
+          const a=drop.getWorldPosition(v);
+          const tip=drop.localToWorld(w.set(0,-.118,0));
+          expect(a.y-tip.y).toBeGreaterThan(.077);
         }
         expect(lowest).toBeGreaterThan(0);
         expect(maxTurn).toBeLessThan(0.36);

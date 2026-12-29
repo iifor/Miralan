@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { LandmarkBeacon, renderLandmarkBeacons } from '@/systems/landmark-beacon';
 import type { WorkProgress } from '@/game/loading';
 import type { PlanetGeography } from '@/world/planet/geography';
+import { DEFAULT_SETTINGS } from '@/world/settings';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { waitForGpuFrame } from './frame-ready';
 import { FootprintTrail } from './snow-trail';
@@ -39,7 +40,7 @@ import { disposeTree } from '../resources';
 import { NO_SHADOW_LAYER, shared } from './ink-material';
 import { makeBrushMaterial } from './brush-pass';
 import { GlowPass } from './glow';
-import { Lamps } from './lamps';
+import { Lamps, type ChimneySource } from './lamps';
 import { makeNoise, makePaintMaterial, makePaintScene } from './paint-pass';
 import { PaintedTextures } from './painted-textures';
 import { COAST_SAMPLES, COAST_STEP, SEA_DIRECTIONS, SEA_SLOTS } from './paint-shader';
@@ -87,7 +88,7 @@ export class InkRenderer {
   readonly frameStats = { frames: 0, calls: 0, triangles: 0 };
   private readonly frameQueue: GpuFrameQueue;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(78, 1, 0.08, TUNING.world.landscape.far);
+  readonly camera = new THREE.PerspectiveCamera(DEFAULT_SETTINGS.fov, 1, 0.08, TUNING.world.landscape.far);
   private readonly rt: THREE.WebGLRenderTarget;
   /** The painted frame, before anti-aliasing. */
   private readonly paintRt: THREE.WebGLRenderTarget;
@@ -133,7 +134,7 @@ export class InkRenderer {
   private riverVelocity: ((x: number, z: number) => { x: number; z: number }) | null = null;
   private readonly spray: WaterSpray;
   /** The player's field of view; tools zoom relative to it and return to it. */
-  baseFov = 78;
+  baseFov = DEFAULT_SETTINGS.fov;
   /** The sky follows the local territory. Hour and declination place the sun.
    * Year (0..1) turns the plants and seaTemp (the day's mean
    * temperature at ground level, °C) sets where snow lies. */
@@ -200,6 +201,7 @@ export class InkRenderer {
   readonly lamps = new Lamps();
   private readonly smoke: Steam;
   private readonly smokeAnchor = new THREE.Vector3();
+  private readonly chimneySources: ChimneySource[] = [];
   private lampFrame = 0;
   /** Flocks of birds wheeling high over the land (moved by the atmosphere system). */
   readonly birds: Birds;
@@ -327,6 +329,9 @@ export class InkRenderer {
     // the eye sees grass; the sun's shadow camera (default layer only) does not
     this.camera.layers.enable(NO_SHADOW_LAYER);
     const fxaaFrag = FXAAShader.fragmentShader
+      // A full texel shift erases isolated stars and the gilding on a feather.
+      // Leave the edge search intact and limit just the subpixel correction.
+      .replace('float _SubpixelBlending = 1.0;', 'float _SubpixelBlending = 0.42;')
       .replace(
         'uniform vec2 resolution;',
         'uniform vec2 resolution;\nuniform sampler2D tGlow;\nuniform float uGlowStrength;',
@@ -495,6 +500,11 @@ export class InkRenderer {
     }
     if (w.flash > 0)
       for (const v of [d.sun, d.shade, d.zenith, d.horizon]) v.addScaledVector(_flash, w.flash);
+  }
+
+  /** Same dusk transition as the painted sky, including season and latitude. */
+  get night(): number {
+    return this.day.night;
   }
 
   /** How much of the quality setting's resolution is drawn now (automatic resolution). */
@@ -980,7 +990,12 @@ export class InkRenderer {
       if (this.enclosed) for (const lamp of u.uLamps!.value as THREE.Vector4[]) lamp.set(0, 0, 0, 0);
       else this.lamps.lampsNear(eye, u.uLamps!.value as THREE.Vector4[]);
       // The town and its hearth schedules control smoke independently of the viewer's surroundings.
-      const chimneys = this.lamps.chimneysNear(this.smokeAnchor, SMOKE_CHIMNEYS, this.atmosphere.hour);
+      const chimneys = this.lamps.chimneysNear(
+        this.smokeAnchor,
+        SMOKE_CHIMNEYS,
+        this.atmosphere.hour,
+        this.chimneySources,
+      );
       const cold = 1 - THREE.MathUtils.smoothstep(this.atmosphere.seaTemp, 4, 22);
       this.smoke.set(chimneys, (0.45 + 0.35 * cold + 0.2 * this.day.night) * 1.4, w.windX, w.windZ);
     }

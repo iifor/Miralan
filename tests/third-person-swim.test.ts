@@ -9,6 +9,35 @@ import { SwimRig, swimPoseY } from '@/systems/figures/player-swim';
 import { TUNING } from '@/content/tuning';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
 
+it('eases the walking neck down to the surface even while the body is still on the river bed', () => {
+  const root = new Group();
+  const head = new Object3D();
+  head.name = 'Head';
+  head.position.y = 1.31;
+  root.add(head);
+  const rig = new SwimRig(root);
+  const hip = swimPoseY(WATER_LEVEL - 1.15, true);
+  function neckAt(t: number) {
+    root.position.y = hip;
+    rig.align(root, hip, t, true);
+    return head.getWorldPosition(new Vector3()).y - WATER_LEVEL;
+  }
+  for (const start of [0, 8]) {
+    rig.stow(true);
+    let last = neckAt(start);
+    expect(last).toBeGreaterThan(0.12);
+    expect(last).toBeLessThan(0.19);
+    for (let frame = 1; frame <= 16; frame++) {
+      const y = neckAt(start + frame / 60);
+      expect(y).toBeGreaterThan(-0.005);
+      expect(Math.abs(y - last)).toBeLessThan(0.022);
+      last = y;
+    }
+    expect(last).toBeLessThan(0.04);
+    rig.stow(false);
+  }
+});
+
 const equipment: Record<string, string[]> = {
   barbarian: ['1H_Axe'], knight: ['1H_Sword', 'Badge_Shield'], mage: ['2H_Staff'],
   'rpg/Cleric': ['Cleric_Staff'], 'rpg/Ranger': ['Ranger_Bow'], 'rpg/Rogue': ['Rogue_Dagger'],

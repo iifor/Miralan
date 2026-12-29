@@ -20,7 +20,7 @@ export interface Point {
   readonly z: number;
 }
 
-/** What a traveller has stood beside so far. Both sides are worth a look before choosing. */
+/** The two kinds of impressions a traveller can take, in either order. */
 export interface Sights {
   /** A Minglan village's altar. */
   readonly altar: boolean;
@@ -28,7 +28,7 @@ export interface Sights {
   readonly ink: boolean;
 }
 
-/** The side a traveller has yet to see; Minglan first, as they land beside one of its villages. */
+/** Outside a village, the first suggestion follows the traveller's starting view. */
 export function unseenSide(sights: Sights): 'villager' | 'ink' | null {
   return !sights.altar ? 'villager' : !sights.ink ? 'ink' : null;
 }
@@ -98,6 +98,10 @@ export interface Objective {
   /** What to do, in a few words. */
   readonly text: string;
   readonly target: Point | null;
+  /** Outside the current village, measured from its exit so distance doesn't reset at the gate. */
+  readonly onward?: Point;
+  /** A separate compass owns the label, but uses the same local path as the field guide. */
+  readonly compass?: boolean;
   /** How to do it, for the first time or two only (the HUD keeps count; see shell/hints.ts). */
   readonly teach?: { readonly id: string; readonly text: string };
 }
@@ -112,7 +116,9 @@ function travellerObjective(s: Situation, sights: Sights): Objective {
   if (s.scene === 'city' && s.city) {
     const c = s.city;
     const here = villageControl(c).owner;
-    if (here !== unseen || !c.altar) return { text: `出村，${elsewhere}`, target: c.gate };
+    // If the player entered the dark settlement first, notice its pool before
+    // suggesting the road back to the village at the starting gate.
+    if (!c.altar || (here==='ink' ? sights.ink : sights.altar)) return { text: `出村，${elsewhere}`, target: c.gate };
     return {
       text: here === 'ink' ? '往村子中间走，那里有一口墨池' : '往村子中间走，看看祭坛和村里的人',
       target: c.altar,
@@ -120,9 +126,10 @@ function travellerObjective(s: Situation, sights: Sights): Objective {
   }
   if (!s.nextCity) return { text: `沿路走走，${elsewhere}`, target: null, teach: CHOOSE };
   const name = s.nextCity.name;
-  return unseen === 'ink'
-    ? { text: `前往${name || '那座村子'}，那里的地面是黑的`, target: s.nextCity, teach: CHOOSE }
-    : { text: name ? `沿路走到${name}村口` : '沿路走到前面的村口', target: s.nextCity, teach: CHOOSE };
+  if (unseen === 'ink')
+    return { text: `前往${name || '那座村子'}，那里的地面是黑的`, target: s.nextCity, teach: CHOOSE };
+  const gate = name.endsWith('城') ? '门口' : /[村镇]$/.test(name) ? '口' : '村口';
+  return { text: `沿路走到${name || '前面的'}${gate}`, target: s.nextCity, teach: CHOOSE };
 }
 
 export function objective(s: Situation): Objective {
@@ -184,14 +191,19 @@ export function objective(s: Situation): Objective {
           target: c.gate,
         };
         return {
-          text: `打退村里的墨怪 ${p.defeated}/${p.required} · 到全村 50% 后去祭坛`,
+          text: `打退街巷里的墨怪 ${p.defeated}/${p.required}`,
           target: c.nearestGuard,
           teach: { id: 'altar-unlock', text: '按住左键攻击' },
         };
       }
       if (!p.captured) return {
-        text: `祭坛边还有 ${p.remaining} 只墨怪 · 打退它们`, target: p.altar,
-        teach: { id: 'altar-assault', text: '祭坛边的墨怪要全部打退' },
+        text: `打退守坛的墨怪 · 还剩 ${p.remaining} 只`, target: c.nearestGuard ?? p.altar,
+        teach: { id: 'altar-assault', text: '认准头顶的朱结' },
+      };
+      if (c.threat?.count) return {
+        text: `附近仍有墨怪 · 可长按 E ${ALTAR_REPAIR_SECONDS} 秒修好祭坛`,
+        target: p.altar,
+        teach: { id: 'altar-repair', text: '留意来路，在坛上站稳' },
       };
       return {
         text: `长按 E ${ALTAR_REPAIR_SECONDS} 秒修好祭坛，让村里人回家`, target: p.altar,
@@ -246,14 +258,14 @@ export function objective(s: Situation): Objective {
         return {
           text: '试身手 · 击败附近墨怪',
           target: ob.nearestMonster,
-          teach: { id: 'first-fight-villager', text: '左键攻击，右键蓄力，1~4 切武器' },
+          teach: { id: 'first-fight-villager', text: '左键攻击，右键蓄力，1–3 切换装备' },
         };
       }
       if (s.nextCity && !s.nextCity.peaceful) {
         return {
           text: `试身手 · 去${s.nextCity.name}打退墨怪`,
           target: s.nextCity,
-          teach: { id: 'first-fight-villager', text: '左键攻击，右键蓄力，1~4 切武器' },
+          teach: { id: 'first-fight-villager', text: '左键攻击，右键蓄力，1–3 切换装备' },
         };
       }
     }

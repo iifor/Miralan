@@ -153,10 +153,10 @@ export function habitatAnimals(w: Wilderness, chunk: WildChunk): LifeSite[] {
     add('springSpirit', spring.x, spring.z, 1, springLevel(spring, w) + 0.95);
   for (const lookout of chunk.lookouts) {
     let flightY = w.heightAt(lookout.x, lookout.z) + 4.8;
-    // Survey the flight path and the ground under either wing once when the habitat loads.
+    // Cover the spread of the outer primaries (approximately 1.5 m either side).
     for (let i = 0; i < 24; i++) {
       const angle = i * Math.PI / 12;
-      for (const side of [-1, 0, 1]) {
+      for (const side of [-1.56, -.78, 0, .78, 1.56]) {
         const x = lookout.x + (RIDGE_ORBIT.x + side) * Math.sin(angle);
         const z = lookout.z + (RIDGE_ORBIT.z + side) * Math.cos(angle);
         flightY = Math.max(flightY, w.heightAt(x, z) + 1.8);

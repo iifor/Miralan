@@ -1,7 +1,8 @@
 // Walkability for the two worlds, as NavGrids for findPath.
 import { TUNING } from '@/content/tuning';
-import { ROAD_NONE, type CityLayout } from '../city/layout';
-import { WATER_LEVEL } from '../wilderness/generator';
+import type { CityLayout } from '../city/layout';
+import { ROAD_NONE } from '../city/site';
+import { WATER_LEVEL } from '../wilderness/water-level';
 import type { NavGrid } from './path';
 import { boundarySpans } from '../city/boundary';
 import { onCathedralPlot } from '../city/cathedral';

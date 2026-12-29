@@ -39,14 +39,14 @@ function recorder() {
   return { boxes, physics };
 }
 
-// Keep an independent baseline of the original collision and paving data
-// when updating the visual geometry in the full fingerprint.
+// Keep separate ground and visual fixtures. Both layouts retain the original
+// boxes. Their well plazas now have 40 sectors with strips at most 1.2 m wide.
 const fixtures = [
   [
     'seeded',
     () => generateCity('incremental-city', 42, 1),
-    '8f5624da00d3371389bce25691cea1f48ff92eccc74dfb93f5ce35873662c0b6',
-    '99f442851fff0bde9513bb6fd04b64e88ba022426b5a48b59047f42b256b00f1',
+    'e4bbcd6e2615e48bf6c09c4ffa0bb8aaa160156bb58fe0bb9ced8a6bc35d1c94',
+    '0aab67abbd1fdc85c6e158b872e6cb917184785f0ebd453e23a092cb9ca53917',
   ],
   [
     'liuchuan',
@@ -55,8 +55,8 @@ const fixtures = [
       const town = land.entrancesNear(388, 188, 0).find((e) => e.cityId === 'c2_1')!;
       return townLayout(town, land);
     },
-    '88cf30362e0ccad8d074e4aae75c401084b02849e82d8a97115c48ab17b43ee8',
-    'e668983a1d69d94a490481c53ce5d041e5d8f2b53d97e71a0786bde97e076ebb',
+    '8a3937fc4b32fc966375a2ddac46045bf98af0670bf9b3544d3d5fbf9da5b899',
+    '19da489549cdfa303078fa217349a8493ae5f1d3005d36874f01746d332d7222',
   ],
 ] as const;
 

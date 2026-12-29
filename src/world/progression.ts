@@ -11,6 +11,8 @@ export interface Growth {
   attrs: Record<Attribute, number>;
   /** Milestones already paid, by id, so each pays once. */
   milestones: string[];
+  /** Personal onboarding fact. Carries no reward and survives losing XP. */
+  fought?: true;
 }
 
 export function createGrowth(): Growth {
@@ -80,5 +82,6 @@ export function validGrowth(raw: unknown): Growth {
   g.points = n(r.points);
   for (const a of ATTRIBUTES) g.attrs[a.key] = n(r.attrs?.[a.key]);
   g.milestones = Array.isArray(r.milestones) ? r.milestones.filter((m) => typeof m === 'string') : [];
+  if (r.fought === true) g.fought = true;
   return g;
 }

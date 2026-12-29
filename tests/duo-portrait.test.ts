@@ -3,7 +3,11 @@ import { DoubleSide, Mesh, MeshStandardMaterial, ShaderMaterial } from 'three';
 import { expect, it } from 'vitest';
 import { defaultLook } from '@/content/characters';
 import { PLAYER_MODEL_ROSTER } from '@/content/player-model-roster';
-import { characterAlbedoMaterial, cloneCharacterGeometry } from '@/engine/render/character-paint';
+import {
+  characterAlbedoMaterial,
+  characterWetness,
+  cloneCharacterGeometry,
+} from '@/engine/render/character-paint';
 import { portraitScale, studioPortrait } from '@/engine/render/duo-portrait';
 import { sharedGltfLoader } from '@/engine/render/gltf-loader';
 import { makeInkMaterial } from '@/engine/render/ink-material';
@@ -61,6 +65,36 @@ it.each(PLAYER_MODEL_ROSTER.human)(
     }
   },
 );
+
+it('switches dye and wetness for consecutive wearers sharing one atlas', async () => {
+  const plain = await load('Yanzhou');
+  const dyed = new Mesh(cloneCharacterGeometry(plain.geometry), plain.material);
+  dyed.userData = plain.userData;
+  const base = makeInkMaterial();
+  try {
+    const material = characterAlbedoMaterial(plain, base) as ShaderMaterial;
+    expect(characterAlbedoMaterial(dyed, base)).toBe(material);
+    new NativeOutfit([dyed]).apply({ ...defaultLook('yanzhou'), coat: 3 });
+    characterWetness.set(dyed, 0.75);
+    const draw = (mesh: Mesh) => {
+      material.uniformsNeedUpdate = false;
+      Reflect.apply(material.onBeforeRender, material, [null, null, null, mesh.geometry, mesh, null]);
+      return [
+        material.uniforms.uHasDye!.value,
+        material.uniforms.uDuoWet!.value,
+        material.uniformsNeedUpdate,
+      ];
+    };
+    expect(draw(plain)).toEqual([false, 0, false]);
+    expect(draw(dyed)).toEqual([true, 0.75, true]);
+    expect(draw(dyed)).toEqual([true, 0.75, false]);
+    expect(draw(plain)).toEqual([false, 0, true]);
+    expect(plain.geometry.hasAttribute('aCharacterTint')).toBe(false);
+  } finally {
+    base.dispose();
+    dyed.geometry.dispose();
+  }
+});
 
 it('leaves the paired spirit on its original finish and eyelids', async () => {
   const spirit = await load('Zhutang-Ink');

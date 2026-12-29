@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { expect, it, vi } from 'vitest';
 import { generateCity, placeCity, townLayout } from '@/world/city/layout';
+import { cityNav } from '@/world/nav/grids';
+import { findPath } from '@/world/nav/path';
 import { createWilderness } from '@/world/wilderness/generator';
 import { color } from '@/content/palette';
 import { ALWAYS_COLOR } from '@/engine/render/geometry-builder';
-import { ALTAR_SURFACE, hasTravelAltar, travelAltar } from '@/world/city/travel-altar';
+import { ALTAR_RADIUS, ALTAR_SURFACE, hasTravelAltar, openGround, travelAltar } from '@/world/city/travel-altar';
 import { InteractionSystem } from '@/systems/interaction/interaction';
 import { SceneManager } from '@/systems/scenes/scene-manager';
 import type { WildScene } from '@/systems/wilderness/wild-scene';
@@ -49,6 +51,19 @@ it('gives villages on generated terrain a reachable liberation altar', () => {
     }
   }
   expect(count).toBeGreaterThan(10);
+});
+
+it('finds a level, dry clearing connected to the square when the usual rings are blocked', () => {
+  const land = createWilderness(42);
+  const towns = land.entrancesNear(0, 0, 3);
+  for (const id of ['c17_0', 'c13_22']) {
+    const layout = townLayout(towns.find((e) => e.cityId === id)!, land);
+    const altar = travelAltar(layout)!;
+    const ground = openGround(layout, altar.x, altar.z, ALTAR_RADIUS + 0.8)!;
+    expect(ground.hi - ground.lo).toBeLessThanOrEqual(0.65);
+    expect(findPath(cityNav(layout), layout.square, altar)).not.toBeNull();
+    expect(travelAltar({ ...layout })).toEqual(altar);
+  }
 });
 
 function interactionHarness() {
@@ -184,6 +199,10 @@ it('shows faction-specific defence, attack and baptism prompts', () => {
   const baptism = add.mock.calls[0]![0];
   const primary = add.mock.calls[1]![0];
   expect(primary.label()).toContain('先打退全村 50% 的墨怪');
+  village.defeated.fill(1);
+  village.altarGuards = 1;
+  expect(primary.label()).toContain('还剩 2 只');
+  expect(primary.label()).not.toContain('墨巨');
   h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 0, y: 0, z: 0 };
   expect(primary.label()).toContain('墨池仍有回应');
   expect(primary.alt!.label()).toBeNull();

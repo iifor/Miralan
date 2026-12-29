@@ -78,6 +78,8 @@ export interface PlayerApi {
   readonly eye: THREE.Vector3;
   readonly forward: THREE.Vector3;
   readonly position: THREE.Vector3;
+  /** Current collision half-width, including a larger ink form. */
+  readonly walkingRadius?: number;
   readonly walkYaw: number;
   readonly groundSteps?: import('@/systems/figures/attack-footwork').GroundSteps;
   yaw: number;
@@ -113,7 +115,9 @@ export interface SceneApi {
   /** The wilderness, or the town the player is standing in. Towns stand in the wilderness:
    * walking through a town's wall switches this, with nothing to load in between. */
   readonly active: GameScene;
-  /** Put the player in the wilderness: at `at`, or just outside the main gate of the town
+  /** Temporary transfer light outside a contested grand gate. */
+  readonly ferry?: {readonly city:string;readonly name:string;readonly pos:THREE.Vector3;readonly yaw:number};
+  /** Put the player in the wilderness: at `at`, or just outside a nearby gate of the town
    * they are in. */
   enterWild(at?: { pos: THREE.Vector3; yaw: number }): void;
   /** Where to come back after being knocked out at `near`: the main street inside a town; in
@@ -121,8 +125,8 @@ export interface SceneApi {
   respawnPoint(near: THREE.Vector3): { pos: THREE.Vector3; yaw: number };
   /** Fade to an unlocked altar or ink mark. Gameplay invokes this after a held interaction. */
   travelTo(id: string): void;
-  /** Resolve again during the fade so offline/arena/death cancels a friend visit. */
-  travelNear(target: () => { pos: THREE.Vector3; name: string } | null): boolean;
+  /** Resolve during the fade. Undefined waits for a survey, null cancels the crossing. */
+  travelNear(target: () => { pos: THREE.Vector3; name: string } | null | undefined, source?: 'well'): boolean;
   /** The action at a travel stop (on `key`, F unless given): go to the next stop on the ring. */
   travelAction(from: string, key?: 'E' | 'F'): InteractionAction;
   /** Go to a town's main street. */
@@ -159,7 +163,7 @@ export interface CityApi {
   /** Start working out a city in the background (layout, geometry, colliders) so entering it
    * does not stall. Cheap to call again. */
   prefetch(entrance: Entrance): void;
-  /** The city's name if its layout is ready; otherwise null (and it is prefetched). */
+  /** The city's name if known. Otherwise request a name without building town meshes. */
   nameOf(entrance: Entrance): string | null;
   /** Whether the city's prebuilt geometry and colliders are waiting to be taken. */
   ready(id: string): boolean;
@@ -235,6 +239,8 @@ export interface CombatApi {
   readonly maxHp: number;
   readonly infected?: boolean;
   readonly alive: boolean;
+  readonly retreat?: 'available' | 'chosen';
+  readonly awaitingRise?: boolean;
   /** `melee`: a blow that shoves the player back and slows them for a moment. */
   damagePlayer(
     amount: number,

@@ -130,6 +130,11 @@ export class WildScene implements GameScene {
   private readonly wells: WildInkWells;
 
   nearbyInkWell() { return this.wells.nearby(); }
+  nearbySpring() { return this.wells.nearby(false); }
+  rubbing() { return this.ruins.rubbing(); }
+  shoal(reach = 21, faceFish = true) {
+    return this.fish.sight(this.ctx.player.position,this.ctx.player.yaw,reach,faceFish);
+  }
   private readonly grass: GrassField;
   private readonly litter: LeafLitter;
   private readonly flags: WindFlags;
@@ -226,6 +231,7 @@ export class WildScene implements GameScene {
       const w = this.ctx.wilderness;
       const p = TUNING.player;
       const body = makeBody(new THREE.Vector3(), p.halfWidth, p.height);
+      const view = makeBody(new THREE.Vector3(), 1, 2.8);
       this.birthplace = choosePlayerSpawn(w, this.spawnSeed, (x, feet, z) => {
         this.ensureAt(x, z);
         body.pos.set(x, feet, z);
@@ -234,7 +240,11 @@ export class WildScene implements GameScene {
           !springsNear(w, x, z, 8).some((s) => Math.hypot(s.x - x, s.z - z) <= s.r + 1) &&
           !inkWellsNear(w, x, z, WELL_POOL_RADIUS + 1).length
         );
-      }, (town) => peacefulVillage(this.ctx.state, town.cityId));
+      }, (town) => peacefulVillage(this.ctx.state, town.cityId), (x, y, z, halfWidth) => {
+        view.pos.set(x, y, z);
+        view.halfW = halfWidth;
+        return this.physics.overlapsBody(view);
+      });
     }
     const { x, y, z, yaw } = this.birthplace;
     this.ensureAt(x, z);
@@ -721,7 +731,10 @@ export class WildScene implements GameScene {
       release.push(this.litter.add(chunk));
       yield;
       for (const l of chunk.lookouts) release.push(this.flags.add(lookoutFlag(l, this.ctx.wilderness)));
-      for (const r of chunk.ruins) buildRuin(r, g, this.physics, group);
+      for (const r of chunk.ruins) {
+        const slab = buildRuin(r, g, this.physics, group);
+        bareGround(slab.x, slab.z, 1.28, 1.08);
+      }
       release.push(this.boats.addChunk(chunk, sites.filter(site => site.model.startsWith('sea_'))));
       yield;
       release.push(
@@ -738,7 +751,8 @@ export class WildScene implements GameScene {
       if (realms) {
         const site = yield* realms.trail.atlas.chunk(cx, cz);
         if (site) {
-          const pos = landingFor(site, chunk, this.physics, inkWellInChunk(this.ctx.wilderness, cx, cz));
+          const slab=site.ruinId ? this.ruins.slab(site.ruinId) : undefined;
+          const pos = landingFor(site, chunk, this.physics, inkWellInChunk(this.ctx.wilderness, cx, cz),slab);
           if (pos) {
             bareGround(pos.x, pos.z, 2.55, 1.55);
             release.push(realms.mount(this.root, this.ref, site.seed, pos, site));
@@ -747,6 +761,13 @@ export class WildScene implements GameScene {
       }
       release.push(this.scenery.add(chunk.sources));
       release.push(this.monsters.add(chunk));
+      // The grass tiles can be resident before this chunk's props finish streaming in.
+      // Clear the pool and a blade's width of shoreline, leaving the flower bed intact.
+      const spring = inkWellInChunk(this.ctx.wilderness, cx, cz);
+      if (spring) {
+        const margin = WELL_POOL_RADIUS + 0.35;
+        bareGround(spring.x, spring.z, margin, margin);
+      }
       release.push(this.wells.add(chunk));
       yield;
       release.push(this.fish.add(chunk, this.ctx.wilderness));

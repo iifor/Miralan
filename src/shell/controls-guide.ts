@@ -26,6 +26,10 @@ const interaction: ControlEntry[] = [
   ['按住 F', '标记传送', '在墨迹标记旁使用'],
 ];
 const system: ControlEntry[] = [
+  ['L', '听潮手记', '挑一条线索跟随，也可以收起指引，自由走走'],
+  ['T', '察看与交谈', '在村井边看石鱼，遇到居民可以搭话，在水边静看鱼群'],
+  ['H', '收起指引', '野外收起听井罗盘，墨境中切换引路萤光和路线图'],
+  ['Q', '墨境中换路', '引路开启时，可换一盏境灯，或重访曾经看见的紫光'],
   ['U', '释放鼠标', '点击画面恢复操作'],
   ['Esc / P', '暂停与设置'],
   ['F3', '切换帧率显示', '依次显示帧率、详细信息，再关闭'],
@@ -52,9 +56,13 @@ export function controlsGuide(inkModel: WildModelKey | null, role: ModelKey | un
   const ink = inkModel !== null ? inkControlGroups(inkModel) : null;
   const job = !ink && role ? heroProfession(role) : undefined;
   const combat = observing ? [] : ink ? ink.combat : [...(role ? roleControlEntries(role) : []), ...equipment];
-  const world: ControlEntry[] = observing || ink ? [altar] : interaction;
+  const world: ControlEntry[] = observing || ink ? [altar] : [...interaction];
+  if (!observing && !online) world.push(
+    ['Enter', '原地起身', '单人在敌村或被敌人击倒时，准备好再起身'],
+    ['Y', '退到村门外', '在村里倒下时或起身保护期内可用。掉落的墨留在原处'],
+  );
   if (ink && !observing && !online) world.push(['按住 E', '洗礼', '在明澜祭坛上使用']);
-  const stats: ControlEntry = ['Tab', observing ? '查看弥澜行记' : ink ? '查看玄墨属性和技能' : '查看职业招式与分配属性点'];
+  const stats: ControlEntry = ['Tab', observing ? '翻开听潮手记' : ink ? '查看玄墨属性和技能' : '查看职业招式与分配属性点'];
   const goal: ControlEntry = observing
     ? ['J', '选择身份', '旅人可自由探索，也可以在村庄祭坛或野外墨泉接受洗礼']
     : ['J', '查看当前目标', ink ? '留住墨池和墨泉的回应，去失去回应的地方' : '守好村子，把沉进墨里的祭坛修回来'];

@@ -1,5 +1,5 @@
 import { growTree, type Habit } from './tree-growth';
-import { sprayU } from '@/engine/render/crown-sprays';
+import { CEDAR_PROFILE, sprayU } from '@/engine/render/crown-sprays';
 // Closed, smooth foliage volumes. Their silhouettes also go into the sun's depth pass.
 // The live wilderness instances the same indexed templates throughout the streamed world.
 import * as THREE from 'three';
@@ -43,44 +43,6 @@ class TreeMesh {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
     g.setIndex(this.indices);
     return g;
-  }
-}
-
-/** A spray at the edge of a bough. The slender folded leaves share its light and cast real shadows. */
-function cedarSprig(
-  mesh: TreeMesh,
-  x: number,
-  y: number,
-  z: number,
-  angle: number,
-  size: number,
-): void {
-  const dx = Math.cos(angle),
-    dz = Math.sin(angle);
-  const point = (along: number, side: number, lift: number, ny: number) =>
-    mesh.point(
-      x + size * (dx * along - dz * side),
-      y + size * lift,
-      z + size * (dz * along + dx * side),
-      dx,
-      ny,
-      dz,
-    );
-  const triangle = (a: number, b: number, c: number) => mesh.indices.push(a, b, c, a, c, b);
-  const end = point(1, 0, -0.32, 0.3);
-  triangle(point(0, -0.03, 0, 0.4), point(0, 0.03, 0, 0.4), end);
-  // Four pairs of needles attach to the same drooping shoot, with shorter tips near the bud.
-  for (let i = 0; i < 4; i++) {
-    const t = i * 0.21;
-    for (const side of [-1, 1]) {
-      const reach = t + (1 - t) * 0.42;
-      const spread = side * (0.34 - 0.23 * t);
-      triangle(
-        point(t, 0, -0.32 * t, 0.42),
-        point(t + 0.14, spread * 0.2, -0.32 * t + 0.025, 0.88),
-        point(reach, spread, -0.32 * reach - 0.13, 0.31),
-      );
-    }
   }
 }
 
@@ -297,200 +259,86 @@ function greatCrown(): THREE.BufferGeometry {
   return mesh.geometry();
 }
 
-// Outline of a cedar spray in branch coordinates (reach, breadth). Three unequal tips
-// let the sky show between neighbouring sprays even from directly under the tree.
-const SPRAY = [
-  [0.03, 0],
-  [0.22, -0.32],
-  [0.53, -0.53],
-  [0.83, -0.51],
-  [0.72, -0.27],
-  [0.99, -0.24],
-  [0.91, -0.09],
-  [1.14, 0.05],
-  [0.82, 0.17],
-  [0.92, 0.38],
-  [0.65, 0.33],
-  [0.65, 0.53],
-  [0.37, 0.44],
-  [0.16, 0.23],
-] as const;
-// Clip each sharp corner to a pair of rounded shoulders, keeping the notches between tips.
-const sprayRim = SPRAY.flatMap(([x, z], i) => {
-  const [ex, ez] = SPRAY[(i + 1) % SPRAY.length]!;
-  return [
-    [x * 0.88 + ex * 0.12, z * 0.88 + ez * 0.12],
-    [x * 0.15 + ex * 0.85, z * 0.15 + ez * 0.85],
-  ] as const;
-});
-
-function cedarCrown(distant: boolean): THREE.BufferGeometry {
-  const mesh = new TreeMesh();
+// The trunk and shoots share one centre line. Work in final tree units here
+// so even low, nearly horizontal limbs have a real cross-section from below.
+function cedarTree() {
+  const wood = new TreeMesh(), fans = new TreeMesh(), heart = new TreeMesh(), far = new TreeMesh();
+  const uv: number[] = [], flex: number[] = [];
   const tiers = [
-    [0.35, 1.16, 7],
-    [0.95, 1.02, 6],
-    [1.55, 0.91, 6],
-    [2.1, 0.73, 5],
-    [2.59, 0.54, 4],
-    [2.99, 0.37, 3],
-    [3.28, 0.2, 3],
+    [0.60, 1.40, 7], [0.82, 1.23, 6], [1.06, 1.03, 6], [1.28, 0.83, 5],
+    [1.47, 0.64, 4], [1.64, 0.45, 3], [1.77, 0.25, 3],
   ] as const;
   tiers.forEach(([y, spread, count], tier) => {
     const outer: number[] = [];
     for (let b = 0; b < count; b++) {
       const phase = b * 7.13 + tier * 2.19;
       const angle = (b / count) * TAU + tier * 2.38 + 0.13 * Math.sin(phase);
-      const dx = Math.cos(angle),
-        dz = Math.sin(angle);
-      // Older lower branches grow out beyond the upper whorls.
-      const reach = spread * (1.18 - 0.025 * tier + 0.19 * Math.sin(phase + 2));
-      const root = y + 0.15 * Math.cos(phase);
-      const lean = 0.14 * Math.sin(tier * 0.8);
-      const vertex = (along: number, side: number, lift: number, nx: number, ny: number, nz: number) =>
-        mesh.point(
-          lean + reach * (dx * along - dz * side),
-          root - spread * ((0.42 - 0.028 * tier) * along + 0.21 * Math.sin(Math.PI * along)) + lift,
-          reach * (dz * along + dx * side),
-          dx * nx - dz * nz,
-          ny,
-          dz * nx + dx * nz,
-        );
-      if (distant) {
-        outer.push(vertex(1.21, 0, -0.02, 1, 0.1, 0), vertex(0.81, 0.36, 0.03, 0.8, 0.18, 0.4));
-        continue;
-      }
-      const rim = (tier >= 3 ? SPRAY : sprayRim).map(([along, side]) =>
-        vertex(
-          along,
-          side * 0.84,
-          spread * (0.1 * along * along - Math.abs(side) * 0.4 + 0.07 * Math.sin(phase + 9 * side)),
-          along - 0.32,
-          0.03,
-          side * 1.8,
-        ),
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const reach = spread * (1.0 + 0.17 * Math.sin(phase + 2));
+      const root = y + 0.049 * Math.cos(phase);
+      const sway = 0.13 * Math.sin(phase + 1);
+      const from = tier < 2 ? 0.01 : 0.045;
+      // Old arms bow under their weight, then turn back up into the light.
+      const at = (t: number, across = 0, lift = 0): [number, number, number] => {
+        const run = reach * t, side = reach * (across + sway * t * t);
+        const dip = reach * (0.33 * t - 0.22 * t * t) - 0.019 * t * tier;
+        return [from + dx * run - dz * side, root - dip + lift, dz * run + dx * side];
+      };
+      const radius = 0.021 * spread;
+      bough(wood, [
+        [...at(0), radius], [...at(0.36), radius * 0.78],
+        [...at(0.67), radius * 0.44], [...at(0.93), radius * 0.035],
+      ], 4);
+      // A compact, dark heart behind each open fan keeps the silhouette
+      // continuous. Leave the elbows and the space between whorls open.
+      const rim = ([[0.11,0], [0.38,-0.25], [0.72,-0.22], [1.01,0],
+        [0.61,0.25], [0.34,0.21]] as const).map(([t, side]) => heart.point(
+          ...at(t, side, reach * 0.035), dx - 2 * side * dz, 0.24, dz + 2 * side * dx));
+      heart.cap(rim, heart.point(...at(0.44, 0, 0.17 * spread), dx * 0.5, 1, dz * 0.5), true);
+      heart.cap(rim, heart.point(...at(0.53, 0, -0.028 * spread), dx * 0.5, -1, dz * 0.5), false);
+      // Each branch leaves three landmarks in the much smaller mid-distance
+      // mesh. Keep the same upturned tips and gaps between neighbouring fans.
+      const tilt = Math.cos(phase);
+      outer.push(
+        far.point(...at(0.77, -0.22, spread * (0.08 - 0.086 * tilt)), dx + 0.37 * dz, -0.1, dz - 0.37 * dx),
+        far.point(...at(1.11, 0, spread * (0.056 + 0.105 * tilt)), dx, 0.59, dz),
+        far.point(...at(0.56, 0.32, spread * (0.019 + 0.047 * tilt) - 0.026), dx - 0.55 * dz, -0.55, dz + 0.55 * dx),
       );
-      // Retain the notches but skip the bevels and hidden inner rings up high.
-      if (tier >= 3) {
-        mesh.cap(rim, vertex(0.38, -0.04, 0.3 * spread + 0.025, 0.45, 1, -0.1), true);
-        mesh.cap(rim, vertex(0.41, -0.02, -0.21 * spread, 0.1, -1, 0), false);
-      } else {
-        const shoulder = SPRAY.map(([along, side]) =>
-          vertex(
-            0.15 + along * 0.6,
-            side * 0.64,
-            spread * (0.25 - Math.abs(side) * 0.31 + 0.03 * Math.sin(phase + side * 8)),
-            along * 0.67,
-            0.68,
-            side * 0.94,
-          ),
-        );
-        for (let i = 0; i < shoulder.length; i++) {
-          const j = (i + 1) % shoulder.length;
-          mesh.indices.push(
-            rim[i * 2]!,
-            shoulder[i]!,
-            rim[i * 2 + 1]!,
-            rim[i * 2 + 1]!,
-            shoulder[i]!,
-            shoulder[j]!,
-            rim[i * 2 + 1]!,
-            shoulder[j]!,
-            rim[j * 2]!,
-          );
+
+      // Two offset rows of folded, painted sprays. Their narrow ends
+      // are fastened to the branch and only their tips take the wind.
+      for (let i = 0; i < (tier < 4 ? 9 : 7); i++) {
+        const tip = i === 0;
+        const side = tip ? 0 : i % 2 ? -1 : 1;
+        const t = tip ? 0.62 : 0.13 + (i - 1) * (tier < 4 ? 0.086 : 0.11);
+        const twist = Math.cos(phase + i * 2.38);
+        const width = (tip ? 0.25 : 0.27 - 0.08 * t) * (1 + twist * 0.17);
+        const tile = (i + tier + 3 * b) % 4;
+        const layer = tip || t > 0.5 ? 2 : 1;
+        const start = flex.length;
+        for (const row of [0, 1]) {
+          for (const s of [-1, 0, 1]) {
+            const v = row ? s : s * 0.34;
+            const radial = t + row * (tip ? 0.56 : 0.32) - side * v * width * 0.63;
+            const lateral = row * side * (0.44 - 0.14 * t) + v * width;
+            const lift = spread * (0.02 + row * (0.06 + 0.125 * twist) - Math.abs(v) * 0.085 + 0.06 * v * twist);
+            fans.point(...at(radial, lateral, lift), dx - dz * lateral, 0.48 + row * twist * 0.9, dz + dx * lateral);
+            flex.push(1 + 2 * layer + row);
+            uv.push(sprayU(tile, CEDAR_PROFILE, v), (Math.floor(tile / 2) + 1 - row) / 2);
+          }
         }
-        mesh.cap(shoulder, vertex(0.38, -0.04, 0.3 * spread + 0.025, 0.45, 1, -0.1), true);
-        // Roll the underside in towards the branch, following the notched rim even from below.
-        const underside = SPRAY.filter((_, i) => i % 2 === 0).map(([along, side]) =>
-          vertex(
-            0.16 + along * 0.66,
-            side * 0.46,
-            -spread * (0.13 + 0.1 * Math.abs(side)),
-            along - 0.35,
-            -0.68,
-            side * 1.48,
-          ),
-        );
-        for (let i = 0; i < underside.length; i++) {
-          const k = i * 4;
-          const next = underside[(i + 1) % underside.length]!;
-          mesh.indices.push(
-            underside[i]!,
-            rim[k]!,
-            rim[k + 1]!,
-            underside[i]!,
-            rim[k + 1]!,
-            rim[k + 2]!,
-            underside[i]!,
-            rim[k + 2]!,
-            next,
-            next,
-            rim[k + 2]!,
-            rim[k + 3]!,
-            next,
-            rim[k + 3]!,
-            rim[(k + 4) % rim.length]!,
-          );
+        for (let k = start; k < start + 2; k++) {
+          fans.indices.push(k,k+1,k+3, k+1,k+4,k+3, k,k+3,k+1, k+1,k+3,k+4);
         }
-        mesh.cap(underside, vertex(0.41, -0.02, -0.21 * spread, 0.1, -1, 0), false);
-      }
-      // Concentrate needles on exposed tips. High whorls are short
-      // enough that one spray already spans the visible end.
-      for (const i of tier >= 4 ? [7] : [2, 7, 11]) {
-        const p = rim[tier >= 3 ? i : i * 2]! * 3;
-        cedarSprig(
-          mesh,
-          mesh.positions[p]! - dx * 0.045,
-          mesh.positions[p + 1]!,
-          mesh.positions[p + 2]! - dz * 0.045,
-          angle + 1.3 * SPRAY[i]![1],
-          (0.24 + 0.05*Math.sin(phase+i)) * spread,
-        );
       }
     }
-    if (distant) {
-      mesh.cap(outer, mesh.point(0, y + spread * 0.46, 0, 0, 1, 0), true);
-      mesh.cap(outer, mesh.point(0, y - spread * 0.24, 0, 0, -1, 0), false);
-    }
+    far.cap(outer, far.point(0.085 * Math.cos(tier * 2.3), y + spread * 0.16 + 0.045, 0, 0, 1, 0), true);
+    far.cap(outer, far.point(0, y - spread * 0.18 - 0.03, 0, 0, -1, 0), false);
   });
-  // Inner needles keep the sunlit sprays attached to a continuous, tapering spire.
-  let inner: number[] = [];
-  for (const [y, radius] of [
-    [0.2, 0.32],
-    [1.2, 0.37],
-    [2.15, 0.27],
-    [2.9, 0.19],
-    [3.34, 0.08],
-  ] as const) {
-    const next = Array.from({ length: 7 }, (_, i) => {
-      const a = (TAU * i) / 7;
-      return mesh.point(
-        0.035 * Math.sin(y * 2) + radius * Math.cos(a),
-        y + 0.06 * Math.sin(3 * a),
-        radius * Math.sin(a),
-        Math.cos(a),
-        0.3,
-        Math.sin(a),
-      );
-    });
-    if (inner.length) mesh.join(inner, next);
-    inner = next;
-  }
-  mesh.cap(inner, mesh.point(0.02, 3.52, 0.02, 0, 1, 0), true);
-  // A slender, slightly bent new leader above the last whorl.
-  const ring = Array.from({ length: 7 }, (_, i) => {
-    const a = (TAU * i) / 7;
-    return mesh.point(
-      -0.05 + 0.14 * Math.cos(a),
-      3.19 + 0.08 * Math.sin(3 * a),
-      0.14 * Math.sin(a),
-      Math.cos(a),
-      0.4,
-      Math.sin(a),
-    );
-  });
-  mesh.cap(ring, mesh.point(0.06, 3.57, 0.04, 0, 1, 0), true);
-  mesh.cap(ring, mesh.point(-0.05, 2.91, 0, 0, -1, 0), false);
-  return mesh.geometry();
+  const sprays = fans.geometry();
+  sprays.setAttribute('crownFlex', new THREE.Uint8BufferAttribute(flex, 1));
+  sprays.setAttribute('crownUv', new THREE.Float32BufferAttribute(uv, 2));
+  return { branches: wood.geometry(), heart: heart.geometry(), sprays, far: far.geometry() };
 }
 
 type Section = readonly [x: number, y: number, z: number, radius: number];
@@ -972,8 +820,7 @@ const great = {
   farWood: greatWood(true),
 };
 const cedar = {
-  crown: cedarCrown(false),
-  far: cedarCrown(true),
+  ...cedarTree(),
   wood: treeWood(false),
   farWood: treeWood(true),
 };
@@ -1108,11 +955,20 @@ export function appendTree(
     if (!distant) g.meshSmooth(great.fringe, transform, palette, TREE_FOLIAGE);
     return;
   }
-  const evergreen = palette === color('cedar');
-  const tree = evergreen ? cedar : deciduousTree(palette, kind);
-  const trunkTop = evergreen ? 0.45 : 0.6;
-  const wood = new THREE.Matrix4().makeScale(1, trunkTop, 1).premultiply(transform);
-  const leaves = new THREE.Matrix4().makeScale(1, 0.4, 1).setPosition(0, trunkTop, 0).premultiply(transform);
+  if (palette === color('cedar')) {
+    const trunk = new THREE.Matrix4().makeScale(1, 0.45, 1).premultiply(transform);
+    g.meshSmooth(distant ? cedar.farWood : cedar.wood, trunk, color('bark'));
+    if (distant) g.meshSmooth(cedar.far, transform, palette, TREE_FOLIAGE);
+    else {
+      g.meshSmooth(cedar.branches, transform, color('bark'));
+      g.meshSmooth(cedar.heart, transform, palette, TREE_FOLIAGE);
+      g.meshSmooth(cedar.sprays, transform, palette, TREE_FOLIAGE);
+    }
+    return;
+  }
+  const tree = deciduousTree(palette, kind);
+  const wood = new THREE.Matrix4().makeScale(1, 0.6, 1).premultiply(transform);
+  const leaves = new THREE.Matrix4().makeScale(1, 0.4, 1).setPosition(0, 0.6, 0).premultiply(transform);
   g.meshSmooth(distant ? tree.farWood : tree.wood, wood, color('bark'));
   g.meshSmooth(distant ? tree.far : tree.crown, leaves, palette, TREE_FOLIAGE);
 }

@@ -78,6 +78,8 @@ function marksOf(
   return { lamps: new Float64Array(lamps), chimneys: new Float64Array(chimneys), allDay, hearthsLit };
 }
 
+export type ChimneySource = { x: number; y: number; z: number; r: number; opacity: number };
+
 export class Lamps {
   private readonly sets = new Set<Marks>();
   private readonly near: { d: number; x: number; y: number; z: number; activity: number }[] = [];
@@ -140,12 +142,9 @@ export class Lamps {
     });
   }
 
-  private readonly chimneyOut: { x: number; y: number; z: number; r: number; opacity: number }[] = [];
-
-  /** Smoke sources follow the player's location, even when the camera orbits them. */
-  chimneysNear(player: THREE.Vector3Like, count: number, hour: number) {
+  /** An independent snapshot unless the caller supplies a reusable output buffer. */
+  chimneysNear(player: THREE.Vector3Like, count: number, hour: number, out: ChimneySource[] = []) {
     this.nearest('chimneys', player, count, SMOKE_FADE[1], mealSmoke(hour));
-    const out = this.chimneyOut;
     const n = this.near.length;
     out.length = n;
     for (let i = 0; i < n; i++) {

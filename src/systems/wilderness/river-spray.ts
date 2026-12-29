@@ -48,6 +48,7 @@ function nearestBreakers(sites: Breaker[], x: number, z: number, limit: number):
 /** Local breaking crests, with the same survey and clock as the moving water. */
 export class RiverSpray {
   private ringIn = 0;
+  private swimmingFor = 0;
   private kickIn = 0;
   private kickSide = 1;
   private sites: SpraySite[] = [];
@@ -203,11 +204,12 @@ export class RiverSpray {
   playerWake(dt: number, dx: number, dz: number): void {
     const { player, renderer, wilderness } = this.ctx;
     const { x, z } = player.position;
+    const swim = player.waterMode === 'swimming';
+    this.swimmingFor = swim && this.ctx.combat.alive ? this.swimmingFor + dt : 0;
     if (player.waterMode === 'dry' || !this.ctx.combat.alive) {
       this.ringIn = this.kickIn = 0;
       return;
     }
-    const swim = player.waterMode === 'swimming';
     const moving = player.speed > 0.25;
     // Walking rings are emitted by footstep(), never by a second timer.
     if (!swim && moving) {
@@ -216,10 +218,12 @@ export class RiverSpray {
     }
     this.ringIn -= dt;
     if (this.ringIn <= 0) {
-      renderer.ripple(x, z, true, moving ? 0.32 : 0.36);
+      // The moving swimmer already displaces water along both shoulders.
+      renderer.ripple(x, z, true, moving ? 0.14 : 0.30);
       this.ringIn = moving ? 0.72 : 1.1;
     }
-    if (!swim) return;
+    // Let the shoulders enter before building the bow and kick behind them.
+    if (!swim || (moving && this.swimmingFor < 0.12)) return;
     const flow = waterCurrentsOf(wilderness).at(x, z);
     const distance = Math.hypot(dx, dz);
     const valid = distance > 0.0001 && distance < 2;

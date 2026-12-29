@@ -7,6 +7,8 @@ export interface GameEvents {
   'ink:pattern': import('@/content/ink-pattern').InkSignal;
   'interaction:activated': { readonly key: 'interact' | 'secondary' | 'talk' };
   'traveller:reply': { readonly words: string };
+  'realm:heard': { readonly variant: number };
+  'realm:memory': { readonly variant: number };
   'role:arc': { from: Point3; to: Point3 };
   'role:stroke': { variant?: import('@/content/role-combat').MoveVariant; model: import('@/content/role-combat').ModelKey; stage: 'ready' | 'charged' | 'release' | 'impact'; at: Point3; local?: boolean; muzzle?: Point3; missedField?: boolean; direction: Point3; end: Point3 };
   'monster:trail': { from: Point3; to: Point3; width: number; tint: number };
@@ -23,6 +25,7 @@ export interface GameEvents {
   'player:cheer': { readonly village: string };
   'travel:charge': { readonly from: string; readonly progress: number };
   'travel:picker': { readonly from?: string; readonly atGate?: boolean };
+  'gate:arrived': { readonly city:string; readonly name:string; readonly outside:boolean };
   'faction:altar': { readonly city: string };
   /** A change to the save. `remote`: another player's (or the server's correction), in a
    * server world: the world shows it, but it is not this player's doing (no sound, splash or
@@ -48,8 +51,10 @@ export interface GameEvents {
     readonly fall?: boolean;
   };
   'growth:level': { readonly level: number };
-  'growth:points': { readonly gained: number; readonly total: number };
+  'growth:points': { readonly gained: number; readonly total: number; readonly source?: 'realm' };
   'weapon:unlocked': { readonly key: string };
+  /** Null when both hands are freed, including on entering water or gliding. */
+  'weapon:held': { readonly key: string } | null;
   // ---- feedback: sound and effects listen to these; gameplay never depends on them
   'weapon:fired': { readonly key: string };
   'weapon:skill': { readonly key: string };

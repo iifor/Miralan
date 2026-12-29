@@ -1,4 +1,4 @@
-import { Quaternion, Vector3, type Object3D } from 'three';
+import { MathUtils, Quaternion, Vector3, type AnimationClip, type Object3D } from 'three';
 
 // Ankles are independent targets on the Miralan rigs. Blending their linear
 // tracks and the leg rotations separately shortens the chain mid-transition.
@@ -74,18 +74,42 @@ export class Limb {
 export class DuoLegs {
   private readonly legs: Limb[] = [];
 
-  constructor(model: Object3D) {
+  private readonly steps: { foot: Object3D; rest: Vector3; saved: Vector3; lead: boolean }[] = [];
+  private stepping = false;
+
+  constructor(model: Object3D, idle?: AnimationClip) {
     for (const side of ['_L', '_R']) {
       const upper = model.getObjectByName('UpperLeg' + side);
       const lower = model.getObjectByName('LowerLeg' + side);
       const end = model.getObjectByName('LowerLeg' + side + '_end');
       const boot = model.getObjectByName('Foot' + side);
       if (upper && lower && end && boot) this.legs.push(new Limb(upper, lower, end, boot));
+      const target = idle?.tracks.find(track => track.name === 'Foot' + side + '.position');
+      if (target && boot)
+        this.steps.push({ foot: boot, rest: new Vector3().fromArray(target.values), saved: new Vector3(), lead: side === '_L' });
     }
   }
 
   restore(): void {
     for (const leg of this.legs) leg.restore();
+    if (this.stepping) for (const step of this.steps) step.foot.position.copy(step.saved);
+    this.stepping = false;
+  }
+
+  /** Stagger the rear and lead step into a wide guard. Foot targets are
+   * independent of the hips. Their idle translation is constant, so recover
+   * the stride directly from the mix and lift each boot only while travelling. */
+  guard(phase: number, weight: number): void {
+    if (weight < 1e-4 || weight >= 1 || !this.steps.length) return;
+    for (const { foot, rest, saved, lead } of this.steps) {
+      saved.copy(foot.position);
+      const t = lead ? MathUtils.smoothstep(phase, 0.445, 1) : MathUtils.smoothstep(phase, 0, 0.445);
+      const reach = Math.hypot(saved.x - rest.x, saved.z - rest.z) / weight;
+      foot.position.lerpVectors(rest, saved, t / weight);
+      foot.position.y += Math.min(reach * 0.15, 0.08) * 4 * t * (1 - t);
+    }
+    this.stepping = true;
+    this.align();
   }
 
   align(bend?: Vector3): void {

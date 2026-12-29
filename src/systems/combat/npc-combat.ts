@@ -14,6 +14,8 @@ import { NpcProjectiles, npcTargetPoint } from './npc-projectiles';
 import { TUNING } from '@/content/tuning';
 
 export interface NpcEnemy {
+  /** Unprovoked sight range right now, including weather and night. */
+  readonly noticeDistance?: number;
   readonly elite?: boolean;
   readonly attacking?: NpcFighter;
   readonly localPlayer?: true;

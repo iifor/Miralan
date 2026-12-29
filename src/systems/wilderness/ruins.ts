@@ -19,8 +19,38 @@ const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 
+interface RubbingSite { x:number; y:number; z:number; ruin:Ruin }
+const slabs=new WeakMap<Ruin,RubbingSite>();
+
+/** Reserve a low, treadable slab a couple of steps from the open court. Account
+ * for fallen pillars, which have a different arrangement in every seed. */
+function seatFor(r:Ruin,physics:PhysicsWorld,group:string): RubbingSite {
+  const ground=(x:number,z:number)=>physics.ground?.(x,z) ?? r.y;
+  let best: RubbingSite | undefined, cost=Infinity;
+  for (let i=0;i<16;i++) {
+    const a=i*2.39996323,d=i<8?2.1:3.4;
+    const x=r.x+d*Math.sin(a),z=r.z+d*Math.cos(a);
+    const y=ground(x,z);
+    let min=y,max=y;
+    for (const dx of [-.92,.92]) for(const dz of [-.74,.74]){
+      const h=ground(x+dx,z+dz);
+      min=Math.min(min,h);max=Math.max(max,h);
+    }
+    const boxes=physics.query({x:x-1.15,y:min,z:z-.94},{x:x+1.15,y:max+2,z:z+.94});
+    const score=boxes.length*10+max-min;
+    if(score<cost) {
+      best={x,y:max+.144,z,ruin:r};cost=score;
+      if(cost<.24) break;
+    }
+  }
+  const {x,y,z}=best!;
+  physics.addBox(group,{x:x-.85,y:y-.58,z:z-.65},{x:x+.85,y:y+.04,z:z+.65});
+  slabs.set(r,best!);
+  return best!;
+}
+
 /** Stones for a ruin, added to the chunk's geometry and colliders. */
-export function buildRuin(r: Ruin, g: GeometryBuilder, physics: PhysicsWorld, group: string): void {
+export function buildRuin(r: Ruin, g: GeometryBuilder, physics: PhysicsWorld, group: string) {
   const tpl = RUINS[r.template]!;
   const rng = new Rng(r.seed);
   let stones = 0;
@@ -160,9 +190,11 @@ export function buildRuin(r: Ruin, g: GeometryBuilder, physics: PhysicsWorld, gr
   } else {
     for (let i = 0; i < 7; i++) stone(rng.range(-9, 9), rng.range(-9, 9), 0.7, 1.6, rng.range(1.8, 3.2));
   }
+  return seatFor(r,physics,group);
 }
 
 export class WildRuins {
+  private readonly loaded = new Map<string, Ruin>();
   private readonly unvisited = new Map<string, Ruin>();
   private checkT = 0;
 
@@ -170,24 +202,45 @@ export class WildRuins {
 
   add(ruins: readonly Ruin[]): () => void {
     for (const ruin of ruins) {
+      this.loaded.set(ruin.id, ruin);
       if (!this.ctx.state.discovered.includes(ruin.id)) this.unvisited.set(ruin.id, ruin);
     }
     return () => {
-      for (const ruin of ruins) this.unvisited.delete(ruin.id);
+      for (const ruin of ruins) {
+        this.loaded.delete(ruin.id);
+        this.unvisited.delete(ruin.id);
+      }
     };
   }
 
+  slab(id:string) {
+    const ruin=this.loaded.get(id);
+    return ruin && slabs.get(ruin);
+  }
+
+  rubbing() {
+    const p=this.ctx.player.position;
+    let found:RubbingSite|undefined,d=60**2;
+    for(const r of this.loaded.values()) {
+      const dd=(p.x-r.x)**2+(p.z-r.z)**2;
+      if(dd<d) {found=slabs.get(r);d=dd;}
+    }
+    return found;
+  }
+
   update(dt: number): void {
-    if (this.ctx.state.observing) return;
+    if (!this.ctx.combat.alive || this.ctx.player.flying || this.ctx.scenes.active.ref.kind !== 'wild') return;
     this.checkT -= dt;
     if (this.checkT > 0) return;
     this.checkT = 0.2;
     const p = this.ctx.player.position;
     for (const ruin of this.unvisited.values()) {
-      if (Math.hypot(p.x - ruin.x, p.z - ruin.z) > TUNING.structures.ruinRadius) continue;
+      if (Math.abs(p.y - ruin.y) > 5 || Math.hypot(p.x - ruin.x, p.z - ruin.z) > TUNING.structures.ruinRadius) continue;
       if (!this.ctx.apply({ kind: 'discover', ruin: ruin.id }).ok) continue;
       this.unvisited.delete(ruin.id);
-      const guide = this.ctx.dungeons?.trail.hasEntrance(ruin.id) ? '　靠近光环按 E 进入墨境' : '';
+      const trail=this.ctx.dungeons?.trail;
+      const guide = trail?.target?.ruinId===ruin.id ? '　留意石上的浅纹' :
+        trail?.hasEntrance(ruin.id) ? '　靠近光环按 E 进入墨境' : '';
       this.ctx.events.emit('toast', { text: `发现遗迹 · ${RUINS[ruin.template]!.name}${guide}`, seconds: 5 });
     }
   }

@@ -30,7 +30,7 @@ it('moves only changed instances and preserves every tree during repeated LOD sw
   const release = forest.add({ trees, x0: 1024, z0: 128 }, player);
   const meshes = group.children as THREE.InstancedMesh[];
   for (const m of meshes) m.instanceMatrix.clearUpdateRanges();
-  const tiers = trees.map(({ x }) => x <= 1055 ? 0 : x >= 1150 ? 2 : 1);
+  const tiers = trees.map(({ x }) => x <= 1048 ? 0 : x >= 1125 ? 2 : 1);
   for (const offset of [4, 8, 12, 160, 400, 96, 48, -500, 0]) {
     player.x = 1024 + offset;
     forest.update(player);
@@ -40,12 +40,12 @@ it('moves only changed instances and preserves every tree during repeated LOD sw
       for (let j = 0; j < m.count; j++) {
         actual.set(m.position.x + m.instanceMatrix.array[j * 16 + 12]!, tier);
       }
-      if (offset === 4 && tier === 0) expect(m.instanceMatrix.updateRanges).toEqual([{ start: 128, count: 16 }]);
+      if (offset === 4 && tier === 0) expect(m.instanceMatrix.updateRanges).toEqual([{ start: 7 * 16, count: 16 }]);
     }
     expect(actual.size).toBe(trees.length);
     trees.forEach(({ x }, i) => {
       const d = Math.abs(x - player.x);
-      tiers[i] = d <= (tiers[i] === 0 ? 39 : 31) ? 0 : d >= (tiers[i] === 2 ? 114 : 126) ? 2 : 1;
+      tiers[i] = d <= (tiers[i] === 0 ? 30 : 24) ? 0 : d >= (tiers[i] === 2 ? 89 : 101) ? 2 : 1;
       expect(actual.get(x)).toBe(tiers[i]);
     });
   }

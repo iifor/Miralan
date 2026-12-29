@@ -110,7 +110,7 @@ export function hand(g, f, s, skin, forearm, wrist, arm) {
     [1.444, 1.793, 0.116, 0.026],
     [1.479, 1.783, 0.12, 0.022],
   ]);
-  const field = (x, y, z) => {
+  const palm = (x, y, z) => {
     let a = oval(x - 1.378, y - 1.86, z + 0.018, 0.105, 0.046, 0.098);
     a = union(a, oval(x - 1.307, y - 1.86, z + 0.021, 0.108, 0.052, 0.067), 0.021);
     // The wrist narrows from the forearm continuously, even with the
@@ -120,7 +120,10 @@ export function hand(g, f, s, skin, forearm, wrist, arm) {
       r = mix(0.109, 0.068, t);
     const limb =
       (Math.hypot((y - 1.87 + 0.01 * t) / w, (z + 0.024) / r, Math.max(0, 0.919 - x, x - 1.264) / w) - 1) * w;
-    a = union(a, limb, 0.022);
+    return union(a, limb, 0.022);
+  };
+  const field = (x, y, z) => {
+    let a = palm(x, y, z);
     for (const path of paths) {
       if (z < path[0][2] - 0.103 || z > path.at(-1)[2] + 0.099) continue;
       for (let j = 0; j < 4; j++)
@@ -149,18 +152,42 @@ export function hand(g, f, s, skin, forearm, wrist, arm) {
       });
     }
   }
-  function bindFinger(p) {
-    const u = Math.abs(p.x);
-    if (u < 1.17) return arm(p);
-    if (u < 1.343) return blend(forearm, wrist, (u - 1.228) / 0.083);
-    const j = p.z > 0.08 && p.y < 1.845 ? 4 : Math.max(0, Math.min(3, Math.round((0.053 - p.z) / 0.0475)));
+  // Bind against the same swept volumes as the sculpture. At the web
+  // of the thumb the closest finger in Z is usually the index finger.
+  // A cut on that plane can pull a single triangle right across the grip.
+  function fingerWeights(j, x, y, z) {
     const path = paths[j];
     for (let k = 1; k <= 3; k++) {
-      const r = k === 1 ? 0.023 : 0.013;
-      const t = (u - path[k][0] + r) / (2 * r);
-      if (t < 1) return blend(k === 1 ? wrist : joint(j, k - 1), joint(j, k), t);
+      const p = path[k], a = path[k - 1], b = path[k + 1];
+      const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+      const d = ((x - p[0]) * dx + (y - p[1]) * dy + (z - p[2]) * dz) / Math.hypot(dx, dy, dz);
+      const r = (k === 1 ? 1.15 : 0.81) * p[3];
+      const t = clamp(0.5 + d / (2 * r));
+      if (t < 1) return blend(k === 1 ? wrist : joint(j, k - 1), joint(j, k), t * t * (3 - 2 * t));
     }
-    return joint(j, 3);
+    return { [joint(j, 3)]: 1 };
+  }
+  function bindFinger(p) {
+    const x = Math.abs(p.x), { y, z } = p;
+    if (x < 1.17) return arm(p);
+    if (x < 1.315) return blend(forearm, wrist, (x - 1.228) / 0.083);
+    let j = 0, closest = Infinity;
+    for (const [digit, path] of paths.entries()) {
+      for (let k = 0; k < 4; k++) {
+        const depth = segment(x, y, z, path[k], path[k + 1]);
+        if (depth < closest) {
+          closest = depth;
+          j = digit;
+        }
+      }
+    }
+    const w = fingerWeights(j, x, y, z);
+    const radius = j === 4 ? 0.025 : 0.012;
+    const t = clamp(0.5 + (palm(x, y, z) - closest) / (radius * 2));
+    const weight = t * t * (3 - 2 * t);
+    for (const bone in w) w[bone] *= weight;
+    w[wrist] = (w[wrist] ?? 0) + 1 - weight;
+    return w;
   }
   g.names.push(...g.controls.slice(-15).map((c) => c.name));
   const first = g.p.length,
@@ -174,6 +201,43 @@ export function hand(g, f, s, skin, forearm, wrist, arm) {
     bind: bindFinger,
     tint: (p) => 0.38 + 0.203 * clamp((1.876 - p.y) * 18) + 0.277 * clamp((Math.abs(p.x) - 1.435) * 6),
   });
+  // Relax the bind over the web on the connected surface. Diffusing in
+  // 3D distance would join the two sides of a narrow gap between digits.
+  // Keep the distal phalanges rigid with their nail beds.
+  const diffuse = new Map();
+  for (let k = begin; k < g.tri.length; k += 3) {
+    for (let j = 0; j < 3; j++) {
+      const i = g.tri[k + j];
+      if (Math.abs(g.p[i].x) > 1.512 || Math.abs(g.p[i].x) < 1.309) continue;
+      if (!diffuse.has(i)) diffuse.set(i, new Set());
+      const row = diffuse.get(i);
+      row.add(g.tri[k + (j + 1) % 3]).add(g.tri[k + (j + 2) % 3]);
+    }
+  }
+  for (let pass = 0; pass < 8; pass++) {
+    const next = new Map();
+    for (const [i, touching] of diffuse) {
+      const sum = new Map();
+      const add = (id, w) => {
+        for (let k = 4 * id; k < 4 * id + 4; k++) {
+          if (!g.weights[k]) continue;
+          const b = g.bones[k];
+          sum.set(b, (sum.get(b) ?? 0) + g.weights[k] * w);
+        }
+      };
+      add(i, 0.37);
+      for (const id of touching) add(id, 0.63 / touching.size);
+      next.set(i, [...sum].sort((a, b) => b[1] - a[1]).slice(0, 4));
+    }
+    for (const [i, pairs] of next) {
+      const total = pairs.reduce((sum, [, w]) => sum + w, 0);
+      for (let j = 0; j < 4; j++) {
+        const [index, weight] = pairs[j] ?? [0, 0];
+        g.bones[4 * i + j] = index;
+        g.weights[4 * i + j] = weight / total;
+      }
+    }
+  }
   // Split along one loop in the common surface for the editable source.
   const end = g.p.length,
     map = new Map(),
@@ -258,7 +322,7 @@ export function hand(g, f, s, skin, forearm, wrist, arm) {
     const thumb = (paint, rows) =>
       g.sweep(
         paint,
-        bindFinger,
+        ({ x, y, z }) => fingerWeights(4, Math.abs(x), y, z),
         rows.map(([x, y, z, r]) => [s * x, y, z, r]),
         [0, 1, 0],
         18,
@@ -421,16 +485,17 @@ export function paws(g, rig, leg, coat, dark, bright, glow) {
 export function haunches(g, f) {
   const surface = (vx, y, z) => {
     const x = Math.abs(vx);
-    let a = oval(x, y - 1.111, z + 0.007, 0.341, 0.336, 0.942);
-    a = union(a, oval(x, y - 1.14, z - 0.451, 0.408, 0.443, 0.419), 0.093);
-    a = union(a, oval(x, y - 1.132, z + 0.624, 0.349, 0.341, 0.398), 0.13);
-    a = union(a, oval(x - 0.264, y - 1.068, z - 0.492, 0.19, 0.353, 0.228), 0.116);
-    a = union(a, oval(x - 0.263, y - 1.044, z + 0.617, 0.221, 0.393, 0.273), 0.139);
+    const tuck=f ? .069*Math.exp(-(((z+.133)/.348)**2)) : 0;
+    let a = oval(x, y - 1.111 - tuck, z + 0.007, f?.296:.357, f?.288:.352, .942);
+    a = union(a, oval(x, y - 1.14, z - 0.451, f?.348:.432, f?.382:.463, .419), .093);
+    a = union(a, oval(x, y - 1.132, z + 0.624, f?.308:.361, f?.318:.352, .398), .13);
+    a = union(a, oval(x - 0.264, y - 1.068, z - 0.492, f?.168:.216, .353, f?.211:.239), .116);
+    a = union(a, oval(x - 0.263, y - 1.044, z + 0.617, f?.197:.232, .393, f?.253:.279), .139);
     for (const fore of [true, false]) {
       const X = fore ? 0.286 : 0.272;
-      const knee = [X, fore ? 0.653 : 0.714, fore ? 0.337 : -0.362, 0.126];
+      const knee = [X, fore ? 0.653 : 0.714, fore ? 0.337 : -0.362, f?.112:.137];
       const hock = [X, fore ? 0.344 : 0.421, fore ? 0.549 : -0.755, 0.095];
-      a = union(a, segment(x, y, z, [X, 1.07, fore ? 0.511 : -0.616, fore ? 0.163 : 0.201], knee), 0.098);
+      a = union(a, segment(x, y, z, [X, 1.07, fore ? 0.511 : -0.616, fore ? (f?.142:.187) : (f?.177:.213)], knee), 0.098);
       a = union(a, segment(x, y, z, knee, hock), 0.062);
     }
     return a;
@@ -445,15 +510,20 @@ export function haunches(g, f) {
       clamp((1.376 - y) / 0.527) *
       clamp((Math.abs(x) - 0.043) / 0.136) *
       clamp((Math.abs(z) - 0.078) / 0.163);
-    if (y < knee + 0.132)
-      return y < (hock + knee) / 2
-        ? blend(limb + 'Knee', limb + 'Hock', (hock + 0.112 - y) / 0.202)
-        : blend(limb, limb + 'Knee', (knee + 0.132 - y) / 0.253);
-    const back = blend('Spine', 'Chest', (z + 0.53) / 0.95);
-    return { Spine: back.Spine * (1 - limbW), Chest: back.Chest * (1 - limbW), [limb]: limbW };
+    if(y<(hock+knee)/2)
+      return blend(limb + 'Knee', limb + 'Hock', (hock+.112-y)/.202);
+    // Keep the belly crossing the sagittal plane on spine/chest. The old
+    // height-only split attached its centre to either knee as it flexed.
+    const reach = mix(1,limbW,clamp((y-knee+.081)/.133));
+    const lower = clamp((knee+.132-y)/.253);
+    const back=blend('Spine','Chest',(z+.53)/.95);
+    return {
+      Spine:back.Spine*(1-reach),Chest:back.Chest*(1-reach),
+      [limb]:reach*(1-lower),[limb+'Knee']:reach*lower,
+    };
   };
   g.part('Body');
-  sculpt(g, {
+  g.surface('spiritCoat',()=>sculpt(g, {
     box: [-0.561, 0.192, -1.129, 0.561, 1.686, 1.026],
     step: 0.026,
     field: surface,
@@ -461,7 +531,7 @@ export function haunches(g, f) {
     bind,
     tint: ({ y }) => (1.623 - y) / 1.41,
     longitude: ({ z }) => (z + 1.08) / 2.068,
-  });
+  }));
   // Project each ink stroke onto the same field and weights as the flank.
   // Use the tangent in the yz plane for tapered turns, even in the curl.
   g.part('Markings');
@@ -500,64 +570,47 @@ export function haunches(g, f) {
           s > 0,
         );
       };
-      brush(mid, [
-        [0.008, 1.246, 0.001],
-        [0.102, 1.147, 0.023],
-        [0.238, 1.127, 0.039],
-        [0.338, 1.191, 0.019],
-        [0.382, 1.264, 0.001],
-      ]);
-      brush(
-        bright,
-        f
-          ? [
-              [0.012, 1.156, 0.001],
-              [0.123, 1.053, 0.026],
-              [0.211, 1.032, 0.039],
-              [0.309, 1.067, 0.031],
-              [0.419, 1.161, 0.001],
-            ]
-          : [
-              [0.013, 1.105, 0.001],
-              [0.121, 1.017, 0.024],
-              [0.245, 1.025, 0.038],
-              [0.348, 1.097, 0.022],
-              [0.411, 1.119, 0.001],
-            ],
-      );
-      brush(
-        light,
-        [
-          [0.118, 1.052, 0.001],
-          [0.217, 1.037, 0.009],
-          [0.28, 1.052, 0.001],
-        ],
-        0.005,
-      );
-      brush(
-        bright,
-        [
-          [0.107, 1.233, 0.002],
-          [0.193, 1.19, 0.019],
-          [0.252, 1.224, 0.021],
-          [0.277, 1.299, 0.001],
-        ],
-        0.001,
-      );
-      brush(
-        light,
-        [
-          [0.146, 1.27, 0.001],
-          [0.171, 1.261, 0.024],
-          [0.194, 1.268, 0.001],
-        ],
-        0.002,
-      );
-      brush(mid, [
-        [0.025, 0.972, 0.001],
-        [0.095, 0.922, 0.019],
-        [0.168, 0.915, 0.026],
-        [0.271, 0.95, 0.001],
-      ]);
+      if (f) {
+        // The hindquarter bears the five petals. A scattering of narrow
+        // brush marks leads from the shoulder toward the flower.
+        if (!fore) {
+          for (let i=0;i<5;i++) {
+            const a = i*2*Math.PI/5+.14;
+            const ray = (r,w,k=0)=>[
+              .227+r*Math.sin(a)+k*Math.cos(a),
+              1.109+r*Math.cos(a)-k*Math.sin(a),w
+            ];
+            brush(i%2 ? bright : mid,[ray(.044,.002),ray(.092,.03,.012),
+              ray(.144,.047,.02),ray(.184,.036,.018),ray(.204,.002,.005)]);
+            brush(i%2 ? light : bright,[ray(.066,.001),ray(.136,.012,.012),ray(.192,.001,.014)],.003);
+          }
+          brush(light,[[.191,1.108,.001],[.227,1.108,.032],[.263,1.108,.001]]);
+          for(let i=0;i<3;i++){
+            const x=.035+.084*i,y=.932-.067*i+.019*i*i;
+            brush(i?mid:bright,[[x-.039,y+.024,.001],[x,y,.018],[x+.052,y-.01,.001]]);
+          }
+        } else {
+          brush(mid,[[.009,1.136,.001],[.131,1.029,.027],[.28,1.077,.041],[.42,1.198,.001]]);
+          brush(bright,[[.062,1.016,.001],[.151,.977,.029],[.249,.995,.023],[.341,1.036,.001]]);
+          brush(light,[[.093,1.114,.001],[.174,1.106,.026],[.227,1.133,.001]]);
+          brush(mid,[[.105,.906,.001],[.183,.892,.018],[.232,.911,.001]]);
+        }
+      } else {
+        // The broad foaming curl has an underwash and a finer second tip.
+        brush(mid,[[.023,1.125,.001],[.15,1.028,.029],[.264,1.097,.059],
+          [.368,1.194,.038],[.431,1.19,.002]]);
+        brush(bright,[[.004,1.079,.001],[.074,1.009,.021],[.186,.985,.026],
+          [.275,1.037,.046],[.342,1.153,.033],[.302,1.226,.026],
+          [.239,1.233,.014],[.198,1.192,.001]],.003);
+        brush(light,[[.112,.997,.001],[.214,1.012,.01],[.275,1.064,.015],
+          [.321,1.16,.009],[.299,1.201,.002]],.007);
+        brush(light,[[.189,1.15,.002],[.224,1.134,.023],[.249,1.145,.002]],.007);
+        brush(bright,[[.064,.93,.001],[.149,.885,.022],[.226,.9,.027],
+          [.278,.945,.018],[.375,1.018,.001]]);
+        if(!fore)for (let i=0;i<3;i++) {
+          const x=-.068+i*.094, y=1.23+.041*Math.sin(i*1.46);
+          brush(i===1 ? light : bright,[[x-.043,y,.001],[x,y+.018,.012+i*.003],[x+.026,y+.047,.001]]);
+        }
+      }
     }
 }

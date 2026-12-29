@@ -11,7 +11,7 @@ import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext, GameScene, InteractionAction, SceneApi, System } from '@/game/types';
 import type { PlayerSave } from '@/world/state';
 import { type Entrance, townDistance } from '@/world/wilderness/generator';
-import { continentGateById, continentGatesOf, isGrandHubCity } from '@/world/planet/continent-gates';
+import { continentGateById, continentGatesOf, hasGrandGate } from '@/world/planet/continent-gates';
 import { townSubtitle, wildernessPlaceAt } from '@/world/wilderness/place-names';
 import { type CityLayout, groundAt } from '@/world/city/layout';
 import { travelStopsAfter } from '@/world/travel';
@@ -22,7 +22,10 @@ import { planetWaypoints, waypointVisited } from '@/world/planet/waypoints';
 import type { SurfacePoint } from '@/world/planet/surface';
 import { TUNING } from '@/content/tuning';
 import { cityApproachClearance } from '@/world/city/approach-clearance';
+import { outsideGate } from '@/world/city/bridge';
 import { groundedArrival } from '@/world/player-arrival';
+import { strongholdThreats } from '../combat/stronghold-threats';
+import { ARRIVAL_CLEARANCE, FERRY_FADE, FERRY_REACH, GateLanding, openRoad, opposingGate, type FerryLamp } from './gate-landing';
 import type { CityScene } from '../city/city-scene';
 import type { WildScene } from '../wilderness/wild-scene';
 
@@ -32,12 +35,16 @@ export type CityFactory = (entrance: Entrance, layout: CityLayout, physics: Phys
 export interface TravelDestination {
   readonly id: string;
   readonly name: string;
+  /** Only a visible picker should initiate background lookups for distant settlements. */
+  readonly readName?: () => string | null;
   readonly continent: string;
   readonly kind: 'gate' | 'altar' | 'ink' | 'mark' | 'waypoint';
   readonly distance: number;
   readonly here: boolean;
   /** Non-empty when this destination cannot be reached from the player's current spot. */
   readonly lockedReason?: string;
+  /** This gate currently has opposing guards. The ferry stays outside. */
+  readonly outside?: true;
 }
 
 /** Metres from a town's wall at which it is worked out in the background. */
@@ -55,11 +62,6 @@ const GUARDS_WAKE = 60;
 /** Metres past the wall the player must go before the town or the wilderness takes over, so
  * standing in a gateway does not flip between the two. */
 const THRESHOLD = 1;
-/** How far outside the main gate `enterWild` puts the player. */
-const OUTSIDE_GATE = 12;
-
-const DX = [1, 0, -1, 0] as const;
-const DZ = [0, 1, 0, -1] as const;
 
 export class SceneManager implements SceneApi, System {
   readonly id = 'scenes';
@@ -78,14 +80,18 @@ export class SceneManager implements SceneApi, System {
   private flightApproach: { id: string; x: number; z: number; height: number } | null = null;
   private transfer: {
     id: string;
-    near?: () => { pos: THREE.Vector3; name: string } | null;
+    near?: () => { pos: THREE.Vector3; name: string } | null | undefined;
+    source?: 'well';
     fixed?: boolean;
     time: number;
     placed: boolean;
     town?: CityScene;
     focus?: THREE.Vector3;
     detailed?: boolean;
+    approach?: GateLanding;
   } | null = null;
+  private releaseFerry?:()=>void;
+  ferry?:FerryLamp;
   private readonly stopTravel: () => void;
 
   constructor(
@@ -205,7 +211,7 @@ export class SceneManager implements SceneApi, System {
       this.switchTo(town);
       this.ctx.events.emit('title', {
         text: town.layout.name,
-        sub: townSubtitle(this.ctx.wilderness, e, town.peaceful, town.completed),
+        sub: townSubtitle(this.ctx.wilderness, e, town.peaceful, town.completed, this.ctx.state.observing),
       });
       return;
     }
@@ -367,9 +373,11 @@ export class SceneManager implements SceneApi, System {
   travelDestinations(fromCity?: string, atGate = false): TravelDestination[] {
     const p = this.ctx.player.position;
     const w = this.ctx.wilderness;
-    const currentId = fromCity ?? (this.active.ref.kind === 'city' ? this.active.ref.id : undefined);
+    const onFerry=this.ferry && p.distanceTo(this.ferry.pos)<=FERRY_REACH ? this.ferry : undefined;
+    const currentId = fromCity ?? (this.active.ref.kind === 'city' ? this.active.ref.id : onFerry?.city);
     const currentEntrance = currentId ? this.ctx.cities.entranceOf(currentId) : null;
-    const standingAtGate = atGate || (!!currentEntrance && isGrandHubCity(currentEntrance.chunks));
+    const standingAtGate = atGate || !!onFerry ||
+      (!!currentEntrance && hasGrandGate(w, currentEntrance.cityId, currentEntrance.chunks));
     const ink = !!this.ctx.state.infectedAt;
     const myContinent = w.planet?.region(p.x, p.z)?.name;
     const distanceTo = (target: SurfacePoint) => {
@@ -391,11 +399,16 @@ export class SceneManager implements SceneApi, System {
       const layout = this.ctx.cities.byId(gate.id);
       out.push({
         id: gate.id,
-        name: layout ? `${gate.continent}主城 · ${layout.name}` : gate.name,
+        name: layout ? `${gate.name} · ${layout.name}` : gate.name,
+        ...(!layout && visited ? { readName: () => {
+          const town = this.ctx.cities.nameOf(gate.entrance);
+          return town ? gate.name + ' · ' + town : null;
+        } } : {}),
         continent: gate.continent,
         kind: 'gate',
         distance,
         here,
+        ...(opposingGate(this.ctx.state,gate.id) ? {outside:true as const}:{}),
         ...(lockedReason ? { lockedReason } : {}),
       });
       listed.add(gate.id);
@@ -408,12 +421,16 @@ export class SceneManager implements SceneApi, System {
       const entrance = this.ctx.cities.entranceOf(id);
       if (!entrance) continue;
       const layout = this.ctx.cities.byId(id);
-      const name = layout?.name ?? `村镇 ${id}`;
+      if (layout && !travelAltar(layout)) continue;
+      const delta = w.planet?.offset(p, entrance) ?? { x: entrance.x - p.x, z: entrance.z - p.z };
+      const side = ['北','东北','东','东南','南','西南','西','西北'][(Math.round(Math.atan2(delta.x, -delta.z) * 4 / Math.PI) + 8) % 8]!;
+      const name = layout?.name ?? side + '边的' + (entrance.chunks >= 4 ? '大城' : '村镇');
       const continent = w.planet?.region(entrance.x, entrance.z)?.name ?? '弥澜';
-      const distance = distanceTo(entrance);
+      const distance = Math.hypot(delta.x, delta.z);
       out.push({
         id,
         name,
+        ...(!layout ? { readName: () => this.ctx.cities.nameOf(entrance) } : {}),
         continent,
         kind: recovered ? 'altar' : 'ink',
         distance,
@@ -467,9 +484,9 @@ export class SceneManager implements SceneApi, System {
     return true;
   }
 
-  travelNear(target: () => { pos: THREE.Vector3; name: string } | null): boolean {
-    if (this.transfer || !this.ctx.combat.alive || this.ctx.arena?.inside || !target()) return false;
-    this.transfer = { id: '', near: target, time: 0, placed: false };
+  travelNear(target: () => { pos: THREE.Vector3; name: string } | null | undefined, source?: 'well'): boolean {
+    if (this.transfer || !this.ctx.combat.alive || this.ctx.arena?.inside || target() === null) return false;
+    this.transfer = { id: '', near: target, source, time: 0, placed: false };
     return true;
   }
 
@@ -489,9 +506,9 @@ export class SceneManager implements SceneApi, System {
     return terrain && town.ready;
   }
 
-  private friendDestination(resolve: () => { pos: THREE.Vector3; name: string } | null) {
+  private friendDestination(resolve: () => { pos: THREE.Vector3; name: string } | null | undefined) {
     const target = this.ctx.arena?.inside ? null : resolve();
-    if (!target) return null;
+    if (!target) return target;
     const prepared = new Map<string, boolean>();
     const prepare = (x: number, z: number): boolean => {
       const size = TUNING.world.chunkSize;
@@ -507,8 +524,12 @@ export class SceneManager implements SceneApi, System {
         : this.ctx.wilderness.heightAt(x, z),
       prepare,
       this.transfer?.fixed,
+      // The two roof posts stand east and west. Approach the lamps from the open side.
+      this.transfer?.source === 'well' ? Math.PI / 2 : 0,
     );
     if (!pos) return pos;
+    if (this.transfer?.source === 'well')
+      return { pos, yaw: Math.atan2(pos.x - target.pos.x, pos.z - target.pos.z), name: target.name };
     return { pos, yaw: this.ctx.player.yaw, name: this.transfer?.fixed ? target.name : `${target.name}身边` };
   }
 
@@ -551,12 +572,17 @@ export class SceneManager implements SceneApi, System {
       return null;
     };
     const fromEntrance = this.ctx.cities.entranceOf(fromCity);
-    const isGrand = !!fromEntrance && isGrandHubCity(fromEntrance.chunks);
+    const isGrand = !!fromEntrance && hasGrandGate(this.ctx.wilderness, fromCity, fromEntrance.chunks);
+    // The first friendly altar may have no other friendly town in its ring yet.
+    // Fixed gates and visited waypoints still work from that first stop.
+    const choices = () => this.travelDestinations(fromCity).filter((d) => !d.here && !d.lockedReason);
+    const showPicker = (options: TravelDestination[]) =>
+      options.length > 1 || (options.length === 1 && (options[0]!.kind === 'gate' || options[0]!.kind === 'waypoint'));
     return {
       holdSeconds: isGrand && key === 'E' ? 0.9 : 2,
       canHold: () => {
         const p = this.ctx.player;
-        const hasGrand = isGrand && continentGatesOf(this.ctx.wilderness).length > 1;
+        const hasGrand = key === 'E' && isGrand && continentGatesOf(this.ctx.wilderness).length > 1;
         return (
           !this.transfer &&
           this.ctx.combat.alive &&
@@ -566,20 +592,21 @@ export class SceneManager implements SceneApi, System {
           !p.gettingUp &&
           p.grounded &&
           p.waterMode !== 'swimming' &&
-          (hasGrand || (this.destination(fromCity) !== null && dest(true) !== null))
+          (hasGrand || (this.destination(fromCity) !== null &&
+            ((key === 'E' && showPicker(choices())) || dest(true) !== null)))
         );
       },
       label: () => {
         if (key === 'E' && isGrand && continentGatesOf(this.ctx.wilderness).length > 1) {
           return `长按 ${key} 开启大城跨洲传送阵${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
         }
+        if (key === 'E') {
+          const options = choices();
+          if (showPicker(options))
+            return `长按 ${key} 开启传送阵（${options.length} 处可选）${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
+        }
         const id = dest();
         if (!id) return null;
-        if (key === 'E') {
-          const count = this.travelDestinations(fromCity).filter((d) => !d.here && !d.lockedReason).length;
-          if (count > 1)
-            return `长按 ${key} 开启传送阵（${count} 处可选）${progress > 0 ? ` · ${Math.floor(progress * 100)}%` : ''}`;
-        }
         const name = this.ctx.state.marks.some((m) => m.id === id)
           ? `墨迹标记 ${id.slice(1)}`
           : this.ctx.cities.byId(id)?.name ?? '下一个祭坛';
@@ -593,7 +620,7 @@ export class SceneManager implements SceneApi, System {
         if (value === 0) locked = null;
       },
       activate: () => {
-        if (key === 'E' && (isGrand || this.travelDestinations(fromCity).filter((d) => !d.here && !d.lockedReason).length > 1)) {
+        if (key === 'E' && ((isGrand && continentGatesOf(this.ctx.wilderness).length > 1) || showPicker(choices()))) {
           this.veil.show(0);
           this.ctx.events.emit('travel:picker', { from: fromCity, atGate: isGrand });
           return;
@@ -608,6 +635,38 @@ export class SceneManager implements SceneApi, System {
     this.wild.clearArrival();
     this.transfer = null;
     this.veil.show(0);
+  }
+
+  private leaveFerry() {
+    this.releaseFerry?.();
+    this.releaseFerry=undefined;
+    this.ferry=undefined;
+  }
+
+  private leaveLight(at:FerryLamp) {
+    const {player,combat,events,interactions}=this.ctx;
+    this.ferry=at;
+    const ready=()=>this.ferry===at && !this.transfer && combat.alive && player.grounded && !player.resting &&
+      !player.gettingUp && !player.flying && !player.gliding && player.position.distanceTo(at.pos)<=FERRY_REACH;
+    let progress=0;
+    this.releaseFerry=interactions.add({
+      scene:'wild',pos:at.pos,radius:FERRY_REACH,holdSeconds:.9,canHold:ready,
+      label:()=>this.transfer?null:'长按 E 在渡灯换乘'+(progress?' · '+Math.floor(100*progress)+'%':''),
+      onHold:v=>{progress=v;},
+      activate:()=>{if(ready())events.emit('travel:picker',{atGate:true,from:at.city});},
+    });
+  }
+
+  private approachGate(scan:GateLanding){
+    return scan.advance(this.ctx.wilderness,this.wild.physics,(x,z)=>{
+      // Pin all neighbouring chunks within sight too. A threat can be on
+      // the other side of a streaming seam, just steps from the landing.
+      let ready=this.prepareLanding(x,z);
+      const r=ARRIVAL_CLEARANCE;
+      for(const dx of [-r,r])for(const dz of [-r,r])
+        if(!this.wild.prepareArrival(x+dx,z+dz))ready=false;
+      return ready;
+    },p=>openRoad(this.ctx,this.wild.physics,p));
   }
 
   private updateTravel(dt: number): void {
@@ -629,12 +688,21 @@ export class SceneManager implements SceneApi, System {
       // Re-evaluate the target on every step: a friend can move or leave mid-transfer.
       const previous = t.town;
       t.town = undefined;
-      const target = t.near ? this.friendDestination(t.near) : this.destination(t.id);
+      const gate = !t.near && continentGateById(this.ctx.wilderness,t.id);
+      if(gate && !t.approach && opposingGate(this.ctx.state,t.id)){
+        const layout=this.arrivalLayout(gate.entrance);
+        if(!layout)return;
+        t.approach=new GateLanding(layout);
+      }
+      const ferry=t.approach ? this.approachGate(t.approach):undefined;
+      const target = t.approach ? ferry : t.near ? this.friendDestination(t.near) : this.destination(t.id);
       if (target === undefined) return;
       if (!target) {
         this.cancelTravel();
-        if (t.near) this.ctx.events.emit('toast', {
-          text: t.fixed ? '附近没有安全落脚点，请选择平坦陆地' : '无法传送：伙伴状态已变化，或附近没有安全落脚点',
+        if (t.approach) this.ctx.events.emit('toast',{text:'城外暂时找不到平静的落脚点，渡灯把你留在了原地。'});
+        else if (t.near) this.ctx.events.emit('toast', {
+          text: t.source === 'well' ? '井灯的倒影散了。站稳后再看两村的归属。' :
+            t.fixed ? '附近没有安全落脚点，请选择平坦陆地' : '无法传送：伙伴状态已变化，或附近没有安全落脚点',
         });
         return;
       }
@@ -642,13 +710,23 @@ export class SceneManager implements SceneApi, System {
       if (t.town !== previous || !t.focus || t.focus.distanceToSquared(target.pos) > 4) t.detailed = false;
       t.focus = target.pos;
       if (!ready || t.time < 0.5 || (t.town && t.town !== this.city && !t.detailed)) return;
-      if (t.near) this.ctx.player.flying = false;
+      // Even an allied gate can be under attack. Divert before placement.
+      if(gate && !ferry && strongholdThreats(this.ctx,this.wild.physics,target.pos,!!this.ctx.state.infectedAt,24).count) {
+        const layout=this.arrivalLayout(gate.entrance);
+        if(layout)t.approach=new GateLanding(layout);
+        return;
+      }
+      if (t.near || gate) this.ctx.player.flying = false;
       this.wild.clearArrival();
       t.town = undefined;
+      this.leaveFerry();
       this.place(target);
+      if(ferry)this.leaveLight(ferry);
       t.placed = true;
       t.time = 0.5;
-      this.ctx.events.emit('title', { text: target.name });
+      if(gate)this.ctx.events.emit('gate:arrived',{city:gate.id,name:target.name,outside:!!ferry});
+      this.ctx.events.emit('title', { text: target.name+(ferry?'外':''),
+        ...(ferry?{sub:'城中有守卫 · 渡灯可换乘，走远后熄灭'}:{}) });
     }
     if (t.time >= 1.15) this.cancelTravel();
   }
@@ -685,15 +763,16 @@ export class SceneManager implements SceneApi, System {
     this.ctx.events.emit('scene:entered', { ref: this.wild.ref, name: this.wild.name });
   }
 
-  /** Just outside a town's main gate, facing it. */
+  /** Outside on the nearest clear approach, facing back into town. */
   private outsideOf(l: CityLayout): { pos: THREE.Vector3; yaw: number } {
-    const g = l.gates.find((x) => x.main) ?? l.gates[0]!;
-    const x = l.ox + (g.ix + 0.5) * l.cell - DX[g.dir]! * OUTSIDE_GATE;
-    const z = l.oz + (g.iz + 0.5) * l.cell - DZ[g.dir]! * OUTSIDE_GATE;
-    return {
-      pos: new THREE.Vector3(x, this.ctx.wilderness.heightAt(x, z) + 0.05, z),
-      yaw: Math.atan2(-DX[g.dir]!, -DZ[g.dir]!),
-    };
+    const { player, wilderness } = this.ctx;
+    const r = player.walkingRadius ?? TUNING.player.halfWidth;
+    const { physics } = this.wild;
+    const point = outsideGate(l, player.position, wilderness.heightAt, (x,y,z) =>
+      !wilderness.townAt(x,z) && !physics.query(
+        { x:x-r, y:y+.05, z:z-r }, { x:x+r, y:y+TUNING.player.height, z:z+r },
+      ).some(box => box.data.tag !== 'walk-surface'));
+    return { pos: groundedArrival(physics, new THREE.Vector3(point.x, point.y, point.z)), yaw:point.yaw };
   }
 
   get startupCharactersReady(): boolean {
@@ -718,6 +797,7 @@ export class SceneManager implements SceneApi, System {
       return;
     }
     this.updateTravel(dt);
+    if(this.ferry && this.ctx.player.position.distanceTo(this.ferry.pos)>FERRY_FADE)this.leaveFerry();
     this.wild.update(dt);
     this.stream();
     this.follow();
@@ -750,6 +830,7 @@ export class SceneManager implements SceneApi, System {
 
   dispose(): void {
     this.stopTravel();
+    this.leaveFerry();
     this.veil.dispose();
     this.transfer = null;
     this.city = null;

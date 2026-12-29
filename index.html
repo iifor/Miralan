@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="./src/systems/dungeon/dungeon.css" />
     <link rel="stylesheet" href="./src/shell/startup.css" />
     <link rel="preload" href="/ui/loading/village.webp" as="image" fetchpriority="high" />
+    <link rel="preload" href="/ui/river-overlook.webp" as="image" fetchpriority="low" />
     <!-- Calligraphic titles and handwritten labels, from our own server (tools/build_fonts.py). -->
     <link rel="preload" href="./src/shell/fonts/ma-shan-zheng-boot.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="./src/shell/fonts/zcool-xiaowei-boot.woff2" as="font" type="font/woff2" crossorigin />
@@ -28,10 +29,7 @@
       </div>
       <section id="startup" data-phase="ink" aria-labelledby="startup-title" aria-busy="true">
         <div class="startup-landscape" aria-hidden="true">
-          <svg class="startup-hills" viewBox="0 0 1440 480" preserveAspectRatio="none">
-            <path fill="#96bfba" d="M0 380Q108 330 210 361T460 282L574 303Q640 244 705 247L830 159 884 177 960 121 1045 193 1101 158 1209 217 1314 140 1440 192V480H0Z"/>
-            <path fill="#639a95" d="M0 446Q260 403 421 415T721 322Q772 274 849 291L947 218 1035 261 1140 201 1184 213 1282 149 1365 87 1440 119V480H0Z"/>
-          </svg>
+          <div class="startup-hills"></div>
           <svg class="startup-birds" viewBox="0 0 160 70" fill="#365653">
             <path id="swift" d="M0 2Q12 1 17 7Q22 0 36 0Q24 2 17 12Q10 4 0 2"/>
             <use href="#swift" transform="translate(45 29) scale(.74) rotate(-10)"/>

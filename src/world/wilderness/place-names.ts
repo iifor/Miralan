@@ -2,7 +2,7 @@
 import { BIOMES } from '@/content/biomes';
 import { hashAt } from '../math/hash';
 import { type Entrance, type Wilderness } from './generator';
-import { isGrandHubCity } from '../planet/continent-gates';
+import { hasGrandGate } from '../planet/continent-gates';
 import { aridityAt, treelineAt, waterKindAt } from './ecology-rules';
 
 export interface WildernessPlace {
@@ -66,12 +66,18 @@ export function townSubtitle(
   e: Entrance,
   peaceful: boolean,
   completed: boolean,
+  observing = false,
 ): string {
   const h = hashAt(w.seed, 'town-sub', e.seed);
   const region = w.planet?.region(e.x, e.z)?.name;
-  const grand = isGrandHubCity(e.chunks);
+  const grand = hasGrandGate(w, e.cityId, e.chunks);
   const kind = settlementKind(peaceful, completed);
   const hub = grand ? `${region ?? '弥澜'}大城 · ` : '';
+  if (observing) {
+    if (kind === 'ink') return hub + pick(['屋瓦染墨', '街巷无声', '青烟散尽', '水色如墨'], h);
+    if (kind === 'returned') return hub + pick(TOWN_SUBS.returned, h);
+    if (grand) return hub + '高柱成环';
+  }
   if (kind === 'ink') return `${hub}玄墨 · ${pick(TOWN_SUBS.ink, h)}`;
   if (kind === 'returned') return `${hub}明澜 · ${pick(TOWN_SUBS.returned, h)}${grand ? '（跨洲传送阵）' : ''}`;
   if (grand) return `${hub}明澜村落 · 跨洲传送阵`;
@@ -80,10 +86,11 @@ export function townSubtitle(
   const shore = w.planet?.shore(e.x, e.z) ?? Infinity;
   // Named for where the town actually stands, not for its continent's theme: a 落灯 town a
   // hundred kilometres inland is no fishing harbour, and a 枕岚 valley town is not a snow village.
-  if (arid >= 0.4 || region === '赭泉') return '明澜 · ' + pick(TOWN_SUBS.desert, h);
-  if (y > treelineAt(w, e.x, e.z) - 18) return '明澜 · ' + pick(TOWN_SUBS.alpine, h);
-  if (shore < 260) return '明澜 · ' + pick(TOWN_SUBS.coast, h);
-  return '明澜 · ' + pick(TOWN_SUBS.valley, h);
+  const prefix = observing ? '' : '明澜 · ';
+  if (arid >= 0.4 || region === '赭泉') return prefix + pick(TOWN_SUBS.desert, h);
+  if (y > treelineAt(w, e.x, e.z) - 18) return prefix + pick(TOWN_SUBS.alpine, h);
+  if (shore < 260) return prefix + pick(TOWN_SUBS.coast, h);
+  return prefix + pick(TOWN_SUBS.valley, h);
 }
 
 /** Named wilderness region at (x, z), stable across 480 m cells so names don't flicker while walking. */

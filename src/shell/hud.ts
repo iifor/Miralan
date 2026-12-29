@@ -47,7 +47,7 @@ const escapeHtml = (text: string): string =>
 
 /** "E 采集" and "按住 E 修复" name a key at the start of the line: draw it as a keycap. */
 export const keycaps = (text: string): string =>
-  escapeHtml(text).replace(/^((?:按住|长按|按) ?)?([A-Z])(?=[ 　·])\s*(?:· )?/gm,
+  escapeHtml(text).replace(/^((?:按住|长按|按) ?)?(Enter|[A-Z])(?=[ 　·])\s*(?:· )?/gm,
     (_, hold = '', key: string) => `${hold}<kbd>${key}</kbd> `);
 
 export class Hud implements System {
@@ -58,6 +58,7 @@ export class Hud implements System {
     | 'friend'
     | 'res'
     | 'goal'
+    | 'bearing'
     | 'hp'
     | 'hpFill'
     | 'hpText'
@@ -90,6 +91,7 @@ export class Hud implements System {
   private resUntil = 0;
   private slotsUntil = 0;
   private nextSyncAt = -Infinity;
+  private dusk = false;
   private lastScene: unknown = null;
   private lastFocused: unknown = null;
   private lastHp = NaN;
@@ -120,7 +122,7 @@ export class Hud implements System {
     private readonly objectives: ObjectiveSystem,
   ) {
     root.innerHTML = `
-      <div class="hud-place"><b data-k="place"></b><div class="hud-res" data-k="res"></div><div class="hud-goal" data-k="goal"></div></div>
+      <div class="hud-place"><b data-k="place"></b>${objectives.field?'<span class="tj-access"><kbd>L</kbd> 手记</span>':''}<div class="hud-res" data-k="res"></div><div class="hud-goal"><span data-k="goal"></span><span data-k="bearing"></span></div></div>
       <div class="hud-friend" data-k="friend"></div>
       <div class="hud-lowhp" data-k="lowhp"></div>
       <div class="hud-hurt" data-k="hurt"></div>
@@ -138,6 +140,7 @@ export class Hud implements System {
       friend: q('friend'),
       res: q('res'),
       goal: q('goal'),
+      bearing: q('bearing'),
       hp: q('hp'),
       hpFill: q('hpFill'),
       hpText: q('hpText'),
@@ -171,13 +174,28 @@ export class Hud implements System {
     }));
     this.release.push(ctx.events.on('growth:level', ({ level }) => this.toast(`升到 ${level} 级`, 4)));
     this.release.push(
+      ctx.events.on('weapon:held', (held) => {
+        for (const tip of this.el.toasts.querySelectorAll('[data-weapon]')) tip.remove();
+        const w = held && WEAPONS.find((def) => def.key === held.key);
+        if (!w) return;
+        const alt = w.key === 'sniper' ? '按住右键瞄准' : w.magazine ? '右键装填' : '';
+        if (lesson('weapon-use')) {
+          this.toast(['左键攻击', alt, 'Q / R 切换灵器'].filter(Boolean).join(' · '), 5, w.key);
+        }
+        if (lesson(`skill:${w.key}`)) this.toast(`G ${w.skill.name} · ${w.skill.help}`, 5, w.key);
+      }),
+    );
+    this.release.push(
       ctx.events.on('weapon:unlocked', ({ key }) => {
         const w = WEAPONS.find((x) => x.key === key);
         if (w) this.toast(`得到新武器：${w.name}`, 5);
       }),
     );
     this.release.push(
-      ctx.events.on('growth:points', ({ gained }) => this.toast(`获得 ${gained} 个属性点（Tab）`, 4)),
+      ctx.events.on('growth:points', ({ gained, source }) => {
+        if (source === 'realm') return; // The return gate announces both rewards together.
+        this.toast(ctx.state.observing || ctx.state.infectedAt ? `存下了 ${gained} 个属性点` : `获得 ${gained} 个属性点（Tab）`, 4);
+      }),
     );
     this.release.push(
       // hit marker: a cross round the crosshair; a bigger red one for a kill
@@ -215,12 +233,13 @@ export class Hud implements System {
     setTimeout(() => el.classList.remove(cls), ms);
   }
 
-  toast(text: string, seconds = 2.5): void {
+  toast(text: string, seconds = 2.5, weapon?: string): void {
     const box = this.el.toasts;
     // the same message twice in a row says nothing new
     for (const c of box.children) if (c.textContent === text) return;
     while (box.children.length >= MAX_TOASTS) box.firstElementChild?.remove();
     const t = document.createElement('div');
+    if (weapon) t.dataset.weapon = weapon;
     t.textContent = text;
     box.append(t);
     setTimeout(() => t.remove(), seconds * 1000);
@@ -260,7 +279,7 @@ export class Hud implements System {
       if (attack || input.pressed('interact')) this.travellerHintUntil = t + 4;
     }
     const show = active && !interactions.focused && t < this.travellerHintUntil;
-    this.set('travellerHint', this.el.travellerHint, show ? '按 J 选择身份，加入明澜或玄墨' : '');
+    this.set('travellerHint', this.el.travellerHint, show ? 'J 选择身份　·　L 翻开听潮手记' : '');
   }
 
   /** Show or hide an element with the HUD's fade (only touching the DOM on a change). */
@@ -329,6 +348,11 @@ export class Hud implements System {
       windups.has(this.ctx);
     if (!urgent && t < this.nextSyncAt) return;
     this.nextSyncAt = t + 1 / 15;
+    const dusk = this.ctx.renderer?.night > (this.dusk ? 0.38 : 0.48);
+    if (dusk !== this.dusk) {
+      this.dusk = dusk;
+      this.root.classList.toggle('dusk', dusk);
+    }
     this.lastScene = scene;
     this.lastFocused = focused;
     this.lastHp = hp;
@@ -342,8 +366,9 @@ export class Hud implements System {
     this.set('friend', this.el.friend, friend);
     this.shown('friend', this.el.friend, !!friend);
     const recall = t < this.recallUntil;
-    // A traveller has no J to recall the line with, so it stays up until they choose a side.
-    const goalOn = observing ? !!this.objectives.text : recall || t < this.goalUntil;
+    // J is reserved for choosing a role until the traveller joins a side.
+    const exploring = observing && !this.objectives.field?.book.lamp;
+    const goalOn = alive && !!this.objectives.text && (exploring || this.objectives.pinned || recall || t < this.goalUntil);
     // in the arena the quest can wait: the strip at the top says what matters
     const placeName = arena
       ? '竞技场'
@@ -375,8 +400,15 @@ export class Hud implements System {
     this.set('res', this.el.res, observing ? '' : recall ? `${summary} · ${inkText}` : this.resNews);
     const resOn = !observing && (recall || t < this.resUntil);
     this.shown('res', this.el.res, resOn);
-    this.set('goal', this.el.goal, this.objectives.text);
-    this.shown('goal', this.el.goal, goalOn && !arena);
+    // Keep the arrow, distance and unit together on a narrow screen.
+    const objective = this.objectives.text;
+    if (this.cache.get('objective') !== objective) {
+      this.cache.set('objective', objective);
+      const divider = objective.lastIndexOf('　');
+      this.set('goal', this.el.goal, divider < 0 ? objective : objective.slice(0, divider));
+      this.set('bearing', this.el.bearing, divider < 0 ? '' : objective.slice(divider + 1));
+    }
+    this.shown('goal', this.el.goal.parentElement!, goalOn && !arena);
     this.shown('place', this.el.place.parentElement!, goalOn || resOn);
     const pct = `${Math.round((hp / maxHp) * 100)}%`;
     if (this.cache.get('hp') !== pct) {
@@ -479,11 +511,19 @@ export class Hud implements System {
       const talk = focused.talk?.label();
       if (talk) promptText = promptText ? `${promptText}\n${talk}` : talk;
     }
+    const aside = !arena && !focused?.talk?.label() && this.objectives.field?.prompt;
+    const { retreat, awaitingRise } = this.ctx.combat;
+    this.el.prompt.classList.toggle('tj-prompt', !!awaitingRise || !!retreat || (!!aside && !promptText));
+    if (aside) promptText = promptText ? `${promptText}\n${aside}` : aside;
+    if (awaitingRise) promptText = retreat ? 'Enter · 原地再战\nY · 退到村门外' : 'Enter · 准备好再起身';
+    else if (retreat) promptText = retreat === 'chosen' ? '起身后退到村门外' :
+      alive ? 'Y · 趁保护还在，退到村门外' : 'Y · 退到村门外　不按则原地起身';
     this.setKeys('prompt', this.el.prompt, promptText);
   }
 
   dispose(): void {
     for (const r of this.release) r();
+    if (this.dusk) this.root.classList.remove('dusk');
     this.root.innerHTML = '';
   }
 }

@@ -173,12 +173,23 @@ export class Menu {
     private readonly actions: MenuActions,
   ) {}
 
+  private readonly returnFromPanel = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || event.repeat || event.isComposing || !this.visible) return;
+    if (this.screen === 'main' || this.screen === 'faction') return;
+    if (event.key !== 'Escape' && !(this.screen === 'pause' && event.code === 'KeyP')) return;
+    event.preventDefault();
+    if (this.screen === 'pause') this.act('play');
+    else if (this.screen === 'character' && this.npcPreview) this.act('player-preview');
+    else this.act('back');
+  };
+
   show(screen: Screen): void {
     this.stopPanel?.();
     this.stopPanel = null;
     if (screen === 'main' || screen === 'pause') this.back = screen;
     this.screen = screen;
     this.root.hidden = false;
+    window.addEventListener('keydown', this.returnFromPanel);
     this.root.classList.toggle('side', screen === 'character');
     this.root.dataset.screen = screen;
     if (screen === 'character') this.previewPlayer();
@@ -187,6 +198,7 @@ export class Menu {
   }
 
   hide(): void {
+    window.removeEventListener('keydown', this.returnFromPanel);
     this.cancelHold?.();
     this.stopPanel?.();
     this.stopPanel = null;
@@ -296,10 +308,11 @@ export class Menu {
     const mapButton = '<button data-a="planet">星球地图</button>';
     switch (this.screen) {
       case 'main':
-        body = `<h1 class="miralan-brand">弥澜</h1><span class="menu-wordmark">MIRALAN</span>
+        body = `<h1 class="miralan-brand">弥澜<span class="startup-seal" aria-hidden="true">澜</span></h1>
+          <span class="menu-wordmark" lang="en">MIRALAN</span>
           <p class="menu-tagline">一颗活着的星球，墨脉相连，万物生色。</p>
-          <button class="primary" data-a="play">${online ? '继续游戏' : profile ? `开始：${esc(summary)}` : '开始：先选一个角色'}</button>
-          ${profile ? `<button data-a="character">${who}</button>` : ''}
+          <button class="primary" data-a="play">${online || profile ? '继续游戏' : '开始旅程'}</button>
+          ${profile ? `<button data-a="character">${who}<small>${esc(summary)}</small></button>` : ''}
           ${net}
           <nav class="menu-grid" aria-label="更多玩法">
             ${online ? '<button data-a="friends">在线伙伴</button>' : '<button data-a="join">联机</button>'}
@@ -433,8 +446,8 @@ export class Menu {
           <label>音乐 <input type="range" data-s="music" min="0" max="1" step="0.05" value="${s.music}"><span>${pct(s.music)}</span></label>
           <label>音效 <input type="range" data-s="sfx" min="0" max="1" step="0.05" value="${s.sfx}"><span>${pct(s.sfx)}</span></label>
           <label>画质 <select data-s="quality"><option value="high"${s.quality === 'high' ? ' selected' : ''}>清晰</option><option value="low"${s.quality === 'low' ? ' selected' : ''}>流畅</option></select></label>
-          <label>时间流速 <select data-s="timeScale"${online ? ' disabled' : ''}>${TIME_SCALES.map((rate) => `<option value="${rate}"${rate === (online ? 1 : s.timeScale) ? ' selected' : ''}>${rate}×${rate === 1 ? '（正常）' : ''} · ${yearDuration(rate)}</option>`).join('')}</select></label>
-          <p class="hint">${online ? '联机时跟随服务器时间。' : '加快昼夜、天气和四季；移动、战斗与资源刷新保持原速。'}</p>
+          <label>时间流速 <select data-s="timeScale" aria-describedby="time-hint"${online ? ' disabled' : ''}>${TIME_SCALES.map((rate) => `<option value="${rate}"${rate === (online ? 1 : s.timeScale) ? ' selected' : ''}>${rate}×${rate === 1 ? '（正常）' : ''}</option>`).join('')}</select></label>
+          <p class="hint" id="time-hint">${online ? '联机时跟随服务器时间。' : `<b data-year aria-live="polite">${yearDuration(s.timeScale)}</b>。仅影响昼夜、天气和四季，移动、战斗与资源刷新保持原速。`}</p>
           <div class="menu-grid"><button data-a="reset">恢复默认</button><button data-a="back">返回</button></div>`;
         break;
       }
@@ -562,7 +575,7 @@ export class Menu {
               <button data-sheet="look" aria-pressed="${!actions && !showProfession}">${inkMode ? '图鉴' : '配色'}</button>
               <button data-sheet="motion" aria-pressed="${actions}">动作</button>
             </div>`}
-            <div class="picker-tools">
+            <div class="picker-tools" role="region" aria-label="角色详情" tabindex="0">
               <div data-motion-host ${actions ? '' : 'hidden'}></div>
               <div data-profession-host ${showProfession ? '' : 'hidden'}>${professions}</div>
               <div data-colors ${actions || showProfession ? 'hidden' : ''}>${npc ? '' : colors}</div>
@@ -585,7 +598,21 @@ export class Menu {
         this.root.querySelector('.picker-stage')!,
         this.root.querySelector('[data-motion-host]')!,
       );
-      this.root.querySelector('.picker-tools')!.scrollTop = toolsScroll;
+      this.stopPanel?.();
+      const tools = this.root.querySelector<HTMLElement>('.picker-tools')!;
+      tools.scrollTop = toolsScroll;
+      const updateEdge = () => {
+        tools.classList.toggle('more', tools.scrollHeight - tools.scrollTop - tools.clientHeight > 2);
+      };
+      const observer = new ResizeObserver(updateEdge);
+      observer.observe(tools);
+      for (const child of tools.children) observer.observe(child);
+      tools.onscroll = updateEdge;
+      updateEdge();
+      this.stopPanel = () => {
+        observer.disconnect();
+        tools.onscroll = null;
+      };
     }
     const characterList = this.root.querySelector('.chars');
     if (characterList) characterList.scrollTop = characterScroll;
@@ -816,8 +843,11 @@ export class Menu {
         const s = { ...this.actions.settings() };
         const key = el.dataset.s as keyof Settings;
         if (key === 'quality') s.quality = el.value === 'low' ? 'low' : 'high';
-        else if (key === 'timeScale') s.timeScale = validTimeScale(Number(el.value));
-        else s[key] = Number(el.value);
+        else if (key === 'timeScale') {
+          s.timeScale = validTimeScale(Number(el.value));
+          const year = body.querySelector('[data-year]');
+          if (year) year.textContent = yearDuration(s.timeScale);
+        } else s[key] = Number(el.value);
         this.actions.applySettings(s);
         const label = el.nextElementSibling;
         if (label && key !== 'quality')

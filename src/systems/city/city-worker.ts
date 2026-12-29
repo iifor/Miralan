@@ -14,6 +14,7 @@ import { planOuting, type Neighbourhood, type Outing, type OutingRequest } from 
 
 export interface CityJob {
   readonly aerial?: boolean;
+  readonly nameOnly?: boolean;
   readonly town: Entrance;
   /** The world's seed: the town is laid out on the land, which the worker works out itself. */
   readonly worldSeed: number;
@@ -36,6 +37,7 @@ const recent = new Map<string, { layout: CityLayout; area?: Neighbourhood }>();
 
 /** Layout is sent once, before geometry, and is not cloned again with the finished city. */
 export type CityResult =
+  | { readonly cityId: string; readonly name: string; readonly layout?: never; readonly built?: never }
   | { readonly cityId: string; readonly aerial: GeometryData; readonly layout?: never; readonly built?: never }
   | { readonly cityId: string; readonly batch: number; readonly outings: Outing[]; readonly layout?: never; readonly built?: never }
   | { readonly cityId: string; readonly layout: CityLayout; readonly built?: never }
@@ -72,6 +74,11 @@ self.addEventListener('message', (event: MessageEvent<CityJob | OutingBatch>) =>
     recent.clear();
     wilderness = createWilderness(worldSeed, legacyTowns, terrainVersion, circumference);
   }
+  if (event.data.nameOnly) {
+    const { name } = recent.get(town.cityId)?.layout ?? townLayout(town, wilderness);
+    (self as unknown as Worker).postMessage({ cityId: town.cityId, name } satisfies CityResult);
+    return;
+  }
   if (event.data.aerial) {
     const layout = recent.get(town.cityId)?.layout ?? townLayout(town, wilderness);
     const { data, transfer } = geometryData(buildAerialTown(layout));
@@ -97,7 +104,7 @@ self.addEventListener('message', (event: MessageEvent<CityJob | OutingBatch>) =>
   const tiles = buildCity(layout, {
     addBox: (group, min, max, data = {}, yaw = 0) =>
       boxes.push({ group, min: { ...min }, max: { ...max }, data, yaw }),
-  }, true).map((t, i) => {
+  }, true, wilderness.heightAt).map((t, i) => {
     const origin = {
       x: layout.ox + ((i % layout.chunks) + 0.5) * per,
       z: layout.oz + (Math.floor(i / layout.chunks) + 0.5) * per,

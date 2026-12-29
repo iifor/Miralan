@@ -111,7 +111,7 @@ const OK: PatchResult = { ok: true };
 
 function observerAction(patch: Patch): boolean {
   switch (patch.kind) {
-    case 'baptize': case 'enterInkWell': case 'chooseFaction': case 'claimRealm':
+    case 'baptize': case 'enterInkWell': case 'chooseFaction': case 'claimRealm': case 'discover':
     case 'occupyWild': case 'overrun': case 'residentArrived':
     case 'captureVillage': case 'rescueInvader': case 'replenishNpc':
     case 'startCounterattack': case 'finishCounterattack':
@@ -137,6 +137,10 @@ export function applyPatch(state: WorldState, patch: Patch, ctx: PatchContext): 
   if (state.observing && !observerAction(patch)) return fail('请先在村庄祭坛或野外墨泉选择阵营');
   const r = applyRules(state, patch, ctx);
   if (r.ok) {
+    // Ruin XP and other people's cleansed springs must not complete the combat lesson.
+    if (patch.kind === 'cleanse' || ((patch.kind === 'hunt' || patch.kind === 'defeat' ||
+        patch.kind === 'defeatAltarGuard') && !patch.npc))
+      state.growth.fought = true;
     const id = fallenId(patch);
     if (id && patch.fall) {
       const old = state.inkPools.get(id);

@@ -39,6 +39,9 @@ importers:
       '@types/ws':
         specifier: 8.5.13
         version: 8.5.13
+      meshoptimizer:
+        specifier: 0.18.1
+        version: 0.18.1
       prettier:
         specifier: 3.9.6
         version: 3.9.6

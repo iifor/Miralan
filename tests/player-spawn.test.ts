@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest';
+import { Vector3 } from 'three';
 import { TUNING } from '@/content/tuning';
+import { makeBody, PhysicsWorld } from '@/engine/physics/world';
+import { addTrunk } from '@/systems/wilderness/build-chunk';
+import { generateWildChunk } from '@/world/wilderness/chunk';
 import { chartAt } from '@/world/planet/surface';
 import { startsPeaceful } from '@/world/city/origin';
 import { bearing } from '@/world/objectives';
@@ -8,6 +12,35 @@ import { choosePlayerSpawn } from '@/world/wilderness/player-spawn';
 import { SPAWN_CENTER } from '@/world/wilderness/spawn-circle';
 
 const clear = () => true;
+
+it.each([[42, 520836346], [4242, 12]])('clears the opening view of real trunks in world %i for player %i', (worldSeed, seed) => {
+  const world = createWilderness(worldSeed);
+  const first = choosePlayerSpawn(world, seed, clear);
+  const size = TUNING.world.chunkSize;
+  const cx = Math.floor(first.x / size), cz = Math.floor(first.z / size);
+  const physics = new PhysicsWorld();
+  for (const t of generateWildChunk(world, cx, cz).trees) addTrunk(physics, 'trees', t);
+  const probe = makeBody(new Vector3(), 1, 2.8);
+  const blocked = (x: number, y: number, z: number, halfWidth: number) => {
+    probe.pos.set(x, y, z);
+    probe.halfW = halfWidth;
+    return physics.overlapsBody(probe);
+  };
+  const obscured = (p: typeof first) => [-4, -1, 2, 5, 9, 14].some((d) =>
+    blocked(p.x - Math.sin(p.yaw) * d, p.y + 0.4, p.z - Math.cos(p.yaw) * d, 2));
+  const next = choosePlayerSpawn(world, seed, clear, undefined, blocked);
+  expect(obscured(first)).toBe(true);
+  expect(obscured(next)).toBe(false);
+  expect(Math.hypot(next.x - first.x, next.z - first.z)).toBeLessThanOrEqual(26);
+  const closest = (p: typeof first) => world.entrancesNear(p.x, p.z, 2)
+    .sort((a, b) => townDistance(a, p.x, p.z) - townDistance(b, p.x, p.z))[0]?.cityId;
+  expect(closest(next)).toBe(closest(first));
+  expect(Math.floor(next.x / size)).toBe(cx);
+  expect(Math.floor(next.z / size)).toBe(cz);
+  expect(Math.cos(next.yaw - first.yaw)).toBeGreaterThan(0.99);
+  expect(choosePlayerSpawn(world, seed, clear, undefined, blocked)).toEqual(next);
+  expect(choosePlayerSpawn(world, seed, clear, undefined, () => true)).toEqual(first);
+});
 
 it('lands every player on 洄禾 outside a Minglan village, facing it, on walkable dry terrain', () => {
   const world = createWilderness(4242);

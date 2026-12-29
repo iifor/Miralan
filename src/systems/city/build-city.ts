@@ -18,6 +18,7 @@ import { buildBoundarySteps } from './build-boundary';
 import { villageGroundEdge } from '@/world/city/outline';
 import { villageFields } from '@/world/city/fields';
 import { buildField } from './build-field';
+import { bridgeLanding, gateMouth } from '@/world/city/bridge';
 
 /** Where buildCity puts colliders: a PhysicsWorld, or a recorder in the city worker. */
 export interface ColliderSink {
@@ -62,11 +63,14 @@ const FENCE = { height: 0.95, post: 1.1, gate: 1.3 } as const;
 const STEP = { rise: 0.3, tread: 0.55 } as const;
 
 /** A box turned about +y (its own +z along `angle`), in one colour. */
-function turnedSolid(g: GeometryBuilder, at: Vec3Like, angle: number, half: Vec3Like, tint: number): void {
+function turnedSolid(g: GeometryBuilder, at: Vec3Like, angle: number, half: Vec3Like, tint: number, grade = 0): void {
   const b = new GeometryBuilder();
   const all = { px: tint, nx: tint, py: tint, ny: tint, pz: tint, nz: tint };
   b.box({ x: -half.x, y: -half.y, z: -half.z }, { x: half.x, y: half.y, z: half.z }, all);
-  g.append(b, new THREE.Matrix4().makeRotationY(angle).setPosition(at.x, at.y, at.z));
+  const transform = new THREE.Matrix4().makeRotationY(angle).setPosition(at.x, at.y, at.z);
+  // Lift the local +Z end without tilting the vertical joints between segments.
+  transform.elements[9] = grade;
+  g.append(b, transform);
 }
 
 /** A quad of four corners in order round it, wound to face up whichever way they go round. */
@@ -80,7 +84,9 @@ function upQuad(
 ): void {
   const [a, b, c, d] = q;
   for (const p of q) paving.push(p.x, p.y, p.z);
-  const cross = (b.x - a.x) * (d.z - a.z) - (b.z - a.z) * (d.x - a.x);
+  // In the well plaza's inner fan, a and d are the SAME centre point.
+  // The diagonals retain the winding even when one edge is degenerate.
+  const cross = (c.x - a.x) * (d.z - b.z) - (c.z - a.z) * (d.x - b.x);
   if (cross > 0) g.quadSmooth(a, d, c, b, [normals[0], normals[3], normals[2], normals[1]], tint);
   else g.quadSmooth(a, b, c, d, normals, tint);
   if (edge) g.pathEdge(cross > 0 ? [edge[0], edge[3], edge[2], edge[1]] : edge);
@@ -96,8 +102,9 @@ export interface CityTile {
 
 /** A town's geometry, a tile per district, so the camera and the sun's shadow camera draw only
  * the tiles they see. Colliders go to `physics` once. */
-export function buildCity(city: CityLayout, physics: ColliderSink, streamed = false): CityTile[] {
-  const steps = buildCitySteps(city, physics, streamed);
+type TerrainHeight = (x: number, z: number) => number;
+export function buildCity(city: CityLayout, physics: ColliderSink, streamed = false, terrain?: TerrainHeight): CityTile[] {
+  const steps = buildCitySteps(city, physics, streamed, terrain);
   for (;;) {
     const next = steps.next();
     if (next.done) return next.value;
@@ -110,6 +117,7 @@ export function* buildCitySteps(
   city: CityLayout,
   physics: ColliderSink,
   streamed = false,
+  terrain?: TerrainHeight,
 ): Generator<void, CityTile[], void> {
   const group = cityGroup(city.id);
   const { n, cell, groundOf, ox, oz, heights, chunks } = city;
@@ -191,7 +199,8 @@ export function* buildCitySteps(
   // the square: a disc of flagstones
   const sq = city.square;
   const sqTile = tileAt(sq.x, sq.z).base;
-  const rim = 28;
+  const rim = 40;
+  const rings = Math.max(2, Math.ceil(sq.r / 1.2));
   for (let k = 0; k < rim; k++) {
     const a0 = (k / rim) * Math.PI * 2;
     const a1 = ((k + 1) / rim) * Math.PI * 2;
@@ -200,10 +209,8 @@ export function* buildCitySteps(
       const z = sq.z + Math.sin(a) * r;
       return { x, y: ground(x, z) + LIFT.square, z };
     };
-    for (const [r0, r1] of [
-      [0, sq.r / 2],
-      [sq.r / 2, sq.r],
-    ] as const) {
+    for (let j = 0; j < rings; j++) {
+      const r0 = sq.r * j / rings, r1 = sq.r * (j + 1) / rings;
       upQuad(
         tileAt(sq.x, sq.z).paving,
         sqTile,
@@ -227,12 +234,28 @@ export function* buildCitySteps(
         pts.push({ x: a.x + ((b.x - a.x) * j) / steps, z: a.z + ((b.z - a.z) * j) / steps });
     }
     pts.push(st.points[st.points.length - 1]!);
+    const start = pts[0]!;
+    let outerRows = 0;
+    if (terrain && st.cls === ROAD_MAIN && ground(start.x, start.z) < WET) {
+      const index = city.gates.findIndex((_, i) => {
+        const mouth = gateMouth(city, i);
+        return Math.hypot(start.x - mouth.x, start.z - mouth.z) < 0.01;
+      });
+      const bank = index >= 0 && bridgeLanding(city, index, terrain);
+      if (bank) {
+        const dx = bank.x - start.x, dz = bank.z - start.z;
+        outerRows = Math.ceil(Math.hypot(dx, dz) / STRIP_STEP);
+        for (let j = 1; j <= outerRows; j++) {
+          pts.unshift({ x: start.x + dx * j / outerRows, z: start.z + dz * j / outerRows });
+        }
+      }
+    }
     const lift = LIFT[st.cls];
     const tint = st.cls === ROAD_MAIN ? color('stone') : color('sand');
     // where the street meets the river it goes over on a bridge: rows over the water stand
     // on a deck arching from bank to bank instead of on the ground
     const deck = bridgeDeck(
-      pts.map((p) => ground(p.x, p.z)),
+      pts.map((p, i) => i < outerRows && terrain ? terrain(p.x, p.z) : ground(p.x, p.z)),
       pts,
       lift,
     );
@@ -469,7 +492,7 @@ function buildHouse(
 /**
  * Deck heights for the stretch of a street over water, by row: undefined where the street is
  * on the ground. A bridge runs from the last dry row before the water to the first after it,
- * level with the banks, at least `clearance` over the water, arching a little over a long span.
+ * joining the banks at street height, with extra clearance and a gentle arch midstream.
  */
 function bridgeDeck(
   grounds: readonly number[],
@@ -494,7 +517,11 @@ function bridgeDeck(
       if (k > a) walked += Math.hypot(pts[k]!.x - pts[k - 1]!.x, pts[k]!.z - pts[k - 1]!.z);
       const t = length > 0 ? walked / length : 0;
       const level = ya + (yb - ya) * t;
-      deck[k] = Math.max(level, WATER_LEVEL + BRIDGE.clearance) + arch * Math.sin(Math.PI * t);
+      // A bank can be just 20 cm above water. Building the full clearance
+      // into the first row would already use up a whole walking step.
+      const fromBank = Math.min(walked, length - walked);
+      const clearance = Math.min(BRIDGE.clearance, 0.32 + 0.15 * fromBank);
+      deck[k] = Math.max(level, WATER_LEVEL + clearance) + arch * Math.sin(Math.PI * t);
     }
     i = j;
   }
@@ -539,6 +566,7 @@ function buildBridge(
     const ya = deck[k]!;
     const yb = deck[k + 1]!;
     const top = Math.max(ya, yb);
+    const grade = (yb - ya) / len;
     const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
     const g = tileAt(mid.x, mid.z).base;
     // the deck's body under the paving: its stone sides show from the river
@@ -548,15 +576,24 @@ function buildBridge(
       angle,
       { x: half + 0.15, y: BRIDGE.deck / 2, z: len / 2 + 0.05 },
       stone,
+      grade,
     );
-    turnedCollider(
-      physics,
-      group,
-      { x: mid.x, z: mid.z, angle, hx: half, hz: len / 2 + 0.05 },
-      Math.min(ya, yb) - BRIDGE.deck,
-      top,
-      { tag: 'walk-surface' },
-    );
+    // A single box at the high end of a slope makes an invisible wall at
+    // the low end. Step in both directions within 8 cm of the drawn surface.
+    const steps = Math.max(1, Math.ceil(Math.abs(yb - ya) / 0.16));
+    for (let j = 0; j < steps; j++) {
+      const t = (j + 0.5) / steps;
+      const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+      const y = ya + (yb - ya) * t;
+      turnedCollider(
+        physics,
+        group,
+        { x, z, angle, hx: half, hz: len / (2 * steps) + 0.01 },
+        y - BRIDGE.deck,
+        y,
+        { tag: 'walk-surface' },
+      );
+    }
     // railings on both sides: a post per segment and a rail along the top
     const c = Math.cos(angle);
     const s = Math.sin(angle);
@@ -575,6 +612,14 @@ function buildBridge(
         { x: mid.x + ex, y: (ya + yb) / 2 + BRIDGE.rail - 0.05, z: mid.z + ez },
         angle,
         { x: 0.06, y: 0.05, z: len / 2 + 0.04 },
+        wood,
+        grade,
+      );
+      if (k + 1 === last) turnedSolid(
+        g,
+        { x: b.x + ex, y: yb + BRIDGE.rail / 2, z: b.z + ez },
+        angle,
+        { x: 0.08, y: BRIDGE.rail / 2, z: 0.08 },
         wood,
       );
       turnedCollider(

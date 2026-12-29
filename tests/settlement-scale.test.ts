@@ -47,11 +47,28 @@ describe('settlement population follows its size, not its house count', () => {
 });
 
 describe('ruins fit their site in new worlds', () => {
-  it('an old bridge stands by water, a hill shrine on a rise; old worlds keep their picks', () => {
-    const w = createWilderness(4242);
+  // v9 changed the template only. v10+ also move towns and their exclusion zones.
+  it('keeps the exact v8 sites when switching to site-specific templates in v9', () => {
+    const w = createWilderness(4242, undefined, 9);
     const old = createWilderness(4242, undefined, 8);
-    const kinds = new Map<string, number>();
     let changed = 0;
+    for (let gx = -12; gx <= 12; gx++)
+      for (let gz = -12; gz <= 12; gz++) {
+        const r = ruinInCell(w, gx, gz);
+        const before = ruinInCell(old, gx, gz);
+        if (!r) {
+          expect(before).toBeNull();
+          continue;
+        }
+        expect(before && { x: before.x, z: before.z, id: before.id }).toEqual({ x: r.x, z: r.z, id: r.id });
+        if (before!.template !== r.template) changed++;
+      }
+    expect(changed).toBeGreaterThan(0);
+  });
+
+  it('puts ruined bridges by water in current worlds', () => {
+    const w = createWilderness(4242);
+    const kinds = new Map<string, number>();
     for (let gx = -12; gx <= 12; gx++)
       for (let gz = -12; gz <= 12; gz++) {
         const r = ruinInCell(w, gx, gz);
@@ -64,11 +81,8 @@ describe('ruins fit their site in new worlds', () => {
             water ||= w.terrainHeightAt(r.x + Math.cos(k * Math.PI / 4) * d, r.z + Math.sin(k * Math.PI / 4) * d) <= WATER_LEVEL;
           expect(water).toBe(true);
         }
-        const before = ruinInCell(old, gx, gz);
-        expect(before && { x: before.x, z: before.z, id: before.id }).toEqual({ x: r.x, z: r.z, id: r.id });
-        if (before!.template !== r.template) changed++;
       }
-    expect(changed).toBeGreaterThan(0);
+    expect(kinds.get('bridge')).toBeGreaterThan(0);
     expect(kinds.size).toBeGreaterThanOrEqual(3);
   });
 

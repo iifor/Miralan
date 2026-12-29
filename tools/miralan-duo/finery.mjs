@@ -1,4 +1,5 @@
 import { sin, cos, PI, clamp, mix, sides } from './forms.mjs';
+import { loom } from './silk-and-jade.mjs';
 
 // The overpanel, welt and piping share one cloth surface so that all
 // three follow the same thigh and waist weights as the underlying hem.
@@ -91,31 +92,22 @@ export function addFinery(g, f, rim, hem, torso) {
   const band = (s, a, t) => {
     const h = mix(1.265, (f ? 1.438 : 1.402) + 0.053 * s * sin(a + 0.18) - 0.017 * cos(2 * a), t);
     const k = clamp((h - 1.304) / 0.153);
-    const w = mix(0.328, 0.325, k) + s * 0.008;
+    const w = mix(.335, .325, k) + s * .006;
     return [
       w * sin(a),
       h,
-      (mix(0.247, 0.252, k) + 0.007 * s) * cos(a) - 0.022,
-      0.92 - 0.84 * t,
-      0.5 + Math.asin(sin(a)) / PI,
+      (mix(.254,.252, k) + .006 * s) * cos(a) - 0.022,
     ];
   };
   for (const s of sides) {
     const layer = (key, kind, low, high, depth) =>
       g.surface(kind, () =>
-        g.skin(
-          key,
-          torso,
-          5,
-          64,
-          (j, a) => {
-            const p = band(s, a, mix(low, high, j / 4));
-            p[0] += sin(a) * depth;
-            p[2] += cos(a) * depth;
-            return p;
-          },
-          false,
-        ),
+        loom(g, key, 5, 64, 8, (j, a) => {
+          const p = band(s, a, mix(low, high, j / 4));
+          p[0] += sin(a) * depth;
+          p[2] += cos(a) * depth;
+          return p;
+        }, torso),
       );
     layer(f ? (s > 0 ? 'wine' : 'coral') : s > 0 ? 'tide' : 'teal', 'jacquard', 0, 1, 0);
     layer('gold', 'gilt', 0.941, 1, 0.004);
@@ -136,6 +128,47 @@ export function addFinery(g, f, rim, hem, torso) {
   }
 }
 
+// Rolled leather around the wrist with a jacquard face and a jade stud.
+// Every edge of the binding sits on its neighbour's ring, including the
+// turned-in ends, so that steep grazing views show the lining.
+export function bracer(g, f, s, lower) {
+  g.part('Bracers');
+  const profile = [
+    [1.028, 0.092], [1.017, 0.122], [1.028, 0.128],
+    [1.039, 0.13], [1.047, 0.133], [1.055, 0.13],
+    [1.061, 0.126], [1.098, 0.119], [1.151, 0.109], [1.176, 0.105],
+    [1.182, 0.108], [1.191, 0.109], [1.196, 0.106],
+    [1.21, 0.102], [1.232, 0.101], [1.236, 0.103],
+    [1.244, 0.102], [1.249, 0.098], [1.251, 0.076], [1.245, 0.064],
+  ];
+  for (const [from, to, color, kind] of [
+    [0, 3, 'leather', 'hide'], [3, 5, 'gold', 'gilt'], [5, 6, 'bronze', 'gilt'],
+    [6, 9, f ? 'wine' : 'tide', 'jacquard'], [9, 10, 'bronze', 'gilt'],
+    [10, 12, 'sun', 'gilt'], [12, 14, 'cuff', 'hide'], [14, 17, 'gold', 'gilt'],
+    [17, 19, 'leather', 'hide'],
+  ]) {
+    g.surface(kind, () => loom(g, color, to - from + 1, 32, 4, (j, a) => {
+      const [u, r] = profile[from + j];
+      return [s * u, 1.87 + r * sin(a), -0.025 + r * cos(a)];
+    }, lower, s > 0));
+  }
+  g.gem(lower, s * 1.117, 1.87, 0.089, 0.043, f ? 'jade' : 'saffron', 'gold', 0.188 * s);
+  for (const k of sides) {
+    const point = (u, t, width) => {
+      const a = t * k, r = 0.13 - 0.182 * (u - 1.061);
+      return [s * u, 1.87 + r * sin(a), -0.025 + r * cos(a), width, width * 0.55];
+    };
+    g.sweep('sun', lower, [
+      point(1.125, 0.35, 0.003), point(1.146, 0.583, 0.008),
+      point(1.139, 0.823, 0.005), point(1.084, 1.247, 0.001),
+    ], [1, 0, 0], 8);
+    g.sweep(f ? 'peach' : 'mint', lower, [
+      point(1.11, 0.35, 0.003), point(1.103, 0.614, 0.013),
+      point(1.111, 0.877, 0.001),
+    ], [1, 0, 0], 8);
+  }
+}
+
 // An asymmetric shoulder guard for the mapmaker, petal sleeves for the
 // colourist. The two cuts use the sleeve's own blend into the clavicle.
 export function addSleeve(g, f, s, arm) {
@@ -149,22 +182,13 @@ export function addSleeve(g, f, s, arm) {
   }
   const row = (key, kind, l, h, extra = 0) =>
     g.surface(kind, () =>
-      g.skin(
-        key,
-        arm,
-        7,
-        48,
-        (j, a) => {
-          const t = mix(l, h, j / 6),
-            p = edge(t, a);
-          p[1] += extra * sin(a);
-          p[2] += extra * cos(a);
-          return [...p, t, 0.5 + Math.asin(sin(a)) / PI];
-        },
-        false,
-        true,
-        s > 0,
-      ),
+      loom(g, key, 7, 48, 8, (j, a) => {
+        const t = mix(l, h, j / 6);
+        const p = edge(t, a);
+        p[1] += extra * sin(a);
+        p[2] += extra * cos(a);
+        return p;
+      }, arm, s > 0),
     );
   row(f ? 'coral' : 'tide', 'jacquard', 0, 1);
   row('gold', 'gilt', 0.886, 0.939, 0.003);

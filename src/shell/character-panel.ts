@@ -12,13 +12,13 @@ import { STARTING_INK_MODEL, INK_AVATARS } from '@/content/wild-models';
 import { inkLevel, infectionCount, inkStrength } from '@/world/infection';
 import type { GameContext, System } from '@/game/types';
 import { levelProgress, stats } from '@/world/progression';
-import { TUNING } from '@/content/tuning';
+import { continentCounts, CONTINENT_GOAL } from '@/world/journey';
 import { CONTINENTS } from '@/world/planet/geography';
 import { REALMS } from '@/systems/dungeon/dungeons';
 import { loadInkCaptures, loadRealmProgress } from './hints';
 
 const SLOTS = ['slot1', 'slot2', 'slot3', 'slot4'] as const;
-const CONTINENT_GOAL = 3;
+
 
 /** Render concise continent & realm progress tables for the Tab character panel. */
 export function journeySections(ctx: GameContext): string {
@@ -27,28 +27,7 @@ export function journeySections(ctx: GameContext): string {
   const planet = wilderness.planet;
   const currentRegion = planet?.region(player.position.x, player.position.z)?.name;
   const worldKey = `${state.id}:${state.seed}`;
-  const counts = new Map<string, number>();
-  if (planet) {
-    const cellSize = TUNING.world.chunkSize;
-    if (ink) {
-      for (const id of loadInkCaptures(worldKey)) {
-        const saved = state.cities.get(id);
-        if (saved && (saved.completed || saved.peaceful)) continue;
-        const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
-        if (!m) continue;
-        const name = planet.region((Number(m[1]) + 0.5) * cellSize, (Number(m[2]) + 0.5) * cellSize)?.name;
-        if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
-      }
-    } else {
-      for (const [id, saved] of state.cities) {
-        if (!saved.completed) continue;
-        const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
-        if (!m) continue;
-        const name = planet.region((Number(m[1]) + 0.5) * cellSize, (Number(m[2]) + 0.5) * cellSize)?.name;
-        if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
-      }
-    }
-  }
+  const counts = continentCounts(state,planet,loadInkCaptures(worldKey));
   const contRows = CONTINENTS.map((c) => {
     const owned = counts.get(c.name) ?? 0;
     const here = c.name === currentRegion ? ' · 当前' : '';
@@ -61,13 +40,14 @@ export function journeySections(ctx: GameContext): string {
     const rec = realms[i];
     const relics = rec?.relics ?? 0;
     const rewarded = state.growth.milestones.includes(`realm:${i}:relics`);
-    const status = rec?.cleared ? (rewarded ? '已通关 · 已领赏' : '已通关') : '未通关';
-    return `<tr><td><b>${r.name}</b></td><td class="n">残忆 ${relics} / 3</td><td class="muted">${status}</td></tr>`;
+    if (!rec && !rewarded) return '';
+    const status = rewarded ? '已通关 · 已领赏' : rec?.cleared ? '已通关' : '寻访中';
+    return `<tr><td><b>${r.name}</b></td><td class="n">残忆 ${rewarded ? 3 : relics} / 3</td><td class="muted">${status}</td></tr>`;
   }).join('');
 
   const contTitle = ink ? '连通四洲 · 墨脉' : '连通四洲 · 祭坛';
   return `<section><h3>${contTitle}</h3><table aria-label="四洲进度">${contRows}</table></section>` +
-    `<section><h3>访三境 <small>集齐残忆通关可领赏</small></h3><table aria-label="三境残忆">${realmRows}</table></section>`;
+    (realmRows ? `<section><h3>井中回声 <small>残忆收在听潮手记里</small></h3><table aria-label="三境残忆">${realmRows}</table></section>` : '');
 }
 
 export class CharacterPanel implements System {
@@ -126,7 +106,7 @@ export class CharacterPanel implements System {
         ${art ? `<h3><kbd>G</kbd> ${art.name} <small>${art.mark} ${count}/3</small></h3>
           <p>${art.tip}</p><p>标记间距小于 ${INK_GAP} 米时会替换旧标记。按 G 后 ${INK_WINDUP} 秒生效，离地会中断。</p>
           <p>一至三处标记的伤害 ${[1,2,3].map(n => Math.round(s.damage * inkMultiplier(n) * 10) / 10).join(' / ')} · 同一目标只结算一次</p>` : ''}
-        </section>${journeySections(this.ctx)}</div><footer><kbd>Tab</kbd> 关闭</footer>`;
+        </section>${journeySections(this.ctx)}</div><footer><kbd>L</kbd> 听潮手记　　 <kbd>Tab</kbd> 关闭</footer>`;
       this.show(html, true);
       return;
     }
@@ -173,7 +153,7 @@ export class CharacterPanel implements System {
       ? `<h3>${role.name} · ${profession.name} <small>${profession.weapon} · ${profession.specialty}</small></h3>
         <table aria-label="职业招式">${moves}</table>` : ''}
       ${key ? roleControlEntries(key).map(([keys, name, detail]) => `<p><b>${keys}</b> · ${detail ?? name}</p>`).join('') : ''}`;
-    const html = `<header><h2>旅人 · 弥澜行记</h2>${level}</header>
+    const html = `<header><h2>${state.observing ? '旅人' : '明澜'} · 弥澜行记</h2>${level}</header>
       <div class="sheet"><section>${growth}</section><section>${job}</section>
       <section>
         <h3>弥澜风物志</h3>
@@ -189,7 +169,7 @@ export class CharacterPanel implements System {
           <div><dt>踏访遗迹</dt><dd>${state.discovered.length}</dd></div>
         </dl>
       </section>${journeySections(this.ctx)}</div>
-      <footer><kbd>Tab</kbd> 关闭</footer>`;
+      <footer><kbd>L</kbd> 听潮手记　　 <kbd>Tab</kbd> 关闭</footer>`;
     this.show(html, false);
   }
 

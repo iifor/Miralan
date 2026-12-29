@@ -21,7 +21,6 @@ import { WATER_LEVEL } from '@/world/wilderness/generator';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
 import { coastalWarmth, meanTemperature } from '@/world/climate/temperature';
 import { dayHours } from '@/engine/render/daylight';
-import { color } from '@/content/palette';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import { spiderWeb } from './spider-web';
 import { feedSurfaceY } from './build-farmstead';
@@ -33,39 +32,28 @@ const ANIMALS: Record<string, { key: InkAnimalKey; height: number; speed: number
   cow: { key: 'Cow', height: 1.45, speed: 1.15 },
   donkey: { key: 'Donkey', height: 1.42, speed: 1.4 },
   horse: { key: 'Horse', height: 1.83, speed: 1.7 },
-  rabbit: { key: 'big/Bunny', height: 0.52, speed: 3.5 },
-  bird: { key: 'blob/Pigeon', height: 0.38, speed: 2.8 },
-  boar: { key: 'cute/Pig', height: 0.85, speed: 2.6 },
-  chick: { key: 'cute/Chicken', height: 0.32, speed: 1.6 },
-  cat: { key: 'blob/Cat', height: 0.42, speed: 0 },
-  bee: { key: 'cute/Bee', height: 0.14, speed: 0 },
-  frog: { key: 'big/Frog', height: 0.25, speed: 2.1 },
-  dog: { key: 'blob/Dog', height: 0.62, speed: 1.2 },
-  crab: { key: 'cute/Crab', height: 0.24, speed: 1.25 },
-  bat: { key: 'cute/Bat', height: 0.36, speed: 0 },
-  panda: { key: 'cute/Panda', height: 0.82, speed: 0.45 },
-  mushroom: { key: 'cute/Mushroom', height: 0.36, speed: 0 },
-  penguin: { key: 'cute/Penguin', height: 0.52, speed: 1.15 },
-  berrybird: { key: 'blob/Birb', height: 0.34, speed: 2.0 },
-  springSpirit: { key: 'flying/Glub', height: 0.44, speed: 0 },
-  ridgeDragon: { key: 'flying/Dragon', height: 1.05, speed: 0 },
-  fieldMouse: { key: 'rat', height: 0.22, speed: 2.3 },
-  grassSnake: { key: 'snake', height: 0.28, speed: 1.45 },
-  oreSpirit: { key: 'flying/Goleling', height: 0.58, speed: 0 },
-  elderSpirit: { key: 'cute/Tree', height: 0.91, speed: 0 },
-  silkSpider: { key: 'spider', height: 0.03, speed: 0 },
-  ruinGhost: { key: 'cute/Ghost', height: 0.78, speed: 0 },
-};
-const stockCoat = {
-  Hair: color('bark'),
-  Hooves: color('charcoal'),
-  Muzzle: color('sand'),
-  Main_Dark: color('bark'),
-  Main_Light: color('cream'),
-  Horns: color('sand'),
-  Eye_Black: color('ink'),
-  Eye_Dark: color('ink'),
-  Eye_White: color('cream'),
+  rabbit: { key: 'fauna/rabbit', height: 0.52, speed: 3.5 },
+  bird: { key: 'fauna/bird', height: 0.38, speed: 2.8 },
+  boar: { key: 'fauna/boar', height: 0.85, speed: 2.6 },
+  chick: { key: 'fauna/chick', height: 0.32, speed: 1.6 },
+  cat: { key: 'fauna/cat', height: 0.42, speed: 0 },
+  bee: { key: 'fauna/bee', height: 0.14, speed: 0 },
+  frog: { key: 'fauna/frog', height: 0.25, speed: 2.1 },
+  dog: { key: 'fauna/dog', height: 0.62, speed: 1.2 },
+  crab: { key: 'fauna/crab', height: 0.24, speed: 1.25 },
+  bat: { key: 'fauna/bat', height: 0.36, speed: 0 },
+  panda: { key: 'fauna/panda', height: 0.82, speed: 0.45 },
+  mushroom: { key: 'fauna/mushroom', height: 0.36, speed: 0 },
+  penguin: { key: 'fauna/penguin', height: 0.52, speed: 1.15 },
+  berrybird: { key: 'fauna/berrybird', height: 0.34, speed: 2.0 },
+  springSpirit: { key: 'fauna/springSpirit', height: 0.44, speed: 0 },
+  ridgeDragon: { key: 'fauna/ridgeDragon', height: 1.05, speed: 0 },
+  fieldMouse: { key: 'fauna/fieldMouse', height: 0.22, speed: 2.3 },
+  grassSnake: { key: 'fauna/grassSnake', height: 0.28, speed: 1.45 },
+  oreSpirit: { key: 'fauna/oreSpirit', height: 0.58, speed: 0 },
+  elderSpirit: { key: 'fauna/elderSpirit', height: 0.91, speed: 0 },
+  silkSpider: { key: 'fauna/silkSpider', height: 0.03, speed: 0 },
+  ruinGhost: { key: 'fauna/ruinGhost', height: 0.78, speed: 0 },
 };
 const feedReach = { cow: 1.30, horse: 1.34, donkey: 1.13 } as const;
 const isLivestock = (kind: string) => kind === 'cow' || kind === 'horse' || kind === 'donkey';
@@ -93,41 +81,6 @@ export function livestockFits(physics: PhysicsWorld, x: number, y: number, z: nu
     z + Math.max(from * sz, to * sz) + headRadius);
   return physics.query(stockMin, stockMax, stockHits).length === 0;
 }
-const LOCAL_COATS: Record<string, Record<string, number>> = {
-  fox: {
-    Main: color('clayTile'),
-    Main_Light: color('cream'),
-    Grey: color('sand'),
-    Black: color('bark'),
-    Eyes: color('ink'),
-  },
-  cow: { ...stockCoat, Main: color('clayTile') },
-  donkey: { ...stockCoat, Main: color('rock') },
-  horse: { ...stockCoat, Main: color('brown') },
-  fieldMouse: { Grey: color('brown'), Pink: color('skinWarm') },
-  grassSnake: {
-    DarkGreen: color('forest'),
-    LightGreen: color('green'),
-    Yellow: color('sand'),
-    Purple: color('bark'),
-    Teeth: color('cream'),
-    Red: color('red'),
-    DarkRed: color('clayTile'),
-  },
-  silkSpider: { Material: color('bark'), 'Material.001': color('sand') },
-};
-/** The packs were baked to the nearest pigment, which left a brown frog and a brown dragon. */
-const NATURAL_DYES: Record<string, ReadonlyMap<number, number>> = {
-  rabbit: new Map([[color('brown'), color('sand')], [color('purple'), color('pink')], [color('rock'), color('cream')]]),
-  frog: new Map([[color('brown'), color('green')], [color('rock'), color('cream')]]),
-  cat: new Map([[color('brown'), color('orange')], [color('rock'), color('cream')]]),
-  dog: new Map([[color('orange'), color('brown')], [color('rock'), color('cream')]]),
-  bird: new Map([[color('blue'), color('sky')], [color('rock'), color('cream')]]),
-  berrybird: new Map([[color('blue'), color('red')], [color('rock'), color('cream')], [color('brown'), color('yellow')]]),
-  springSpirit: new Map([[color('blue'), color('sky')], [color('rock'), color('cream')]]),
-  ridgeDragon: new Map([[color('brown'), color('teal')], [color('rock'), color('cream')]]),
-  oreSpirit: new Map([[color('brown'), color('stone')], [color('rock'), color('orange')]]),
-};
 const PEOPLE: Record<string, { key: VillagerModel; title: string; words: string }> = {
   gatherer: {
     key: 'rogue',
@@ -159,8 +112,9 @@ interface Resident {
   walk: number;
   elapsed: number;
   crouch?: number;
+  glance?: number;
   web?: ReturnType<typeof spiderWeb>;
-  hop?: { from: THREE.Vector3; elapsed: number };
+  hop?: { from: THREE.Vector3; yaw: number; turn: number; elapsed: number };
   off?: () => void;
 }
 
@@ -417,6 +371,9 @@ export class WildAmbientLife {
         ? nearestDanger(dangers ??= wildlifeDangers(this.ctx), a.at.x, a.at.z, crab || penguin ? 3 : small ? 5 : 13) : undefined;
       const flee = !!scare &&
         scare.distance < (crab || penguin ? 3 : small ? scare.danger.fierce ? 5 : 2.5 : scare.danger.fierce ? 13 : 7);
+      const beforeYaw = a.yaw;
+      const herd = !!stock || a.site.kind === 'fox' || !!def?.key.startsWith('fauna/');
+      const turnStep = stock || crab ? step * 0.47 : step;
       let speed = 0;
       if (watching) {
         a.yaw = attentionYaw(a.yaw, Math.atan2(player.position.x - a.at.x, player.position.z - a.at.z), step);
@@ -462,9 +419,15 @@ export class WildAmbientLife {
           const y = w.heightAt(x, z);
           this.ray.copy(a.at).y += 0.35;
           this.direction.set(dx / remaining, 0, dz / remaining);
-          const yaw = attentionYaw(a.yaw, Math.atan2(dx, dz) + (crab ? Math.PI / 2 : 0), step);
-          if (a.site.kind === 'chick' && (Math.sin(yaw) * dx + Math.cos(yaw) * dz) / remaining < 0.8) {
-            a.yaw = yaw;
+          const yaw = attentionYaw(a.yaw, Math.atan2(dx, dz) + (crab ? Math.PI / 2 : 0), turnStep);
+          // The crab's first foot leads along its local -X axis.
+          const along = crab ? yaw - Math.PI / 2 : yaw;
+          const facing = (Math.sin(along) * dx + Math.cos(along) * dz) / remaining;
+          if (herd && facing < (flee ? 0.84 : 0.963)) {
+            // Step around before translating, especially when turning back
+            // to the manger. Test the swept shoulders next to a pen rail.
+            if (!stock || livestockFits(this.physics, a.at.x, a.at.y, a.at.z, yaw, stock)) a.yaw = yaw;
+            else a.target.copy(a.at);
             speed = 0;
           } else if (
             Math.abs(y - a.at.y) < Math.max(0.12, travel * 0.6) &&
@@ -485,9 +448,9 @@ export class WildAmbientLife {
       } else a.yaw = attentionYaw(a.yaw, Math.atan2(visitor.x - a.at.x, visitor.z - a.at.z), step);
       let foodY: number | undefined;
       const feeder = a.site.feeder;
-      if (stock && feeder && speed === 0 && Math.hypot(a.at.x-feeder.x, a.at.z-feeder.z) < 1.6) {
+      if (stock && feeder && speed === 0 && a.at.distanceToSquared(a.target) < 0.0025 && Math.hypot(a.at.x-feeder.x, a.at.z-feeder.z) < 1.6) {
         const heading = Math.atan2(feeder.x-a.at.x, feeder.z-a.at.z);
-        const yaw = attentionYaw(a.yaw, heading, step);
+        const yaw = attentionYaw(a.yaw, heading, turnStep);
         if (livestockFits(this.physics, a.at.x, a.at.y, a.at.z, yaw, stock)) a.yaw = yaw;
         if (Math.cos(heading - a.yaw) > 0.98) foodY = feedSurfaceY(w, feeder.x, feeder.z);
       }
@@ -507,9 +470,11 @@ export class WildAmbientLife {
             x: a.at.x,
             y: a.at.y,
             z: a.at.z,
-            yaw: dog || panda || penguin || forager ? a.yaw + Math.PI : a.yaw,
+            yaw: a.yaw,
             walk: a.walk,
-            stride: stock || a.site.kind === 'fox' ? speed : speed ? 1 : 0,
+            stride: herd ? speed : speed ? 1 : 0,
+            turnSpeed: herd && step ? (a.yaw - beforeYaw) / step : 0,
+            terrain: a.site.kind === 'grassSnake' ? w : undefined,
             attack: -1,
             hurt: 0,
             air: false,
@@ -520,13 +485,6 @@ export class WildAmbientLife {
           def!.height,
           foodY,
         );
-        if (forager && speed === 0) {
-          const peck = Math.max(0, Math.sin(clock * 3.8 + a.walk)) ** 6;
-          if (a.site.kind === 'chick') a.animal!.peck(peck);
-          else a.animal!.root.rotateX(0.42 * peck);
-        }
-        if (panda && speed === 0) a.animal!.root.rotateX(0.12 * (0.5 + 0.5 * Math.sin(clock * 1.9 + a.walk)));
-        if (penguin && speed > 0) a.animal!.root.rotateZ(0.12 * Math.sin(a.walk * 2));
       }
     }
   }
@@ -549,8 +507,7 @@ export class WildAmbientLife {
     const w = this.ctx.wilderness,
       player = this.ctx.player;
     const phase = clock + a.walk + unit(site.seed) * 12;
-    let lift = 0,
-      airborne = false,
+    let airborne = false,
       cycle = 0;
     if (site.kind === 'oreSpirit') {
       const angle = unit(site.seed) * 2 * Math.PI;
@@ -563,11 +520,15 @@ export class WildAmbientLife {
     } else if (site.kind === 'elderSpirit') {
       const staying = distance < 6 && player.speed < 0.5 && Math.abs(player.position.y - at.y) < 2.5;
       a.crouch = THREE.MathUtils.clamp((a.crouch ?? 0) + (staying ? dt : -dt * 2), 0, 3);
-      if (a.crouch > 1.2)
-        a.yaw = attentionYaw(a.yaw, Math.atan2(player.position.x - at.x, player.position.z - at.z), dt);
+      // Let the canopy follow the visitor. The roots stay planted.
+      const direction=Math.atan2(player.position.x-at.x,player.position.z-at.z)-a.yaw;
+      const aim=Math.atan2(Math.sin(direction),Math.cos(direction));
+      a.glance=attentionYaw(a.glance??0,staying&&a.crouch>1.2?THREE.MathUtils.clamp(aim,-.71,.71):0,dt*.45);
     } else if (site.kind === 'silkSpider') {
-      if (a.web) a.web.material.opacity = 0.28 + 0.45 * this.ctx.renderer.atmosphere.weather.wet;
-      lift = 0.015 + 0.008 * Math.sin(phase);
+      if (a.web) {
+        a.web.material.opacity = 0.24 + 0.39 * this.ctx.renderer.atmosphere.weather.wet;
+        at.copy(a.web.hub);
+      }
     } else if (site.kind === 'ruinGhost') {
       const angle = phase * 0.55;
       const x = site.x + 2.3 * Math.sin(angle),
@@ -606,8 +567,9 @@ export class WildAmbientLife {
       const close = Math.abs(player.position.y - at.y) < 2.5 && distance < 3;
       a.crouch = THREE.MathUtils.damp(a.crouch ?? 0, close ? 1 : 0, close ? 5 : 2, dt);
     } else if (site.kind === 'cat') {
-      if (distance < 6)
-        a.yaw = attentionYaw(a.yaw, Math.atan2(player.position.x - at.x, player.position.z - at.z), dt);
+      const direction = Math.atan2(player.position.x - at.x, player.position.z - at.z) - a.yaw;
+      const angle = Math.atan2(Math.sin(direction), Math.cos(direction));
+      a.glance = attentionYaw(a.glance ?? 0, distance < 6 ? THREE.MathUtils.clamp(angle, -0.69, 0.69) : 0, dt);
     } else {
       const startled =
         distance < 5 && !player.flying && !player.gliding && Math.abs(player.position.y - at.y) < 2;
@@ -629,50 +591,49 @@ export class WildAmbientLife {
           this.ray.copy(at).y += 0.22;
           this.direction.set(Math.sin(yaw), 0, Math.cos(yaw));
           if (!this.freeAt(x, y, z, false) || this.physics.raycast(this.ray, this.direction, 1.2)) continue;
-          a.yaw = yaw;
+          const deltaYaw = Math.atan2(Math.sin(yaw-a.yaw),Math.cos(yaw-a.yaw));
           a.target.set(x, y, z);
-          a.hop = { from: at.clone(), elapsed: 0 };
+          a.hop = { from: at.clone(), yaw:a.yaw,turn:deltaYaw,elapsed: 0 };
           break;
         }
       }
       if (a.hop) {
-        a.hop.elapsed += dt;
-        cycle = Math.min(1, a.hop.elapsed / 0.48);
-        at.lerpVectors(a.hop.from, a.target, cycle);
-        lift = 0.34 * Math.sin(cycle * Math.PI);
-        airborne = cycle < 1;
-        if (!airborne) a.hop = undefined;
+        const hop=a.hop;
+        hop.elapsed+=dt;
+        const pivot=Math.abs(hop.turn)*.118;
+        a.yaw=hop.yaw+hop.turn*(pivot>0?THREE.MathUtils.smoothstep(hop.elapsed,0,pivot):1);
+        cycle=THREE.MathUtils.clamp((hop.elapsed-pivot)/a.animal!.hopDuration,0,1);
+        at.lerpVectors(hop.from,a.target,a.animal!.hopProgress(cycle));
+        airborne=cycle>0 && cycle<1;
+        if(cycle===1)a.hop=undefined;
       }
     }
     a.animal!.pose(
       {
         x: at.x,
-        y: at.y + lift,
+        y: at.y,
         z: at.z,
-        yaw:
-          site.kind === 'bat' ||
-          site.kind === 'oreSpirit' ||
-          site.kind === 'elderSpirit' ||
-          site.kind === 'ruinGhost' ||
-          site.flightY !== undefined
-            ? a.yaw + Math.PI
-            : a.yaw,
+        yaw: a.yaw,
         walk: cycle * 2 * Math.PI,
+        glance: a.glance,
+        withdraw: site.kind === 'mushroom' ? a.crouch :
+          site.kind === 'elderSpirit' ? 1-THREE.MathUtils.smoothstep(a.crouch??0,.71,2.2) : undefined,
         stride: 0,
         air: airborne,
         attack: -1,
         hurt: 0,
         dying: -1,
-        t: site.kind === 'elderSpirit' ? Math.max(0, (a.crouch ?? 0) - 1.2) : phase,
+        t: phase,
         colors: [],
       },
       ANIMALS[site.kind]!.height,
     );
-    if (site.kind === 'cat') a.animal!.root.scale.y *= 0.84;
-    if (site.kind === 'elderSpirit') a.animal!.root.scale.y *= 0.8 + 0.2 * Math.min(1, (a.crouch ?? 0) / 2.4);
-    if (site.kind === 'mushroom') {
-      a.animal!.root.scale.y *= 1 - 0.62 * a.crouch!;
-      a.animal!.root.rotateZ(0.09 * Math.sin(phase * 2) * (1 - a.crouch!));
+    if (site.kind === 'ridgeDragon') bankOnRidge(a.animal!.root, phase);
+    if (a.web) {
+      const root=a.animal!.root;
+      const offset=root.position.y-at.y;
+      root.position.copy(at).addScaledVector(a.web.normal,offset);
+      root.quaternion.copy(a.web.orientation);
     }
     return true;
   }
@@ -740,10 +701,7 @@ export class WildAmbientLife {
     } else {
       const source = animalTemplate(animal!.key);
       if (!source) return false;
-      figure = new InkAnimal(animal!.key, source, this.material, {
-        slots: LOCAL_COATS[site.kind],
-        dyes: NATURAL_DYES[site.kind],
-      });
+      figure = new InkAnimal(animal!.key, source, this.material);
     }
     const a: Resident = {
       site,
@@ -751,7 +709,7 @@ export class WildAmbientLife {
       target: at.clone(),
       birth: site.person ? at.clone() : undefined,
       attention: new NpcAttention(),
-      yaw: angle,
+      yaw: site.kind === 'elderSpirit' ? Math.PI/2 : angle,
       next: this.ctx.state.clock + index,
       walk: index,
       elapsed: 0,
@@ -814,15 +772,30 @@ function crabShore(y: number): boolean {
   return y >= WATER_LEVEL - 0.08 && y <= WATER_LEVEL + 1.1;
 }
 
+const ridgeRate = .62;
+const ridgeRise = .55;
+
+/** Follow the actual climb and bank toward the centre of the ellipse.
+ * Horizontal acceleration normal to the flight tangent is |v × a| / |v|. */
+function bankOnRidge(root: THREE.Group, phase: number) {
+  const angle = phase * ridgeRate;
+  const radius = Math.hypot(RIDGE_ORBIT.x * Math.cos(angle), RIDGE_ORBIT.z * Math.sin(angle));
+  const normal = ridgeRate ** 2 * RIDGE_ORBIT.x * RIDGE_ORBIT.z / radius;
+  const climb = 2 * ridgeRise * Math.cos(2 * angle);
+  root.rotateX(-Math.atan2(climb, radius));
+  // The clip already carries a small (4 degree) inward lean.
+  root.rotateZ(.071 - Math.atan2(normal, 9.81));
+}
+
 /** Sample the path and its tangent together so the model faces into each turn. */
 function landmarkFlight(site: LifeSite, height: number, phase: number, out: THREE.Vector3): number {
   const dragon = site.kind === 'ridgeDragon';
-  const angle = phase * (dragon ? 0.62 : 0.9);
+  const angle = phase * (dragon ? ridgeRate : 0.9);
   const rx = dragon ? RIDGE_ORBIT.x : 0.95,
     rz = dragon ? RIDGE_ORBIT.z : 0.7;
   out.set(
     site.x + rx * Math.sin(angle),
-    height + (dragon ? 0.55 : 0.38) * Math.sin(2 * angle),
+    height + (dragon ? ridgeRise : 0.38) * Math.sin(2 * angle),
     site.z + rz * Math.cos(angle),
   );
   return Math.atan2(rx * Math.cos(angle), -rz * Math.sin(angle));

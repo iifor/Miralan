@@ -7,7 +7,7 @@ import { appendTree, appendRemoteTree } from '@/systems/wilderness/tree-geometry
 it('keeps painted sprays inside their own tiles and off the wood and distant meshes', () => {
   for (const [palette, kind] of [
     [color('leaf'), undefined], [color('canopy'), undefined], [color('yellow'), 'blossom'],
-    [color('grass'), 'willow'], [color('leaf'), 'great'],
+    [color('grass'), 'willow'], [color('leaf'), 'great'], [color('cedar'), undefined],
   ] as const) {
     for (const tier of [0, 1, 2]) {
       const builder = new GeometryBuilder();
@@ -22,7 +22,8 @@ it('keeps painted sprays inside their own tiles and off the wood and distant mes
         }
         const p = g.getAttribute('position'), tags = g.getAttribute('aSurface');
         expect(uv.count).toBe(p.count);
-        if (!kind) {
+        const cedar = palette === color('cedar');
+        if (!kind && !cedar) {
           // Above the undergrowth, a solid foliage hull would close all the
           // gaps even if every outer spray had a correct cutout texture.
           let painted = 0;
@@ -65,7 +66,7 @@ it('keeps painted sprays inside their own tiles and off the wood and distant mes
         }
         expect(tiles.size).toBe(4);
         if (!kind) {
-          expect(index.count / 3).toBeLessThan(2400);
+          expect(index.count / 3).toBeLessThan(cedar ? 4100 : 2400);
           expect(coveredArea / tileArea).toBeGreaterThan(0.65);
           expect(coveredArea / tileArea).toBeLessThan(0.8);
         }

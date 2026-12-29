@@ -34,20 +34,40 @@ export function mountTravelPicker(
   let selected: TravelDestination | undefined;
   let options = destinations();
 
+  const names = new Map<string, string>();
+  const title = (d: TravelDestination) => names.get(d.id) ?? d.name;
+  const empty = document.createElement('p');
+  let rows: { d: TravelDestination; row: HTMLLabelElement; radio: HTMLInputElement; name: HTMLElement }[] = [];
+
   function updateSelection(): void {
     confirm.disabled = !selected;
-    summary.textContent = selected ? `前往 ${selected.name} · ${distance(selected.distance)}` : '请选择目的地';
+    summary.textContent = !selected ? '请选择目的地' :
+      selected.outside ? title(selected) + '有守卫。在城外渡灯落脚，灯边可换乘。' :
+      '前往 ' + title(selected) + ' · ' + distance(selected.distance);
+  }
+
+  function filterRows(): void {
+    const query = search.value.trim().toLocaleLowerCase();
+    let any = false;
+    for (const { d, row, radio } of rows) {
+      const match = (!unlocked.checked || available(d)) &&
+        [title(d), d.continent, labels[d.kind], d.outside ? '城外渡灯' : ''].join(' ').toLocaleLowerCase().includes(query);
+      row.hidden = !match;
+      if (match) any = true;
+      else if (radio.checked) {
+        radio.checked = false;
+        selected = undefined;
+      }
+    }
+    empty.hidden = any;
+    empty.textContent = query ? '没有符合搜索条件的地点' : '暂无可传送的地点，可取消筛选查看解锁条件';
+    updateSelection();
   }
 
   function showResults(): void {
-    const query = search.value.trim().toLocaleLowerCase();
-    const items = options.filter(d => (!unlocked.checked || available(d)) &&
-      `${d.name} ${d.continent} ${labels[d.kind]}`.toLocaleLowerCase().includes(query));
-    items.sort((a, b) => Number(available(b)) - Number(available(a)) || a.distance - b.distance);
-    if (!items.some(d => d.id === selected?.id)) selected = undefined;
     list.replaceChildren();
     list.scrollTop = 0;
-    for (const d of items) {
+    rows = [...options].sort((a, b) => Number(available(b)) - Number(available(a)) || a.distance - b.distance).map(d => {
       const row = document.createElement('label');
       row.className = 'travel-option';
       const radio = document.createElement('input');
@@ -61,34 +81,66 @@ export function mountTravelPicker(
       };
       const place = document.createElement('span');
       const name = document.createElement('strong');
-      name.textContent = d.name;
+      name.textContent = title(d);
       const details = document.createElement('small');
-      details.textContent = `${d.continent} · ${labels[d.kind]}`;
+      details.textContent = (d.kind === 'gate' ? '' : d.continent + ' · ') + labels[d.kind];
+      if (d.outside && !d.here) {
+        details.textContent += ' · 城外渡灯';
+        row.classList.add('outside');
+      }
       place.append(name, details);
       const status = document.createElement('span');
       status.className = 'travel-option-status';
       status.textContent = d.here ? '当前所在' : d.lockedReason ?? distance(d.distance);
       row.append(radio, place, status);
       list.append(row);
-    }
-    if (!items.length) {
-      const empty = document.createElement('p');
-      empty.textContent = query ? '没有符合搜索条件的地点' : '暂无可传送的地点，可取消筛选查看解锁条件';
-      list.append(empty);
-    }
-    updateSelection();
+      return { d, row, radio, name };
+    });
+    list.append(empty);
+    filterRows();
   }
 
-  search.oninput = showResults;
-  unlocked.onchange = showResults;
+  // The worker resolves one name at a time. Keep input focus, selection and
+  // scroll position intact while earlier stops return to the list.
+  function fillNames(attempt = 0): void {
+    if (!list.isConnected) return;
+    let changed = false, pending = false;
+    for (const { d, name } of rows) {
+      if (!d.readName || names.has(d.id)) continue;
+      const resolved = d.readName();
+      if (!resolved) {
+        pending = true;
+        break;
+      }
+      names.set(d.id, resolved);
+      name.textContent = resolved;
+      changed = true;
+    }
+    if (changed) filterRows();
+    if (pending && attempt < 40 + rows.length * 2)
+      window.setTimeout(() => fillNames(attempt + 1), 100);
+  }
+
+  search.oninput = unlocked.onchange = () => {
+    list.scrollTop = 0;
+    filterRows();
+  };
   confirm.onclick = () => {
     const id = selected?.id;
     if (!id) return;
     options = destinations();
-    if (options.some(d => d.id === id && available(d)) && depart(id)) return;
+    const current = options.find(d => d.id === id && available(d));
+    if (current && !!current.outside !== !!selected?.outside) {
+      selected = current;
+      showResults();
+      summary.textContent = '守方有变。' + (current.outside ? '改在城外渡灯落脚' : '可以在城中落脚') + '，请再确认。';
+      return;
+    }
+    if (current && depart(id)) return;
     selected = undefined;
     showResults();
     summary.textContent = '暂时无法前往，请重新选择目的地';
   };
   showResults();
+  fillNames();
 }

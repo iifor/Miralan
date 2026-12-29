@@ -78,8 +78,18 @@ it('pins cape embroidery to the rogue mesh without touching other parts or the s
       false,
     );
     actor.root.traverse((o) => {
-      if (o instanceof THREE.Mesh && o !== cape)
-        expect(o.geometry.getAttribute('aPane').array.every((x: number) => x === 0)).toBe(true);
+      if (!(o instanceof THREE.Mesh) || o === cape) return;
+      const coords = o.geometry.getAttribute('aPane').array;
+      if (o.name === 'Resident_Detail') {
+        // Only the added facial mesh stores blink offsets here. They stay well
+        // below the [1, 2] range reserved for cape embroidery and wind.
+        expect(o.geometry.hasAttribute('aSculptColor')).toBe(true);
+        expect(o.material.defines).toHaveProperty('SCULPT');
+        expect(coords.some((x: number) => x !== 0)).toBe(true);
+        expect(coords.every((x: number) => Math.abs(x) < 0.1)).toBe(true);
+      } else {
+        expect(coords.every((x: number) => x === 0)).toBe(true);
+      }
     });
   } finally {
     actor.dispose();

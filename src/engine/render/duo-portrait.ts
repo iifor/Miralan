@@ -1,7 +1,9 @@
-import { BufferAttribute, MeshStandardMaterial, type Mesh } from 'three';
+import { BufferAttribute, MeshStandardMaterial, Vector4, type Mesh, type Object3D } from 'three';
 
 interface Swatch {
   kind: string;
+  y: number;
+  w: number;
   h: number;
 }
 
@@ -15,10 +17,50 @@ export function portraitScale(mesh: Mesh): number {
   return iris ? (iris.h * 0.796 * 0.982) / eyeHeight : 0;
 }
 
+// Read the interpolated lid at draw time. A simulation tick can span
+// several renders and consecutive wearers share one atlas and one shader.
+interface EyePose {
+  lids: Object3D;
+  x: number;
+  y: number;
+}
+export const eyePoses = new WeakMap<Object3D, EyePose>();
+export function irisUniform(mesh: Mesh, spirit = false) {
+  const iris: Swatch = mesh.userData.atlas.find((t: Swatch) =>
+    spirit ? t.kind === 'spiritEye' : t.kind === 'lagoon' || t.kind === 'citrine');
+  const value = new Vector4(0, 0, 0, iris.y + iris.h * (spirit ? 0.5 : 0.5 + 0.796 * 0.069));
+  function read(object: Object3D) {
+    const pose = eyePoses.get(object);
+    const x = (pose?.x ?? 0) * iris.w * 0.796;
+    const y = (pose?.y ?? 0) * iris.h * 0.796;
+    const closure = pose ? 1 - pose.lids.scale.y : 0;
+    if (value.x === x && value.y === y && value.z === closure) return false;
+    value.set(x, y, closure, value.w);
+    return true;
+  }
+  return { value, read };
+}
+
 export const irisProjection = /* glsl */ `
 uniform float uIrisScale;
-float irisOffset(vec3 rest, vec3 posed, float finish) {
-  return finish > 0.94 ? clamp((rest.y-posed.y)*uIrisScale,-0.033,0.033) : 0.0;
+uniform vec4 uEyePose;
+vec2 irisOffset(vec2 atlas, vec3 rest, inout vec3 posed, float finish) {
+  bool lash = abs(finish - 0.72) < 0.006;
+  if (!lash && finish <= 0.94) return vec2(0.);
+  // Curve the aperture into the closed line in bind space. Ease the
+  // correction before the eyelid joint approaches its minimum scale.
+  float t = clamp((abs(rest.x) - 0.077) / 0.054, -1., 1.);
+  float curl = (0.0097*t*t + 0.007*t - 0.0024);
+  float shut = uEyePose.z;
+  float span = max(0.149,1.-shut);
+  posed.y += curl * shut / span;
+  posed.z += 0.0019 * shut;
+  if (lash) return vec2(0.);
+  float morph = clamp((rest.y-posed.y)*uIrisScale,-0.033,0.033);
+  // Project the dome through the open slit, including a lowered upper
+  // eyelid. Compressing the UV island itself would flatten both highlights.
+  float v = mix(atlas.y + morph, uEyePose.w, uEyePose.z);
+  return vec2(0., v-atlas.y) + uEyePose.xy;
 }
 `;
 
@@ -69,9 +111,12 @@ export function studioPortrait(mesh: Mesh): MeshStandardMaterial | undefined {
     geometry.setAttribute('aCharacterTint', new BufferAttribute(new Float32Array(count * 3).fill(1), 3));
   }
   const mat = source.clone();
-  mat.customProgramCacheKey = () => 'miralan-portrait-v9';
+  const iris = irisUniform(mesh);
+  mat.onBeforeRender = () => { iris.read(mesh); };
+  mat.customProgramCacheKey = () => 'miralan-portrait-v10';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uIrisScale = { value: scale };
+    shader.uniforms.uEyePose = iris;
     const inputs = 'varying vec3 vDye; varying float vKind;\n';
     shader.vertexShader =
       inputs +
@@ -83,10 +128,10 @@ export function studioPortrait(mesh: Mesh): MeshStandardMaterial | undefined {
         #include <morphtarget_vertex>
         vDye = aCharacterTint;
         vKind = _inkweather.w;
-        float offsetY = irisOffset(position,transformed,vKind);
-        vMapUv.y += offsetY;
+        vec2 offset = irisOffset(uv,position,transformed,vKind);
+        vMapUv += offset;
         #ifdef USE_EMISSIVEMAP
-          vEmissiveMapUv.y += offsetY;
+          vEmissiveMapUv += offset;
         #endif
       `,
       );
@@ -122,6 +167,41 @@ export function studioPortrait(mesh: Mesh): MeshStandardMaterial | undefined {
         #include <opaque_fragment>
       `,
         );
+  };
+  mesh.material = mat;
+  return mat;
+}
+
+// Ink companions keep their authored PBR finish in the turntable, including
+// the packed emissive channel. Only the small painted iris island moves.
+export function studioSpirit(mesh: Mesh): MeshStandardMaterial | undefined {
+  const src = mesh.material;
+  if (!(src instanceof MeshStandardMaterial) || !src.map || !mesh.geometry.hasAttribute('_inkweather') ||
+    !mesh.userData.atlas?.some((tile: Swatch)=>tile.kind==='spiritEye')) return;
+  const mat = src.clone();
+  const iris = irisUniform(mesh, true);
+  mat.onBeforeRender = () => { iris.read(mesh); };
+  mat.customProgramCacheKey = () => 'miralan-spirit-eyes-1';
+  mat.onBeforeCompile = shader => {
+    shader.uniforms.uEyePose = iris;
+    const varying = 'varying float vAperture;\n';
+    shader.vertexShader = varying + 'attribute vec4 _inkweather; uniform vec4 uEyePose;\n' +
+      shader.vertexShader.replace('#include <uv_vertex>', `
+        #include <uv_vertex>
+        vAperture = 1.0;
+        if (abs(_inkweather.w - .86) < .012) {
+          vMapUv += uEyePose.xy;
+          vMapUv.y = mix(vMapUv.y, uEyePose.w, uEyePose.z);
+          vAperture = 1.0 - smoothstep(.784, .958, uEyePose.z);
+          #ifdef USE_EMISSIVEMAP
+            vEmissiveMapUv = vMapUv;
+          #endif
+        }
+      `);
+    shader.fragmentShader = varying + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      outgoingLight *= vAperture;
+      #include <opaque_fragment>
+    `);
   };
   mesh.material = mat;
   return mat;

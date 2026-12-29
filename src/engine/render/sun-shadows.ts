@@ -24,6 +24,9 @@ void main() {
   vec4 world = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
     if (aGrowth > 0.0) world.xyz = treeForm(transformed);
+    #ifdef USE_INSTANCING_COLOR
+      if (instanceColor.g >= 32.0) world.z += instanceColor.b * 4.0 * position.y * (1.0 - position.y);
+    #endif
     world = instanceMatrix * world;
     world.xz += crownOffset(uWind, uTime);
   #endif
@@ -219,7 +222,7 @@ export class SunShadows {
 
   /** Whether a mesh moves independently (skinned rigs, held gear, deer, boats, spinning rotors). */
   private isDynamicShadowCaster(object: THREE.Object3D): boolean {
-    if ((object as THREE.SkinnedMesh).isSkinnedMesh) return true;
+    if ((object as THREE.SkinnedMesh).isSkinnedMesh || object.userData.characterFigure) return true;
     if (object.name === 'waterwheel:rotor' || object.name.startsWith('miralan-gear') || object.name.startsWith('deer:'))
       return true;
     for (let p = object.parent; p; p = p.parent) {

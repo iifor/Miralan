@@ -1,22 +1,8 @@
-.miralan-brand {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.12em;
-}
-.miralan-brand + p {
-  text-wrap: balance;
-}
-.miralan-brand::before,
 .inkling-busy::before {
   content: '';
   display: inline-block;
   background: url('/inkling.svg') center / contain no-repeat;
   aspect-ratio: 1;
-}
-.miralan-brand::before {
-  width: 0.86em;
-  flex: none;
 }
 .inkling-busy::before {
   width: 1.55em;

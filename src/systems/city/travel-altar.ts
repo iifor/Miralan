@@ -12,7 +12,7 @@ import type { PhysicsWorld } from '@/engine/physics/world';
 import { ALTAR_REPAIR_SECONDS, liberation } from '@/world/city/liberation';
 import { inkLevel } from '@/world/infection';
 import { LandmarkBeacon } from '@/systems/landmark-beacon';
-import { isGrandHubCity } from '@/world/planet/continent-gates';
+import { hasGrandGate } from '@/world/planet/continent-gates';
 import { strongholdThreats } from '@/systems/combat/stronghold-threats';
 import { defenceLabel } from '@/world/stronghold-status';
 
@@ -88,7 +88,7 @@ export class TravelAltar {
     }
     this.root.add(new THREE.Mesh(g.build(), material));
     this.visuals = new AltarVisuals(this.root, at.yaw, material);
-    if (isGrandHubCity(layout.chunks)) {
+    if (hasGrandGate(ctx.wilderness, layout.id, layout.chunks)) {
       // Grand cities house an inter-continent teleport gate with 4 standing monolith pillars & a taller beacon.
       this.beacon.root.scale.set(1.35, 1.5, 1.35);
       const monoliths = new GeometryBuilder();
@@ -166,12 +166,13 @@ export class TravelAltar {
           if (ctx.state.observing) return recovered() ? '村庄祭坛' : '村庄墨池';
           if (recovered() || ctx.state.infectedAt) {
             const label = defenceLabel(recovered() ? '祭坛' : '墨池', strongholdThreats(ctx, physics, at, !!ctx.state.infectedAt));
-            return `${label}${action.label() ? ` · ${action.label()}` : ''}`;
+            const route = action.label();
+            return label + (route ? ' · ' + route : '');
           }
           const p = progress();
           if (!p?.unlocked)
             return `祭坛沉在墨池里 · 先打退全村 50% 的墨怪（${p?.defeated ?? 0}/${p?.required ?? 0}）`;
-          if (!p.captured) return `墨池边守着墨巨和它身边的墨怪 · 打退它们（剩 ${p.remaining} 只）`;
+          if (!p.captured) return `打退守坛的墨怪 · 还剩 ${p.remaining} 只`;
           return `长按 E 修好祭坛 · 让村里人回家${this.repair > 0 ? ` · ${Math.floor(this.repair * 100)}%` : ''}`;
         },
         canHold: () =>
@@ -225,6 +226,11 @@ export class TravelAltar {
 
   update(dt: number): void {
     this.syncControl();
+    // Lift the floating stone above an arriving player's head, including
+    // when the very first frame after a crossing is at the plinth's centre.
+    const p = this.ctx.player.position, at = this.root.position;
+    const lift = 1 - THREE.MathUtils.smoothstep(Math.hypot(p.x - at.x, p.z - at.z), 1, 4);
+    this.beacon.root.position.y = lift * (this.beacon.root.scale.y > 1 ? 0.85 : 1.45);
     this.visuals.update(dt, Math.max(this.charge, this.repair, this.baptism));
   }
 

@@ -1,0 +1,323 @@
+// Personal field notes. These are observations, never a source of inventory, XP or ownership.
+// Save stable site ids and re-resolve their position/control against the live world on use.
+import { FISH_SPECIES, type FishKind } from '@/content/fish';
+import { TUNING } from '@/content/tuning';
+import type { Identity } from './wording';
+import type { WorldState } from './state';
+import { CONTINENTS } from './planet/geography';
+import type { Wilderness } from './wilderness/generator';
+import { ruinInCell, type Ruin } from './wilderness/ruins';
+import type { Point } from './objectives';
+
+export type Thread = 'tide' | 'light' | 'fish' | 'stone' | 'echo' | 'front' | 'spring';
+export type Focus = 'auto' | 'roam' | Thread;
+export type Lamp = 'home' | 'drift';
+export type Sight = 'sun' | 'pool' | 'spring';
+export type Rubbing = { source: Sight; place: string };
+export type Witness = { id: string; face: number; name: string; city: string; village: string };
+export type FrontAim = 'gate'|'contest'|'visit';
+export type SpringReading = 'seeping'|'dry'|'clear'|'held';
+export type SpringRecord = {
+  well:string;
+  seed:number;
+  reading:SpringReading;
+  night:boolean;
+  season:number;
+  place:string;
+  first?:SpringReading;
+};
+type Side = Exclude<Identity,'traveller'>;
+export type FieldReport = {
+  city:string;
+  village:string;
+  owner:Side;
+  outcome:'observed'|'victory'|'loss';
+  season?:number;
+  night?:boolean;
+  departed?:true;
+  after?:{owner:Side;night:boolean;season:number;revisited?:true};
+};
+/** No address is assigned in advance. A delivered note remembers the person
+ * who took it (or the body of water), even after that village changes hands. */
+export type Letter = {
+  fish?: FishKind;
+  stone?: string;
+  to?: Witness & { night: boolean; season: number };
+  viaWell?: boolean;
+  opened?: boolean;
+  paired?: boolean;
+};
+export type Watermark = {
+  realm:number;city:string;village:string;season:number;night:boolean;who:Identity;
+};
+export type Errand = Witness & {
+  // Gate index, or the well. A gate number of zero is a real choice.
+  at?: number | 'well';
+  door?:string;
+  toward?:'gate'|'well'|'voice';
+  reply?: 'witness' | 'neighbour' | 'water';
+  answeredBy?:string;
+};
+export interface Journal {
+  focus: Focus;
+  rubbings: Rubbing[];
+  well?: string;
+  solved: boolean;
+  lamp?: { mode: Lamp; city: string; village: string };
+  errand?: Errand;
+  letter?: Letter;
+  fish: FishKind[];
+  paper?: FishKind;
+  crossing?:{city:string; aim:FrontAim; as:Side};
+  entries:FieldReport[];
+  springs:SpringRecord[];
+  stream?: { city?:string; well?:string; avoid?:string; as:Identity };
+  marks:Watermark[];
+  // A pair of day/night impressions must come from the SAME ruin.
+  stones: { id: string; light: 'sun' | 'moon' | 'both' }[];
+  stoneAim?: string;
+  realms: number[];
+}
+export const SIGHT_RADIUS = 12;
+export const WELL_REACH = 4.2;
+export const CONTINENT_GOAL = 3;
+export const THREADS: readonly Thread[] = ['tide', 'light', 'fish', 'stone', 'echo', 'front','spring'];
+const SPRING = /^w-?\d{1,6}_-?\d{1,6}$/;
+const springState=(x:unknown):x is SpringReading=>x==='held'||x==='clear'||x==='dry'||x==='seeping';
+const CITY = /^c-?\d{1,6}_-?\d{1,6}$/;
+const RUIN = /^r-?\d{1,6}_-?\d{1,6}$/;
+function record(raw: unknown): Record<string,unknown> {
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string,unknown> : {};
+}
+function short(v: unknown): string {
+  return typeof v === 'string' ? v.trim().slice(0,48) : '';
+}
+function items(v: unknown): unknown[] { return Array.isArray(v) ? v : []; }
+
+export function readJournal(raw?: unknown): Journal {
+  const r = record(raw);
+  const focus = [...THREADS, 'auto', 'roam'].find(f => f === r.focus) as Focus | undefined;
+  const book: Journal = { focus: focus ?? 'auto', rubbings: [], solved: false, fish: [], stones: [], realms: [],entries:[],marks:[],springs:[] };
+  const stream=record(r.stream);
+  if(focus==='spring' && (stream.as==='traveller'||stream.as==='ink'||stream.as==='villager')){
+    book.stream={as:stream.as};
+    if(CITY.test(short(stream.city)))book.stream.city=short(stream.city);
+    if(SPRING.test(short(stream.well)))book.stream.well=short(stream.well);
+    else if(SPRING.test(short(stream.avoid)))book.stream.avoid=short(stream.avoid);
+  }
+  for(const raw of items(r.springs).slice(-5)){
+    const {well,seed,reading,first,place,night,season}=record(raw);
+    if(!SPRING.test(short(well)) || !short(place) || !springState(reading) ||
+      !Number.isSafeInteger(seed)||Math.abs(Number(seed))>0xffffffff||
+      !Number.isInteger(season) || Number(season)<0 || Number(season)>3 || typeof night!=='boolean')continue;
+    const saved={well:short(well),seed:Number(seed),reading,place:short(place),season:Number(season),night};
+    book.springs.push(springState(first)?{...saved,first}:saved);
+  }
+  const {city,aim,as}=record(r.crossing);
+  if(book.focus==='front' && CITY.test(short(city)) && (aim==='gate' || aim==='contest'||aim==='visit') && (as==='ink' || as==='villager'))
+    book.crossing={city:short(city),aim,as};
+  for(const item of items(r.entries).slice(-6)){
+    const {city,village,owner,outcome,season,night,after}=record(item);
+    if(CITY.test(short(city)) && short(village) && (owner==='ink'||owner==='villager') &&
+      (outcome==='victory'||outcome==='loss'||outcome==='observed')){
+      const entry:FieldReport={city:short(city),village:short(village),owner,outcome};
+      if(record(item).departed===true)entry.departed=true;
+      if(Number.isInteger(season) && Number(season)>=0 && Number(season)<4 && typeof night==='boolean'){
+        entry.season=Number(season);entry.night=night;
+      }
+      const seen=record(after);
+      if((seen.owner==='ink'||seen.owner==='villager') && typeof seen.night==='boolean' &&
+        Number.isInteger(seen.season) && Number(seen.season)>=0 && Number(seen.season)<4)
+        entry.after={owner:seen.owner,night:seen.night,season:Number(seen.season),
+          ...(seen.revisited===true&&entry.departed?{revisited:true as const}:{})};
+      book.entries.push(entry);
+    }
+  }
+  if(aim==='visit'&&!book.entries.some(item=>item.city===city))book.crossing=undefined;
+  for (const entry of items(r.rubbings)) {
+    const { source, place } = record(entry);
+    if (source === 'sun' || source === 'spring' || source === 'pool')
+      witnessTide(book, source, short(place));
+  }
+  book.well = short(r.well) || undefined;
+  book.solved = r.solved === true && book.rubbings.length === 2;
+  const lamp = record(r.lamp);
+  if (book.solved && (lamp.mode === 'home' || lamp.mode === 'drift') && CITY.test(short(lamp.city)) && short(lamp.village))
+    book.lamp = { mode: lamp.mode, city: short(lamp.city), village: short(lamp.village) };
+  const e = record(r.errand);
+  if (short(e.id) && short(e.name) && short(e.village) && CITY.test(short(e.city)) && Number.isSafeInteger(e.face)) {
+    const job: Errand = { id: short(e.id), face: Number(e.face), name: short(e.name), city: short(e.city), village: short(e.village) };
+    if (e.at === 'well' || (typeof e.at === 'number' && Number.isInteger(e.at) && e.at >= 0 && e.at < 4)) {
+      job.at = e.at;
+      if(typeof e.at==='number' && typeof e.door==='string' && /^[东西南北]门$/.test(e.door))job.door=e.door;
+      if (e.reply === 'witness' || e.reply === 'neighbour' || e.reply === 'water') job.reply = e.reply;
+      if(job.reply==='neighbour' && short(e.answeredBy))job.answeredBy=short(e.answeredBy);
+    }
+    if(!job.reply && (e.toward==='well' || (job.at===undefined && e.toward==='gate') ||
+      (job.at!==undefined && e.toward==='voice')))
+      job.toward=e.toward;
+    book.errand = job;
+  }
+  for (const f of items(r.fish)) {
+    const species = FISH_SPECIES.find(s => s.key === f);
+    if (species && !book.fish.includes(species.key)) book.fish.push(species.key);
+  }
+  book.paper=book.fish.find(key=>key===r.paper);
+  for (const entry of items(r.stones).slice(-32)) {
+    const { id, light } = record(entry);
+    if (typeof id === 'string' && RUIN.test(id) && (light === 'sun' || light === 'moon' || light === 'both') &&
+      !book.stones.some(s => s.id === id)) book.stones.push({id, light});
+  }
+  if(book.focus==='stone' && (r.stoneAim==='new' || book.stones.some(s=>s.id===r.stoneAim)))
+    book.stoneAim=String(r.stoneAim);
+  if(book.errand?.reply && r.letter && typeof r.letter==='object' && !Array.isArray(r.letter)) {
+    const raw=record(r.letter);
+    const letter:Letter={};
+    const fish=book.fish.find(f=>f===raw.fish);
+    const stone=book.stones.find(s=>s.id===raw.stone && s.light==='both');
+    if(fish)letter.fish=fish;
+    else if(stone)letter.stone=stone.id;
+    const {id,face,name,city,village,night,season}=record(raw.to);
+    if(short(id) && short(name) && short(village) && CITY.test(short(city)) &&
+      short(city)!==book.errand.city && Number.isSafeInteger(face) && typeof night==='boolean' &&
+      (season===0||season===1||season===2||season===3)) {
+      letter.to={id:short(id),face:Number(face),name:short(name),city:short(city),village:short(village),night,season};
+      if(raw.opened===true) {
+        letter.opened=true;
+        letter.paired=raw.paired!==false;
+      } else if(raw.viaWell===true)letter.viaWell=true;
+    }
+    book.letter=letter;
+  }
+  book.realms = [0,1,2].filter(i => items(r.realms).includes(i));
+  for(const raw of items(r.marks).slice(-3)){
+    const {realm,city,village,season,night,who}=record(raw);
+    if((realm===0||realm===1||realm===2) && CITY.test(short(city)) && short(village) &&
+      (season===0||season===1||season===2||season===3) && typeof night==='boolean' &&
+      (who==='traveller'||who==='villager'||who==='ink') &&
+      !book.marks.some(m=>m.realm===realm || m.city===city))
+      book.marks.push({realm,city:short(city),village:short(village),season,night,who});
+  }
+  return book;
+}
+
+export function knowsRealm(state:Pick<WorldState,'growth'>, realm:number){
+  return (realm===0||realm===1||realm===2) && state.growth.milestones.includes('realm:'+realm+':relics');
+}
+
+/** One seal per well. Moving a seal is always possible from a different,
+ * unmarked well. Nothing about the village's shared ownership is changed. */
+export function keepWatermark(book:Journal,state:Pick<WorldState,'growth'|'cities'>,mark:Watermark) {
+  if(!state.cities.has(mark.city) || !knowsRealm(state,mark.realm) || book.marks.some(m=>m.city===mark.city))return false;
+  book.marks=book.marks.filter(m=>m.realm!==mark.realm);
+  book.marks.push(mark);
+  return true;
+}
+
+export function witnessTide(book: Journal, source: Sight, place: string): boolean {
+  if (book.rubbings.some(r => (r.source === 'sun') === (source === 'sun'))) return false;
+  book.rubbings.push({source,place});
+  return true;
+}
+
+export function traceStone(book: Journal, id: string, night: boolean): boolean {
+  const light = night ? 'moon' : 'sun';
+  const prev = book.stones.find(s => s.id === id);
+  if (prev) {
+    if (prev.light === light || prev.light === 'both') return false;
+    prev.light = 'both';
+  } else {
+    if (book.stones.length >= 32) {
+      // Keep the first finished rubbing, the enclosure of a letter and
+      // the chosen return address, even in a very old world.
+      const keep = book.stones.find(s => s.light === 'both');
+      const first=book.stones.findIndex(s=>s!==keep && s.id!==book.letter?.stone && s.id!==book.stoneAim);
+      book.stones.splice(first,1);
+    }
+    book.stones.push({ id, light });
+  }
+  return true;
+}
+
+export function sameWitness(a: Witness, b: Witness): boolean {
+  return a.city === b.city && a.id === b.id && a.face === b.face;
+}
+
+/** Tapping both fish into the same row isn't enough. The notch is the datum. */
+export function alignFish(book: Journal, byWell: boolean, sun: number, ink: number): boolean {
+  if (!byWell || book.rubbings.length !== 2 || sun !== 0 || ink !== 0 || book.solved) return false;
+  book.solved = true;
+  return true;
+}
+
+export function hasLamp(book: Journal, mode: Lamp, fullRealm: boolean): boolean {
+  return !!book.lamp && (book.lamp.mode === mode || fullRealm);
+}
+
+export function focusOf(b: Journal, who: Identity): Focus {
+  if (b.focus === 'front' && who === 'traveller') return 'auto';
+  if (b.focus !== 'auto') return b.focus;
+  if (who === 'traveller' && b.rubbings.length === 2 && !b.lamp) return 'tide';
+  return 'auto';
+}
+
+export function canReturn(state: Pick<WorldState,'cities'|'observing'|'infectedAt'>, from: string, home: string): boolean {
+  if (from === home) return false;
+  return [from,home].every(id => {
+    const city = state.cities.get(id);
+    return !!city && (state.observing || (city.completed || city.peaceful) === !state.infectedAt);
+  });
+}
+
+/** The same accounting is used in the field and in the book. An occupied village
+ * lost to the other tide stops counting; it can be taken again. */
+export function continentCounts(state: Pick<WorldState,'cities'|'infectedAt'>, planet: Wilderness['planet'], captures: readonly string[]) {
+  const counts = new Map<string,number>();
+  if (!planet) return counts;
+  const add = (id:string) => {
+    const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
+    if (!m) return;
+    const size = TUNING.world.chunkSize;
+    const name = planet.region((Number(m[1])+0.5)*size,(Number(m[2])+0.5)*size)?.name;
+    if (name) counts.set(name,(counts.get(name) ?? 0)+1);
+  };
+  if (state.infectedAt) {
+    for (const id of new Set(captures)) {
+      const saved = state.cities.get(id);
+      if (saved && !saved.peaceful && !saved.completed) add(id);
+    }
+  } else {
+    for (const [id,saved] of state.cities) if (saved.completed) add(id);
+  }
+  return counts;
+}
+
+export function nextContinent(counts: ReadonlyMap<string,number>, here: string) {
+  const start = CONTINENTS.findIndex(c => c.name === here);
+  for (let i=1;i<CONTINENTS.length;i++) {
+    const name = CONTINENTS[(start+i)%CONTINENTS.length]!.name;
+    if ((counts.get(name) ?? 0) < CONTINENT_GOAL) return name;
+  }
+}
+
+/** Pause between candidates; a cold terrain survey must never monopolise a frame. */
+export function* seekRuin(w: Wilderness, from: Point, visited: readonly string[]): Generator<void,Ruin | null> {
+  const span = TUNING.structures.ruinGrid * TUNING.world.chunkSize;
+  const gx = Math.floor(from.x/span), gz = Math.floor(from.z/span);
+  let best: Ruin | null = null;
+  let distance = Infinity;
+  const known = new Set(visited);
+  for(let ring=0;ring<=4;ring++) {
+    for(let x=-ring;x<=ring;x++) for(let z=-ring;z<=ring;z++) {
+      if (Math.max(Math.abs(x),Math.abs(z)) !== ring) continue;
+      const r = ruinInCell(w, gx+x,gz+z);
+      if (r && !known.has(r.id)) {
+        const d = Math.hypot(r.x-from.x, r.z-from.z);
+        if (d<distance) { distance=d; best=r; }
+      }
+      yield;
+    }
+    if (distance <= ring*span) break;
+  }
+  return best;
+}

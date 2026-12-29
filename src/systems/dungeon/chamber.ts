@@ -55,6 +55,9 @@ export class Chamber {
   private readonly approach = end.clone().add(new T.Vector3(0, 0, 1.5));
   private readonly target = new T.Vector3();
   destination = 0;
+  // Lamp indices 0..2, uncollected *seen* impressions 3..5, return gate -1.
+  // A route is a suggestion. Interacting with any other lamp still works.
+  private requested?: number;
   get walkableArea() {
     return this.trails.area;
   }
@@ -66,6 +69,10 @@ export class Chamber {
   private readonly runes: T.Mesh<T.SphereGeometry, T.MeshBasicMaterial>[] = [];
   readonly waypoint = new T.Vector3();
   private readonly motes = new T.BufferAttribute(new Float32Array(38 * 3), 3);
+  private readonly guideLight: T.Points;
+  private readonly sight = new T.Vector3();
+  private readonly ray = new T.Vector3();
+  sighted = 0;
   heading = '';
   progress = 0;
   private yaw = 0;
@@ -86,7 +93,7 @@ export class Chamber {
     this.garden = new Garden(this.fx, variant, seed, this.plan, this.glow, this.physics);
     if (variant === 0) this.body.pos.x = -0.81;
     if (variant === 1) this.pitch = 0.015;
-    const trail = new T.Points(
+    const trail = this.guideLight = new T.Points(
       new T.BufferGeometry().setAttribute('position', this.motes),
       new T.PointsMaterial({
         color: variant === 2 ? 0xffe8b8 : 0xffdc7a,
@@ -428,6 +435,8 @@ export class Chamber {
   }
 
   reset() {
+    this.sighted = 0;
+    this.requested = undefined;
     Object.assign(this.body, makeBody(start, 0.32, 1.7, 0.36));
     if (this.variant === 0) this.body.pos.x = -0.81;
     this.checkpoint.copy(start);
@@ -456,8 +465,27 @@ export class Chamber {
   guideTo(point: T.Vector3) {
     return this.trails.guide(this.body.pos, point, this.waypoint);
   }
+  set guided(on: boolean) { this.guideLight.visible = on; }
+  get guided() { return this.guideLight.visible; }
+
+  /** A relic goes on the chart only when seen along an open sightline or touched.
+   * No omniscient diamonds on the other side of the chamber. */
+  private noticeEchoes() {
+    this.sight.copy(this.body.pos).y += 1.57;
+    for (const [i,e] of this.echoes.entries()) {
+      if (this.sighted & (1 << i)) continue;
+      if (e.found) { this.sighted |= 1 << i; continue; }
+      this.ray.copy(e.at).sub(this.sight).y += .89;
+      const span = this.ray.length();
+      if (span > 13 || span < .01) continue;
+      this.ray.divideScalar(span);
+      const toward = -this.ray.x * Math.sin(this.yaw) - this.ray.z * Math.cos(this.yaw);
+      if ((span < 2.45 || toward > .55) && !this.physics.raycast(this.sight, this.ray, span - .3))
+        this.sighted |= 1 << i;
+    }
+  }
   traceRoute(draw: (x: number, z: number) => void) {
-    this.trails.trace(this.waypoint, this.open ? this.approach : this.target, draw);
+    this.trails.trace(this.waypoint, this.destination<0 ? this.approach : this.target, draw);
   }
   private nearEcho() {
     return this.echoes.find((e) => this.body.pos.distanceToSquared(e.at) < 2.45 ** 2);
@@ -470,15 +498,38 @@ export class Chamber {
   }
   private notify(message: string) {
     this.message = message;
-    this.until = this.time + 1.65;
+    this.until = this.time + Math.max(1.65, Math.min(5, message.length * 0.2));
+  }
+  private available(i:number) {
+    if(i<0) return this.open;
+    if(i<3) return !this.lamps[i]!.lit;
+    return (this.sighted & (1<<(i-3)))!==0 && !this.echoes[i-3]!.found;
+  }
+  get canSwitch() {
+    let n=0;
+    for(let i=-1;i<6;i++)if(this.available(i) && ++n>1)return true;
+    return false;
+  }
+  switchGoal() {
+    if(!this.guided || !this.canSwitch)return;
+    for(let step=1;step<7;step++){
+      const i=(this.destination+1+step)%7-1;
+      if(this.available(i)){
+        this.requested=i;
+        this.describe();
+        return;
+      }
+    }
   }
   private describe() {
+    this.noticeEchoes();
     const p = this.body.pos,
       count = this.lamps.filter((l) => l.lit).length;
     const nearby = this.nearby();
-    const next = nearby ? this.lamps.indexOf(nearby) : this.lamps.findIndex((l) => !l.lit);
+    if (this.requested!==undefined && !this.available(this.requested)) this.requested=undefined;
+    const next = this.requested ?? (nearby ? this.lamps.indexOf(nearby) : this.lamps.findIndex((l) => !l.lit));
     this.destination = next;
-    const where = this.plan.lamps[next];
+    const where = next>=3 ? this.echoes[next-3]!.at : this.plan.lamps[next];
     const q = this.waypoint;
     const dist = this.guideTo(where ? this.target.set(where.x, where.y, where.z) : this.approach);
     const bearing = Math.atan2(p.x - q.x, p.z - q.z) - this.yaw;
@@ -486,11 +537,15 @@ export class Chamber {
       ((Math.round((bearing * 4) / Math.PI) % 8) + 8) % 8
     ]!;
     this.progress = count;
-    this.goal = this.open ? '穿过归门' : destinations[this.variant]![next]!;
-    const reached = this.open ? p.distanceTo(end) < 2.7 : !!nearby;
+    // Some seeds mirror the court. East and west belong to the world, not to
+    // the numeric mark in the original plan.
+    const label = this.variant===1 && next>=0 && next<2 ? (where!.x>0?1:0) : next;
+    this.goal = next<0 ? '穿过归门' : next>=3 ? '重访紫光' : destinations[this.variant]![label]!;
+    const reached = next<0 ? p.distanceTo(end)<2.7 : next>=3
+      ? this.nearEcho()===this.echoes[next-3] : nearby===this.lamps[next];
     this.heading = reached ? '已抵达' : arrow + ' ' + Math.ceil(dist) + ' 米';
     const length = p.distanceTo(q);
-    for (let i = 0; i < this.motes.count; i++) {
+    for (let i = 0; this.guided && i < this.motes.count; i++) {
       const u = (i / this.motes.count + this.time * 0.26) % 1;
       const k = length < 0.01 ? 0 : Math.min(1, 6 / length) * u;
       const x = p.x + (q.x - p.x) * k,
@@ -503,7 +558,7 @@ export class Chamber {
         z + 0.12 * Math.cos(i * 7),
       );
     }
-    this.motes.needsUpdate = true;
+    if (this.guided) this.motes.needsUpdate = true;
     const echo = this.nearEcho();
     this.hint = echo
       ? this.time < this.until
@@ -559,7 +614,7 @@ export class Chamber {
         lamp.lit = true;
         lamp.atTime = this.time;
 
-        this.notify(this.open ? '三灯齐明　归门已开启' : '境灯已醒　循萤光前行');
+        this.notify(this.open ? '三灯齐明　归门已开启' : this.guided ? '境灯已醒　循萤光前行' : '境灯已醒　此处可落脚');
       } else if (this.open && pos.distanceTo(end) < 2.7) return 'complete';
       else if (pos.z > start.z + 1) return 'return';
     }

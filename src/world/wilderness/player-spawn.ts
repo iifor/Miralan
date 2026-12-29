@@ -14,6 +14,49 @@ const HOME_DISTANCES = [180, 240, 300, 360] as const;
 /** Prefer a Minglan village with a Xuanmo neighbour within this wall-to-wall gap so the tour stays short. */
 const BORDER_GAP = 550;
 const GATE_DIRECTION = { px: [1, 0], nx: [-1, 0], pz: [0, 1], nz: [0, -1] } as const;
+type ViewBlocked = (x: number, y: number, z: number, halfWidth: number) => boolean;
+
+/** Probe the camera, the player and a short lane towards the village. The
+ * wider rear probes leave room for branches around the over-shoulder camera. */
+const VIEW_PROBES = [
+  [-4, 2.6, 12], [-1, 2.4, 9], [2, 2.3, 6], [5, 2.3, 4], [9, 2, 2], [14, 2.6, 1],
+] as const;
+
+// Check the closest cell centres first, without rounding a rotated grid
+// (which can skip a clear cell or retest the same one several times).
+const VIEW_CELLS: [number, number][] = [];
+// Reach the far side of a willow stand without streaming another chunk.
+const VIEW_RADIUS = 26 / TUNING.world.cellSize;
+const extent = Math.floor(VIEW_RADIUS);
+for (let x = -extent; x <= extent; x++) {
+  for (let z = -extent; z <= extent; z++) {
+    if ((x || z) && x * x + z * z <= VIEW_RADIUS * VIEW_RADIUS) VIEW_CELLS.push([x, z]);
+  }
+}
+VIEW_CELLS.sort(([x, z], [u, v]) => x * x + z * z - (u * u + v * v));
+
+function obstruction(
+  world: Wilderness,
+  blocked: ViewBlocked,
+  from: { x: number; y: number; z: number; yaw: number },
+  bestCost = Infinity,
+): number {
+  // Only the landing chunk is guaranteed to have its trunk colliders loaded.
+  // An unchecked margin should not score as a clear sight line.
+  const size = TUNING.world.chunkSize;
+  const minX = Math.floor(from.x / size) * size;
+  const minZ = Math.floor(from.z / size) * size;
+  const dx = -Math.sin(from.yaw), dz = -Math.cos(from.yaw);
+  let cost = 0;
+  for (const [d, width, weight] of VIEW_PROBES) {
+    const x = from.x + dx * d;
+    const z = from.z + dz * d;
+    const outside = x - width < minX || x + width > minX + size || z - width < minZ || z + width > minZ + size;
+    if (outside || blocked(x, from.y + 0.4, z, width) || world.heightAt(x, z) > from.y + 1.3) cost += weight;
+    if (cost >= bestCost) break;
+  }
+  return cost;
+}
 
 /**
  * Choose a personal starting place on the same terrain triangles the player will walk on:
@@ -25,6 +68,7 @@ export function choosePlayerSpawn(
   seed: number,
   clear: (x: number, feet: number, z: number) => boolean,
   home: (town: Entrance) => boolean = (town) => startsPeaceful(world.seed, town.cityId),
+  blocked?: ViewBlocked,
 ) {
   const rng = new Rng(seed);
   const planet = world.planet;
@@ -82,8 +126,30 @@ export function choosePlayerSpawn(
           const dx = gate.gx * Math.cos(turn) - gate.gz * Math.sin(turn);
           const dz = gate.gx * Math.sin(turn) + gate.gz * Math.cos(turn);
           const found = spot(gate.x + dx * distance, gate.z + dz * distance);
-          if (found && plainWalk(world, found, town, gate))
-            return { ...found, yaw: Math.atan2(found.x - gate.x, found.z - gate.z) };
+          if (!found || !plainWalk(world, found, town, gate)) continue;
+          const facing = (p: typeof found) => ({ ...p, yaw: Math.atan2(p.x - gate.x, p.z - gate.z) });
+          let best = facing(found);
+          if (!blocked) return best;
+          let cost = obstruction(world, blocked, best);
+          if (!cost) return best;
+          // A blocked camera is never a reason to change the home village.
+          // Try nearby cells of the already loaded chunk, keeping all of the
+          // original ground, collision and walking-route checks.
+          const size = TUNING.world.chunkSize;
+          const cx = Math.floor(found.x / size), cz = Math.floor(found.z / size);
+          for (const [ox, oz] of VIEW_CELLS) {
+            const x = found.x + cell * ox, z = found.z + cell * oz;
+            if (Math.floor(x / size) !== cx || Math.floor(z / size) !== cz) continue;
+            const nearby = spot(x, z);
+            if (!nearby) continue;
+            const at = facing(nearby);
+            const score = obstruction(world, blocked, at, cost);
+            if (score >= cost || !plainWalk(world, at, town, gate)) continue;
+            best = at;
+            cost = score;
+            if (!cost) return best;
+          }
+          return best;
         }
       }
       // Remote corners of the continent are a last resort, tried once the villages are.

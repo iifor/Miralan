@@ -95,6 +95,8 @@ describe('gate footing', () => {
     const p = new PhysicsWorld();
     p.ground = () => 3;
     expect(landingFor(site, chunk, p)?.toArray()).toEqual([64, 3, 64]);
+    const beside = landingFor(site, chunk, p, undefined, {x:65,z:64})!;
+    expect(Math.hypot(beside.x-65,beside.z-64)).toBeGreaterThanOrEqual(4.2);
     p.addBox('tree', { x: 63, y: 3, z: 63 }, { x: 65, y: 9, z: 65 });
     const shifted = landingFor(site, chunk, p)!;
     expect(Math.hypot(shifted.x - 64, shifted.z - 64)).toBeGreaterThan(2.8);

@@ -8,7 +8,7 @@ var Rules = (() => {
   var __getOwnPropSymbols = Object.getOwnPropertySymbols;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __propIsEnum = Object.prototype.propertyIsEnumerable;
-  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : Symbol.for("Symbol." + name);
+  var __knownSymbol = (name, symbol) => (symbol = Symbol[name]) ? symbol : /* @__PURE__ */ Symbol.for("Symbol." + name);
   var __typeError = (msg) => {
     throw TypeError(msg);
   };
@@ -1349,7 +1349,7 @@ var Rules = (() => {
   }
   var PlanetSurface = class {
     constructor(circumference = PLANET_CIRCUMFERENCE) {
-      this.circumference = circumference;
+      __publicField(this, "circumference", circumference);
       __publicField(this, "radius");
       this.radius = circumference / (2 * Math.PI);
     }
@@ -1523,6 +1523,7 @@ var Rules = (() => {
     g.points = n(r.points);
     for (const a of ATTRIBUTES) g.attrs[a.key] = n((_a2 = r.attrs) == null ? void 0 : _a2[a.key]);
     g.milestones = Array.isArray(r.milestones) ? r.milestones.filter((m) => typeof m === "string") : [];
+    if (r.fought === true) g.fought = true;
     return g;
   }
 
@@ -2253,7 +2254,7 @@ var Rules = (() => {
 
   // src/world/wilderness/settlement-links.ts
   function createSettlementLinks(w) {
-    const cache3 = /* @__PURE__ */ new Map();
+    const cache4 = /* @__PURE__ */ new Map();
     const chunkSize = TUNING.world.chunkSize;
     const reach = TUNING.structures.cityGrid * chunkSize * 1.8;
     const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -2271,16 +2272,16 @@ var Rules = (() => {
         const [from, to] = a.cityId < b.cityId ? [a, b] : [b, a];
         return { id: `t:${from.cityId}:${to.cityId}`, a: from, b: to };
       }).sort((a2, b) => a2.id.localeCompare(b.id));
-      cache3.set(a.cityId, links);
+      cache4.set(a.cityId, links);
       return links;
     };
     const fn = ((a) => {
-      const known = cache3.get(a.cityId);
+      const known = cache4.get(a.cityId);
       if (known) return known;
       return buildFrom(a, w.entrancesNear(a.x, a.z, 2));
     });
     fn.prepare = function* (a) {
-      const known = cache3.get(a.cityId);
+      const known = cache4.get(a.cityId);
       if (known) return known;
       const gx = cityCellOf(Math.floor(a.x / chunkSize));
       const gz = cityCellOf(Math.floor(a.z / chunkSize));
@@ -2941,7 +2942,7 @@ var Rules = (() => {
   // src/world/fifo-cache.ts
   var FifoCache = class {
     constructor(capacity) {
-      this.capacity = capacity;
+      __publicField(this, "capacity", capacity);
       __publicField(this, "values", /* @__PURE__ */ new Map());
       __publicField(this, "order", []);
       __publicField(this, "next", 0);
@@ -3931,19 +3932,19 @@ var Rules = (() => {
       })
     );
     const cellKey = (gx, gz) => (gx + 32768) * 65536 + (gz + 32768);
-    const cache3 = /* @__PURE__ */ new Map();
+    const cache4 = /* @__PURE__ */ new Map();
     const entranceInCell = (gx, gz) => {
       const key = cellKey(gx, gz);
-      const known = cache3.get(key);
+      const known = cache4.get(key);
       if (known !== void 0) return known;
-      if (cache3.size >= 32768) cache3.clear();
+      if (cache4.size >= 32768) cache4.clear();
       const half = Math.floor(S3.cityGrid / 2);
       const first = gx === 0 && gz === 0;
       if (planet && !first) {
         const cell = S3.cityGrid * W.chunkSize, x = gx * cell, z = gz * cell;
         const region = planet.region(x, z);
         if (!region || planet.shore(x, z) < -cell || Math.hypot(x, z) > 4e3 && unit2(hashAt(seed, "planet-settlements", gx, gz)) > region.population * (1 - 0.8 * landforms.mountainAt(x, z))) {
-          cache3.set(key, null);
+          cache4.set(key, null);
           return null;
         }
         if (terrainVersion >= 8 && region.moisture < -0.25) {
@@ -3952,7 +3953,7 @@ var Rules = (() => {
           const dist = terrainVersion >= 10 ? waterDistance(x, z, 480) : bank;
           const chance = terrainVersion >= 11 ? dist > 420 ? 0 : lerp(0.42, 0.14, smoothstep(140, 420, dist)) : terrainVersion >= 10 ? lerp(0.3, 0.02, smoothstep(220, 460, dist)) : lerp(0.9, 0.38, smoothstep(80, 350, bank));
           if (unit2(hashAt(seed, "desert-settlements", gx, gz)) >= chance) {
-            cache3.set(key, null);
+            cache4.set(key, null);
             return null;
           }
         }
@@ -3974,14 +3975,14 @@ var Rules = (() => {
       else if (terrainVersion >= 5) {
         const site = siteInCell(gx, gz, size);
         if (!site) {
-          cache3.set(key, null);
+          cache4.set(key, null);
           return null;
         }
         ({ ox, oz } = site);
         if (planet && [[0, 0], [size, 0], [0, size], [size, size], [size / 2, size / 2]].some(
           ([dx, dz]) => planet.shore(ox + dx, oz + dz) < 40
         )) {
-          cache3.set(key, null);
+          cache4.set(key, null);
           return null;
         }
       } else {
@@ -4047,7 +4048,7 @@ var Rules = (() => {
           gate: first ? "nx" : gate
         };
       }
-      cache3.set(key, entrance);
+      cache4.set(key, entrance);
       return entrance;
     };
     const collectEntrancesNear = (x, z, cells) => {
@@ -5553,6 +5554,116 @@ var Rules = (() => {
     return (CONTACT_PHASE - start) / (1 - start);
   }
 
+  // src/world/city/outline.ts
+  var SECTORS = 96;
+  var TAU2 = Math.PI * 2;
+  var SHOULDER2 = 0.26;
+  var SHOULDER_SECTORS = Math.ceil(SHOULDER2 / TAU2 * SECTORS);
+  var cache2 = /* @__PURE__ */ new WeakMap();
+  function villageOutline(city) {
+    var _a2;
+    const old = cache2.get(city);
+    if (old) return old;
+    const half = city.size / 2, cx = city.ox + half, cz = city.oz + half;
+    const phase = unit(hashAt(city.seed, "village-outline")) * TAU2;
+    const angle = unit(hashAt(city.seed, "village-axis")) * Math.PI;
+    const radii = new Float64Array(SECTORS);
+    const baseScale = city.shaped ? 0.18 : 0.78;
+    for (let i = 0; i < SECTORS; i++) {
+      const a = i / SECTORS * TAU2;
+      const ellipse = baseScale / Math.hypot(Math.cos(a - angle), Math.sin(a - angle) * 1.18);
+      radii[i] = half * ellipse * (1 + 0.075 * Math.sin(a * 3 + phase) + 0.045 * Math.cos(a * 5 - phase));
+    }
+    const include = (x, z) => {
+      const a = Math.atan2(z - cz, x - cx), d = Math.hypot(x - cx, z - cz) + 6;
+      const sector = a / TAU2 * SECTORS;
+      for (let at = Math.floor(sector) - SHOULDER_SECTORS; at <= Math.ceil(sector) + SHOULDER_SECTORS; at++) {
+        const i = (at + SECTORS) % SECTORS;
+        const delta = Math.atan2(Math.sin(a - i / SECTORS * TAU2), Math.cos(a - i / SECTORS * TAU2));
+        const shoulder = Math.max(0, 1 - (delta / SHOULDER2) ** 2);
+        if (shoulder > 0) radii[i] = Math.max(radii[i], d * shoulder);
+      }
+    };
+    for (const b of city.buildings) {
+      const c = Math.cos(b.angle), s = Math.sin(b.angle);
+      for (const u of [-b.hw - 2, b.hw + 2])
+        for (const v2 of [-b.hd - 2, b.hd + b.garden + 3]) include(b.x + c * u + s * v2, b.z - s * u + c * v2);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * TAU2;
+      include(city.square.x + Math.cos(a) * city.square.r, city.square.z + Math.sin(a) * city.square.r);
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      const copy = radii.slice();
+      for (let i = 0; i < SECTORS; i++)
+        radii[i] = Math.max(
+          copy[i],
+          (copy[(i + SECTORS - 1) % SECTORS] + 2 * copy[i] + copy[(i + 1) % SECTORS]) / 4
+        );
+    }
+    const points = Array.from(radii, (r, i) => {
+      const a = i / SECTORS * TAU2;
+      radii[i] = Math.min(r, (half - city.cell / 2) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))));
+      return { x: cx + Math.cos(a) * radii[i], z: cz + Math.sin(a) * radii[i] };
+    });
+    const patches = /* @__PURE__ */ new Map(), best = /* @__PURE__ */ new Map();
+    for (let i = 0; i < city.groundOf.length; i++) {
+      const id = city.groundOf[i];
+      if (id < 0) continue;
+      const x = city.ox + (i % city.n + 0.5) * city.cell;
+      const z = city.oz + (Math.floor(i / city.n) + 0.5) * city.cell;
+      const surface = city.surfaces[id];
+      const d = (x - surface.x) ** 2 + (z - surface.z) ** 2;
+      if (d < ((_a2 = best.get(id)) != null ? _a2 : Infinity)) {
+        best.set(id, d);
+        patches.set(id, { x, z });
+      }
+    }
+    const result = { radii, points, patches };
+    cache2.set(city, result);
+    return result;
+  }
+
+  // src/world/city/boundary.ts
+  function boundarySpans(city) {
+    if (city.boundary === "none") return [];
+    const { n, cell, ox, oz } = city;
+    const points = villageOutline(city).points;
+    const spans = [];
+    const clear2 = (x, z) => {
+      const ix = Math.floor((x - ox) / cell), iz = Math.floor((z - oz) / cell);
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const gx = ix + dx, gz = iz + dz;
+          if (gx < 0 || gz < 0 || gx >= n || gz >= n) continue;
+          const i = gz * n + gx;
+          if (city.roads[i] !== ROAD_NONE || city.water[i] || city.buildingOf[i]) return false;
+        }
+      return true;
+    };
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[(i + 1) % points.length];
+      const length = Math.hypot(b.x - a.x, b.z - a.z), steps = Math.max(1, Math.ceil(length / cell));
+      const tx = (b.x - a.x) / length, tz = (b.z - a.z) / length;
+      for (let j = 0; j < steps; j++) {
+        const len = length / steps;
+        const x = a.x + tx * len * (j + 0.5), z = a.z + tz * len * (j + 0.5);
+        if (!clear2(x, z) || !clear2(x - tx * len / 2, z - tz * len / 2) || !clear2(x + tx * len / 2, z + tz * len / 2))
+          continue;
+        spans.push({
+          x,
+          z,
+          tx,
+          tz,
+          length: len,
+          ix: Math.floor((x - ox) / cell),
+          iz: Math.floor((z - oz) / cell)
+        });
+      }
+    }
+    return spans;
+  }
+
   // src/world/city/streets.ts
   var BUCKET2 = 16;
   var bucketKey = (bx, bz) => bz * 4096 + bx;
@@ -6064,10 +6175,37 @@ var Rules = (() => {
     return null;
   }
 
+  // src/world/nav/grids.ts
+  function cityNav(l) {
+    const blocked = /* @__PURE__ */ new Set();
+    for (const span of boundarySpans(l)) {
+      const steps = Math.max(1, Math.ceil(span.length / (l.cell * 0.25)));
+      for (let k = 0; k <= steps; k++) {
+        const d = span.length * (k / steps - 0.5);
+        const ix = Math.floor((span.x + span.tx * d - l.ox) / l.cell), iz = Math.floor((span.z + span.tz * d - l.oz) / l.cell);
+        if (ix >= 0 && iz >= 0 && ix < l.n && iz < l.n) blocked.add(iz * l.n + ix);
+      }
+    }
+    return {
+      cell: l.cell,
+      ox: l.ox,
+      oz: l.oz,
+      walkable: (ix, iz) => {
+        if (ix < 0 || iz < 0 || ix >= l.n || iz >= l.n) return false;
+        const i = iz * l.n + ix;
+        if (blocked.has(i)) return false;
+        if (l.roads[i] !== ROAD_NONE) return true;
+        if (l.water[i] || l.buildingOf[i] !== 0) return false;
+        if (l.cathedral && onCathedralPlot(l.cathedral, { x: l.ox + (ix + 0.5) * l.cell, z: l.oz + (iz + 0.5) * l.cell })) return false;
+        return ix === 0 || iz === 0 || ix === l.n - 1 || iz === l.n - 1 || l.blockOf[i] !== 0;
+      }
+    };
+  }
+
   // src/world/city/travel-altar.ts
   var ALTAR_RADIUS = 2.3;
   var ALTAR_SURFACE = 0.21;
-  var cache2 = /* @__PURE__ */ new WeakMap();
+  var cache3 = /* @__PURE__ */ new WeakMap();
   function atTravelAltar(altar, point) {
     return Math.hypot(point.x - altar.x, point.y - (altar.y + ALTAR_SURFACE), point.z - altar.z) <= ALTAR_RADIUS;
   }
@@ -6097,8 +6235,35 @@ var Rules = (() => {
     }
     return lo > WATER_LEVEL + 0.1 ? { lo, hi } : null;
   }
+  function nearbyClearing(l) {
+    const nav = cityNav(l);
+    const seen = new Uint8Array(l.n * l.n);
+    const queue = [];
+    function visit(ix, iz) {
+      const i = iz * l.n + ix;
+      if (seen[i] || !nav.walkable(ix, iz)) return;
+      seen[i] = 1;
+      queue.push(i);
+    }
+    visit(Math.floor((l.square.x - l.ox) / l.cell), Math.floor((l.square.z - l.oz) / l.cell));
+    for (let head = 0; head < queue.length; head++) {
+      const i = queue[head];
+      const ix = i % l.n, iz = Math.floor(i / l.n);
+      visit(ix + 1, iz);
+      visit(ix - 1, iz);
+      visit(ix, iz + 1);
+      visit(ix, iz - 1);
+      if (l.roads[i] !== ROAD_NONE) continue;
+      const x = l.ox + (ix + 0.5) * l.cell, z = l.oz + (iz + 0.5) * l.cell;
+      if (Math.hypot(x - l.square.x, z - l.square.z) < 6.1) continue;
+      const land = openGround(l, x, z, ALTAR_RADIUS + 0.8);
+      if (land && land.hi - land.lo <= 0.65)
+        return { x, y: land.hi + 0.07, z, yaw: Math.atan2(x - l.square.x, z - l.square.z) };
+    }
+    return null;
+  }
   function travelAltar(l) {
-    if (cache2.has(l)) return cache2.get(l);
+    if (cache3.has(l)) return cache3.get(l);
     let best = null;
     let score = Infinity;
     if (hasTravelAltar(l.seed, l.chunks)) {
@@ -6118,8 +6283,9 @@ var Rules = (() => {
           best = { x, y: hi + 0.07, z, yaw: Math.atan2(x - l.square.x, z - l.square.z) };
         }
       }
+      best != null ? best : best = nearbyClearing(l);
     }
-    cache2.set(l, best);
+    cache3.set(l, best);
     return best;
   }
 
@@ -6330,6 +6496,7 @@ var Rules = (() => {
       case "enterInkWell":
       case "chooseFaction":
       case "claimRealm":
+      case "discover":
       case "occupyWild":
       case "overrun":
       case "residentArrived":
@@ -6377,6 +6544,8 @@ var Rules = (() => {
     if (state.observing && !observerAction(patch)) return fail("\u8BF7\u5148\u5728\u6751\u5E84\u796D\u575B\u6216\u91CE\u5916\u58A8\u6CC9\u9009\u62E9\u9635\u8425");
     const r = applyRules(state, patch, ctx);
     if (r.ok) {
+      if (patch.kind === "cleanse" || (patch.kind === "hunt" || patch.kind === "defeat" || patch.kind === "defeatAltarGuard") && !patch.npc)
+        state.growth.fought = true;
       const id = fallenId(patch);
       if (id && patch.fall) {
         const old = state.inkPools.get(id);
@@ -7340,8 +7509,8 @@ var Rules = (() => {
   var STATE = { kind: "state" };
   var ArenaMatch = class {
     constructor(site, where) {
-      this.site = site;
-      this.where = where;
+      __publicField(this, "site", site);
+      __publicField(this, "where", where);
       __publicField(this, "phase", "waiting");
       __publicField(this, "mode", "ffa");
       __publicField(this, "phaseEnds", 0);
@@ -7941,7 +8110,7 @@ var Rules = (() => {
   var arr = (v2) => [v2.x, v2.y, v2.z];
   var ArenaHost = class {
     constructor(clock) {
-      this.clock = clock;
+      __publicField(this, "clock", clock);
       __publicField(this, "site", ARENA_SITE);
       __publicField(this, "matchCache", null);
       __publicField(this, "tracks", /* @__PURE__ */ new Map());
@@ -8121,7 +8290,7 @@ var Rules = (() => {
   }
   var WaterCurrents = class {
     constructor(world) {
-      this.world = world;
+      __publicField(this, "world", world);
       __publicField(this, "samples", new FifoCache(CACHE_LIMIT));
       __publicField(this, "surfaceSamples", new FifoCache(CACHE_LIMIT));
     }
@@ -8133,12 +8302,12 @@ var Rules = (() => {
     surfaceAt(x, z) {
       return this.sample(this.surfaceSamples, x, z, true);
     }
-    sample(cache3, x, z, surface) {
+    sample(cache4, x, z, surface) {
       const key = `${x},${z}`;
-      let result = cache3.get(key);
+      let result = cache4.get(key);
       if (!result) {
         result = this.compute(x, z, surface);
-        cache3.set(key, result);
+        cache4.set(key, result);
       }
       return result;
     }
@@ -8458,12 +8627,6 @@ var Rules = (() => {
     return trees;
   }
 
-  // src/world/city/outline.ts
-  var SECTORS = 96;
-  var TAU2 = Math.PI * 2;
-  var SHOULDER2 = 0.26;
-  var SHOULDER_SECTORS = Math.ceil(SHOULDER2 / TAU2 * SECTORS);
-
   // src/world/city/layout.ts
   var WHEEL_RADIUS = 2.4;
   var WHEEL_DEPTH = 0.8;
@@ -8752,15 +8915,15 @@ var Rules = (() => {
     };
   }
   function layoutCache(wilderness, keep = 24) {
-    const cache3 = /* @__PURE__ */ new Map();
+    const cache4 = /* @__PURE__ */ new Map();
     return (id) => {
-      let l = cache3.get(id);
+      let l = cache4.get(id);
       if (l === void 0) {
         const e = entranceById(wilderness, id);
         l = e ? townLayout(e, wilderness) : null;
-      } else cache3.delete(id);
-      cache3.set(id, l);
-      while (cache3.size > keep) cache3.delete(cache3.keys().next().value);
+      } else cache4.delete(id);
+      cache4.set(id, l);
+      while (cache4.size > keep) cache4.delete(cache4.keys().next().value);
       return l;
     };
   }
@@ -8853,8 +9016,8 @@ var Rules = (() => {
   }
   var WorldHost = class _WorldHost {
     constructor(state, players = /* @__PURE__ */ new Map(), max = DEFAULT_MAX_PLAYERS) {
-      this.state = state;
-      this.max = max;
+      __publicField(this, "state", state);
+      __publicField(this, "max", max);
       __publicField(this, "members", /* @__PURE__ */ new Map());
       __publicField(this, "players");
       __publicField(this, "patchContext");

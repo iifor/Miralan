@@ -130,7 +130,10 @@ it.each(['defeat', 'unload', 'grid', 'destination', 'enemy', 'dispose'])(
     const { h, group, internal } = setup();
     const closed = vi.fn();
     group.nav!.prepare = function* () {
-      try { for (let i = 0; i < 1000; i++) yield; } finally { closed(); }
+      // Stay pending through even the latest randomized sight check. With
+      // 128 steps per frame, a 1000-step job can finish and start another
+      // before the 0.25 s check, so the test would count two different jobs.
+      try { for (let i = 0; i < 4096; i++) yield; } finally { closed(); }
     };
     group.update(0);
     expect(internal.pathPlans.size).toBe(1);

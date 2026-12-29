@@ -98,6 +98,7 @@ function splitClip(clip: THREE.AnimationClip, legs: boolean): THREE.AnimationCli
 export class AttackFootwork {
   private upper?: THREE.AnimationAction;
   private lower?: THREE.AnimationAction;
+  private swing?: THREE.AnimationAction;
   private readonly model: THREE.Object3D;
   private readonly spine?: THREE.Object3D;
   private readonly modelRotation = new THREE.Quaternion();
@@ -129,6 +130,8 @@ export class AttackFootwork {
     attackPhase: number,
     gait: THREE.AnimationClip,
     steps: GroundSteps,
+    weight = 1,
+    gaitPhase = steps.phase,
   ): void {
     this.undoTurn();
     if (!this.upper) this.mixer.stopAllAction();
@@ -142,8 +145,21 @@ export class AttackFootwork {
       this.lower?.stop();
       this.lower = leg.play();
     }
+    arm.setEffectiveWeight(weight);
+    if (weight < 1) {
+      const swing = this.mixer.clipAction(splitClip(gait, false));
+      if (this.swing !== swing) {
+        this.swing?.stop();
+        this.swing = swing.play();
+      }
+      swing.setEffectiveWeight(1 - weight);
+      swing.time = gaitPhase * gait.duration;
+    } else if (this.swing) {
+      this.swing.stop();
+      this.swing = undefined;
+    }
     arm.time = THREE.MathUtils.clamp(attackPhase, 0, 0.99999) * attack.duration;
-    leg.time = steps.phase * gait.duration;
+    leg.time = gaitPhase * gait.duration;
     this.mixer.update(0);
 
     if (steps.model && !plantedWalkMetres[steps.model]) {
@@ -152,7 +168,7 @@ export class AttackFootwork {
         : steps.model === 'animated/BaseCharacter'
           ? baseContact
           : kaykitContact;
-      const at = THREE.MathUtils.euclideanModulo(steps.phase, 1) * (curve.length - 1);
+      const at = THREE.MathUtils.euclideanModulo(gaitPhase, 1) * (curve.length - 1);
       const from = Math.floor(at);
       this.contactOffset = THREE.MathUtils.lerp(curve[from]!, curve[from + 1]!, at - from);
       for (const child of this.model.children) child.position.z += this.contactOffset;
@@ -175,6 +191,7 @@ export class AttackFootwork {
     this.undoTurn();
     this.upper?.stop();
     this.lower?.stop();
-    this.upper = this.lower = undefined;
+    this.swing?.stop();
+    this.upper = this.lower = this.swing = undefined;
   }
 }

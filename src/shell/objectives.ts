@@ -6,9 +6,15 @@ import { CityScene } from '@/systems/city/city-scene';
 import type { SceneManager } from '@/systems/scenes/scene-manager';
 import { peacefulVillage } from '@/world/state';
 import { bearing, objective, unseenSide, villageControl, type ContinentProgress, type Point, type Situation } from '@/world/objectives';
+import { XP } from '@/content/progression';
 import { TUNING } from '@/content/tuning';
-import { CONTINENTS } from '@/world/planet/geography';
-import { INFECTION_RADIUS, inInfectionArea } from '@/world/infection';
+import { groundAt } from '@/world/city/layout';
+import { WalkingGuide } from '@/world/nav/walking-guide';
+import { npcBattles } from '@/systems/combat/npc-combat';
+import { continentCounts, CONTINENT_GOAL, nextContinent, SIGHT_RADIUS } from '@/world/journey';
+import { chosenObjective, StreetGuide, approach, nearestGate, beyondGate } from './journal/guide';
+import type { FieldNotes } from './journal/field';
+import { INFECTION_RADIUS, inInfectionArea,infectionCount } from '@/world/infection';
 import { type Entrance, townDistance } from '@/world/wilderness/generator';
 import {
   clearTravellerSights,
@@ -25,17 +31,19 @@ import {
 import { isDeepWell } from '@/world/wilderness/realm-sites';
 import { liberation } from '@/world/city/liberation';
 import { travelAltar } from '@/world/city/travel-altar';
-import type { CityLayout } from '@/world/city/layout';
 import { WildScene } from '@/systems/wilderness/wild-scene';
 import { strongholdThreats } from '@/systems/combat/stronghold-threats';
 
 /** How many times each lesson is added to the objective before the player is trusted with it. */
 const LESSON_TIMES = 2;
-/** Metres from an altar, ink pool or well at which a traveller has seen it. */
-const SIGHT_RADIUS = 12;
-
-/** Stable per-continent village milestone target (avoids shifting denominator while moving). */
-const CONTINENT_GOAL = 3;
+function wonBattle(state:GameContext['state']) {
+  return state.growth.fought || state.growth.xp > state.discovered.length * XP.ruinFound;
+}
+// Death can take every current growth stack away. The cumulative count
+// remembers the lesson across a fall, including a fall before the first level.
+export function triedInkCombat(state:Pick<GameContext['state'],'infectedAt'>) {
+  return infectionCount(state.infectedAt)>0 || (state.infectedAt?.kills ?? 0)>0;
+}
 
 export class ObjectiveSystem implements System {
   readonly id = 'objectives';
@@ -53,6 +61,13 @@ export class ObjectiveSystem implements System {
   private sights?: { altar: boolean; ink: boolean };
   private sightsKey?: string;
 
+  private readonly streets = new StreetGuide();
+  private steps?: WalkingGuide;
+  private revision = -1;
+  private tracking = false;
+  target?: Point;
+  guiding = false;
+  get pinned() { return this.field && this.field.focus !== 'auto' && this.field.focus !== 'roam'; }
   private escapeFrom?: CityScene;
   private firstInkVillage = false;
   private notedFirstBattle = false;
@@ -62,11 +77,12 @@ export class ObjectiveSystem implements System {
   constructor(
     private readonly ctx: GameContext,
     private readonly scenes: SceneManager,
+    readonly field?: FieldNotes,
   ) {
     const worldKey = `${ctx.state.id}:${ctx.state.seed}`;
-    this.firstInkVillage = loadInkOnboardingDone(worldKey) || (ctx.state.infectedAt?.kills ?? 0) >= 6;
-    this.notedFirstBattle = ctx.state.growth.xp > 0 || ctx.state.cleansed.size > 0;
-    this.notedFirstInkKill = (ctx.state.infectedAt?.kills ?? 0) > 0;
+    this.firstInkVillage = loadInkOnboardingDone(worldKey) || loadInkCaptures(worldKey).length > 0;
+    this.notedFirstBattle = wonBattle(ctx.state);
+    this.notedFirstInkKill = triedInkCombat(ctx.state);
     this.releases.push(
       ctx.events.on('player:joinedFaction', ({ faction }) => {
         const scene = scenes.active;
@@ -88,6 +104,7 @@ export class ObjectiveSystem implements System {
   }
 
   dispose(): void {
+    this.steps?.clear();
     for (const off of this.releases) off();
   }
 
@@ -97,9 +114,18 @@ export class ObjectiveSystem implements System {
       this.t = 0;
     }
     this.t -= dt;
-    if (this.t > 0) return;
-    this.t = 0.25;
-    const o = objective(this.situation());
+    if (this.t > 0 && this.revision === (this.field?.revision ?? 0) && this.tracking === !!this.ctx.dungeons?.tracking) return;
+    this.revision = this.field?.revision ?? 0;
+    this.tracking = !!this.ctx.dungeons?.tracking;
+    this.t = 0.2;
+    const facts = this.situation();
+    const standard = objective(facts);
+    const o = this.field ? chosenObjective(this.field, facts, standard) : standard;
+    const trail = this.ctx.dungeons?.trail;
+    if (trail) trail.route = undefined;
+    this.target = undefined;
+    const calm = !!facts.traveller || (!facts.city?.threat?.count && !facts.city?.liberation && !facts.nearbyWell?.threat.count);
+    this.guiding = !!this.pinned && calm && !facts.city?.escaping && !facts.drop?.ink;
     const location = sceneKey(this.scenes.active.ref);
     if (o.text !== this.last || location !== this.lastScene) {
       this.last = o.text;
@@ -113,12 +139,33 @@ export class ObjectiveSystem implements System {
     }
     const line = this.teach ? `${o.text}（${this.teach}）` : o.text;
     if (!o.target) {
+      this.steps?.clear();
       this.text = line;
       return;
     }
     const { player } = this.ctx;
-    const b = bearing({ x: player.position.x, z: player.position.z }, player.yaw, o.target);
-    this.text = b.metres < 6 ? line : `${line}　${b.arrow} ${b.metres} 米`;
+    const c = this.scenes.active;
+    const exit = c instanceof CityScene && (o.onward || o.target === facts.city?.gate)
+      ? beyondGate(c.layout, player.position, o.target) : undefined;
+    const route = !exit && c instanceof CityScene && !player.flying && calm
+      ? this.streets.route(c.layout, player.position, o.target) : undefined;
+    this.target = exit ?? route?.target ?? o.target;
+    const direct = bearing(player.position, player.yaw, this.target);
+    if (calm && typeof c.physics?.query === 'function' && !player.flying && !player.gliding && !player.pilotBoat && player.grounded &&
+      (c instanceof CityScene || ((o.compass || this.guiding) && player.waterMode==='dry'))) {
+      this.steps ??= new WalkingGuide(npcBattles(this.ctx).paths);
+      this.target = this.steps.steer(c.physics, player.position, this.target,
+        c instanceof CityScene ? (x,z)=>groundAt(c.layout,x,z) : (x,z)=>c.physics.ground?.(x,z) ?? player.position.y,
+        player.walkingRadius ?? TUNING.player.halfWidth, this.ctx.state.clock);
+    } else this.steps?.clear();
+    const b = bearing(player.position, player.yaw, this.target);
+    const end = exit ?? o.target;
+    const metres = (route?.metres ?? direct.metres) +
+      (o.onward ? Math.round(Math.hypot(end.x-o.onward.x,end.z-o.onward.z)) : 0);
+    if (o.compass && trail) {
+      trail.route = {point:this.target, metres, via:o.text};
+      this.text = '';
+    } else this.text = metres < 4 ? line : `${line}　${b.arrow} ${metres} 米`;
   }
 
   private situation(): Situation {
@@ -139,16 +186,18 @@ export class ObjectiveSystem implements System {
       clearTravellerSights(sightsKey);
     }
     const wanted = traveller && unseenSide(traveller);
-    const firstBattle = state.growth.xp > 0 || state.cleansed.size > 0;
+    const firstBattle = wonBattle(state);
     const firstVillage =
       state.inventory.glider ||
       state.growth.milestones.some((m) => m.startsWith('city:') && m.endsWith(':restored'));
-    const firstInkKill = (state.infectedAt?.kills ?? 0) > 0;
+    const firstInkKill = triedInkCombat(state);
     if (!state.observing && !state.infectedAt && firstBattle && !this.notedFirstBattle) {
       this.notedFirstBattle = true;
       if (!firstVillage)
         this.ctx.events.emit('toast', {
-          text: '初试身手完成 · 前往附近被墨漫过的村子修好祭坛，可解锁纸飞机滑翔',
+          text: scene instanceof CityScene && villageControl(scene).owner==='ink'
+            ? '这座村子的祭坛还沉在池底。修好它，就能拿到纸飞机。'
+            : '初试身手完成 · 修好一座村子的祭坛，可解锁纸飞机滑翔',
           seconds: 5,
         });
     }
@@ -156,7 +205,9 @@ export class ObjectiveSystem implements System {
       this.notedFirstInkKill = true;
       if (!this.firstInkVillage)
         this.ctx.events.emit('toast', {
-          text: '初试身手完成 · 前往明澜村落击倒祭坛守卫，夺下第一座墨池',
+          text: scene instanceof CityScene && villageControl(scene).owner==='villager'
+            ? '脚下有了一点动静。祭坛附近还有人守着。'
+            : '初试身手完成 · 前往明澜村落击倒祭坛守卫，夺下第一座墨池',
           seconds: 5,
         });
     }
@@ -209,9 +260,9 @@ export class ObjectiveSystem implements System {
           ? this.nextVillage(p.x, p.z, traveller, wanted, base.visitedCity || !firstVillage, l.id)
           : null;
       let nearestGuard: Point | null = null;
-      if (progress && !progress.unlocked) {
+      if (progress && !progress.captured) {
         let best = Infinity;
-        for (const guard of scene.monsters.group.living('stronghold')) {
+        for (const guard of scene.monsters.group.living(progress.unlocked ? 'altar' : 'stronghold')) {
           const d = (guard.x - p.x) ** 2 + (guard.z - p.z) ** 2;
           if (d < best) {
             nearestGuard = guard;
@@ -228,28 +279,27 @@ export class ObjectiveSystem implements System {
           well: l.square,
           deepWell: isDeepWell(l.seed),
           atCentre: !!altar && assault && inInfectionArea(altar, p),
-          threat: altar && (defending || assault)
+          threat: altar && (defending || assault || progress?.captured)
             ? strongholdThreats(this.ctx, scene.physics, altar, !!state.infectedAt, assault ? INFECTION_RADIUS : undefined)
             : undefined,
           name: l.name,
           completed: scene.completed,
           peaceful: scene.peaceful,
           escaping,
-          gate: this.exitGate(l, p, outside?.entrance),
+          gate: nearestGate(l, p, outside?.entrance),
           nearestGuard,
           liberation: altar && progress ? { altar, ...progress } : undefined,
         },
       };
     }
     const next = this.nextVillage(p.x, p.z, traveller, wanted, base.visitedCity || (!state.observing && !firstVillage));
-    // the name and the gates come with the city's layout, worked out in the background; until
-    // then, fall back to the middle of the main-gate wall
+    // Place names arrive with the city layout. A lighter survey gives the real gates in the meantime.
     const name = next ? (cities.nameOf(next.entrance) ?? (traveller ? '' : '一座村庄')) : '';
     const well = state.infectedAt && scene instanceof WildScene ? scene.nearbyInkWell() : null;
     return {
       ...base,
       scene: 'wild',
-      nextCity: next ? { ...this.entryGate(next.entrance, p), name, peaceful: next.peaceful } : null,
+      nextCity: next ? { ...approach(this.ctx, next.entrance), name, peaceful: next.peaceful } : null,
       nearbyWell: well ? { ...well, threat: strongholdThreats(this.ctx, scene.physics, well, true) } : undefined,
     };
   }
@@ -260,33 +310,8 @@ export class ObjectiveSystem implements System {
     if (!planet) return undefined;
     const current = planet.region(x, z);
     if (!current) return undefined;
-    // Count only villages genuinely restored (villager) or captured by the player (ink),
-    // never unvisited or naturally occupied villages.
-    const cellSize = TUNING.world.chunkSize;
-    let owned = 0;
-    if (state.infectedAt) {
-      for (const id of loadInkCaptures(worldKey)) {
-        const saved = state.cities.get(id);
-        if (saved && (saved.completed || saved.peaceful)) continue;
-        const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
-        if (!m) continue;
-        const cx = (Number(m[1]) + 0.5) * cellSize;
-        const cz = (Number(m[2]) + 0.5) * cellSize;
-        if (planet.region(cx, cz)?.name === current.name) owned++;
-      }
-    } else {
-      for (const [id, saved] of state.cities) {
-        if (!saved.completed) continue;
-        const m = /^c(-?\d+)_(-?\d+)$/.exec(id);
-        if (!m) continue;
-        const cx = (Number(m[1]) + 0.5) * cellSize;
-        const cz = (Number(m[2]) + 0.5) * cellSize;
-        if (planet.region(cx, cz)?.name === current.name) owned++;
-      }
-    }
-    const idx = CONTINENTS.findIndex((c) => c.name === current.name);
-    const nextContinent = idx >= 0 ? CONTINENTS[(idx + 1) % CONTINENTS.length]?.name : undefined;
-    return { name: current.name, owned, goal: CONTINENT_GOAL, nextContinent };
+    const counts = continentCounts(state,planet,loadInkCaptures(worldKey));
+    return { name: current.name, owned: counts.get(current.name) ?? 0, goal: CONTINENT_GOAL, nextContinent: nextContinent(counts,current.name) };
   }
 
   private nextVillage(
@@ -330,7 +355,10 @@ export class ObjectiveSystem implements System {
     const beforeAltar = this.sights.altar;
     const beforeInk = this.sights.ink;
     const p = this.ctx.player.position;
-    if (scene instanceof CityScene) {
+    if (this.field) {
+      this.sights.altar ||= this.field.book.rubbings.some(r=>r.source==='sun');
+      this.sights.ink ||= this.field.book.rubbings.some(r=>r.source!=='sun');
+    } else if (scene instanceof CityScene) {
       const altar = travelAltar(scene.layout);
       if (altar && Math.hypot(altar.x - p.x, altar.z - p.z) <= SIGHT_RADIUS) {
         if (villageControl(scene).owner === 'ink') this.sights.ink = true;
@@ -345,28 +373,4 @@ export class ObjectiveSystem implements System {
     return this.sights;
   }
 
-  /** Gate of `layout` that gives the shortest walk out toward `toward`, or nearest to `from`. */
-  private exitGate(layout: CityLayout, from: Point, toward?: Point): Point {
-    let best = layout.gates[0]!;
-    let cost = Infinity;
-    for (const g of layout.gates) {
-      const gx = layout.ox + (g.ix + 0.5) * layout.cell;
-      const gz = layout.oz + (g.iz + 0.5) * layout.cell;
-      const c = Math.hypot(gx - from.x, gz - from.z) + (toward ? Math.hypot(gx - toward.x, gz - toward.z) : 0);
-      if (c < cost) {
-        best = g;
-        cost = c;
-      }
-    }
-    return { x: layout.ox + (best.ix + 0.5) * layout.cell, z: layout.oz + (best.iz + 0.5) * layout.cell };
-  }
-
-  /** Nearest loaded gate of `e` from `from`, or the middle of its main-gate wall before layout arrives. */
-  private entryGate(e: Entrance, from: Point): Point {
-    const l = this.ctx.cities.byId(e.cityId);
-    if (l && l.gates.length) return this.exitGate(l, from);
-    const h = e.size / 2;
-    const [dx, dz] = { px: [h, 0], nx: [-h, 0], pz: [0, h], nz: [0, -h] }[e.gate];
-    return { x: e.x + dx!, z: e.z + dz! };
-  }
 }

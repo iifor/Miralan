@@ -1,7 +1,8 @@
 import { hashAt, unit } from '../math/hash';
+import { cityNav } from '../nav/grids';
 import { WATER_LEVEL } from '../wilderness/water-level';
 import type { CityLayout } from './layout';
-import { groundAt } from './site';
+import { groundAt, ROAD_NONE } from './site';
 import { onCathedralPlot } from './cathedral';
 
 export const ALTAR_RADIUS = 2.3;
@@ -54,6 +55,36 @@ export function openGround(l: CityLayout, x: number, z: number, clear: number): 
   return lo > WATER_LEVEL + 0.1 ? { lo, hi } : null;
 }
 
+/** A steep or flooded square may have no suitable corner. Follow walkable cells
+ * out from the well, preferring the shortest walk and keeping the road clear. */
+function nearbyClearing(l: CityLayout): AltarSite | null {
+  const nav = cityNav(l);
+  const seen = new Uint8Array(l.n * l.n);
+  const queue: number[] = [];
+  function visit(ix: number, iz: number) {
+    const i = iz * l.n + ix;
+    if (seen[i] || !nav.walkable(ix, iz)) return;
+    seen[i] = 1;
+    queue.push(i);
+  }
+  visit(Math.floor((l.square.x - l.ox) / l.cell), Math.floor((l.square.z - l.oz) / l.cell));
+  for (let head = 0; head < queue.length; head++) {
+    const i = queue[head]!;
+    const ix = i % l.n, iz = Math.floor(i / l.n);
+    visit(ix + 1, iz);
+    visit(ix - 1, iz);
+    visit(ix, iz + 1);
+    visit(ix, iz - 1);
+    if (l.roads[i] !== ROAD_NONE) continue;
+    const x = l.ox + (ix + 0.5) * l.cell, z = l.oz + (iz + 0.5) * l.cell;
+    if (Math.hypot(x - l.square.x, z - l.square.z) < 6.1) continue;
+    const land = openGround(l, x, z, ALTAR_RADIUS + 0.8);
+    if (land && land.hi - land.lo <= 0.65)
+      return { x, y: land.hi + 0.07, z, yaw: Math.atan2(x - l.square.x, z - l.square.z) };
+  }
+  return null;
+}
+
 /** A clear, dry corner of the square, away from the well and front doors. */
 export function travelAltar(l: CityLayout): AltarSite | null {
   if (cache.has(l)) return cache.get(l)!;
@@ -78,6 +109,7 @@ export function travelAltar(l: CityLayout): AltarSite | null {
         best = { x, y: hi + 0.07, z, yaw: Math.atan2(x - l.square.x, z - l.square.z) };
       }
     }
+    best ??= nearbyClearing(l);
   }
   cache.set(l, best);
   return best;

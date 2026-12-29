@@ -301,8 +301,10 @@ export class MonsterGroup implements TargetSource {
     };
     this.monsters.push(m);
     this.contacts.add(m);
+    const group=this;
     m.foe = {
       elite: def.elite,
+      get noticeDistance() { return def.aggro * group.nocturnal().aggro; },
       get attacking() { return m.aggro && !m.regroup.goal ? m.victim : undefined; },
       position: m.body.pos,
       radius: def.halfWidth,
@@ -1172,7 +1174,13 @@ export class MonsterGroup implements TargetSource {
       const site = emergence < 1 && m.key ? this.ctx.state.infectedPeople.get(m.key) : undefined;
       let attack = m.act ? Math.min(1, m.act.t) : -1;
       let aimTarget: THREE.Vector3 | undefined;
-      if (m.act && inkCombatModel(m.def.key)) {
+      // The raised fists reach full extension a little over halfway through
+      // the drawing. Match the end of the downswing to the damage beat.
+      if (m.act && (m.def.key === 'blot' || m.def.key === 'giant')) {
+        const contact = 0.744;
+        attack = attack <= MELEE_LANDS ? contact * attack / MELEE_LANDS
+          : contact + (1 - contact) * (attack - MELEE_LANDS) / (1 - MELEE_LANDS);
+      } else if (m.act && inkCombatModel(m.def.key)) {
         const beat = m.act.kind === 'spit' ? SPIT_LEAVES : m.act.kind === 'lunge' ? LUNGE_GOES : MELEE_LANDS;
         attack = attack <= beat ? CONTACT_PHASE * attack / beat
           : CONTACT_PHASE + (1 - CONTACT_PHASE) * (attack - beat) / (1 - beat);

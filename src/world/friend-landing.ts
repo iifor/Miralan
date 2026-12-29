@@ -11,6 +11,7 @@ export function friendLanding(
   heightAt: (x: number, z: number) => number,
   prepare: (x: number, z: number) => void | boolean = () => {},
   includeTarget = false,
+  firstAngle = 0,
 ): THREE.Vector3 | null | undefined {
   if (![target.x, target.y, target.z].every(Number.isFinite)) return null;
   const p = TUNING.player;
@@ -19,7 +20,7 @@ export function friendLanding(
   if (includeTarget) radii.unshift(0);
   for (const radius of radii) {
     for (let i = 0; i < (radius === 0 ? 1 : 16); i++) {
-      const angle = (i * Math.PI) / 8;
+      const angle = firstAngle + (i * Math.PI) / 8;
       const x = target.x + Math.cos(angle) * radius;
       const z = target.z + Math.sin(angle) * radius;
       if (includeTarget && heightAt(x, z) < WATER_LEVEL) continue;

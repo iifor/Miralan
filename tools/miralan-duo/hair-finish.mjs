@@ -44,7 +44,9 @@ export function polishLocks(g, head, scale) {
     normal.lerp(n, 0.47 * mask * ease((normal.dot(n) + 0.31) / 0.78)).normalize();
     // In the crown region use a common vertical coordinate. A short wisp
     // crossing a large curl now shares its light ribbon even with different UV lengths.
-    const height = 0.55 + (y - 0.435) * 1.52 + 0.41 * x * x;
-    g.uv[2 * i + 1] = mix(g.uv[2 * i + 1], height, 0.87 * mask);
+    const theta = Math.atan2(x, z + 0.027);
+    const ripple = 0.018 * Math.sin(5 * theta + 0.76) + 0.013 * Math.sin(7 * theta + 4 * y);
+    const height = 0.55 + (y - 0.426) * 1.68 + 0.33 * x * x + ripple;
+    g.uv[2 * i + 1] = mix(g.uv[2 * i + 1], height, 0.97 * mask);
   }
 }

@@ -36,6 +36,26 @@ function setup() {
   return { registry, worker: worker!, town, heightAt, ctx };
 }
 
+it('looks up one distant name at a time without evicting geometry or queuing behind a route', () => {
+  const { registry, worker, town, heightAt } = setup();
+  const a = { ...town, cityId: 'a' }, b = { ...town, cityId: 'b' };
+  expect(registry.nameOf(a)).toBeNull();
+  expect(worker.postMessage).toHaveBeenCalledOnce();
+  worker.result({ cityId: town.cityId, built: { tiles: [], boxes: packCityColliders([]) } });
+  expect(registry.nameOf(a)).toBeNull();
+  expect(registry.nameOf(b)).toBeNull();
+  expect(worker.postMessage).toHaveBeenCalledTimes(2);
+  expect(worker.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ nameOnly: true, town: a }));
+  worker.result({ cityId: a.cityId, name: '梅溪镇' });
+  expect(registry.nameOf(a)).toBe('梅溪镇');
+  expect(registry.byId(a.cityId)).toBeUndefined();
+  expect(registry.nameOf(b)).toBeNull();
+  expect(worker.postMessage).toHaveBeenCalledTimes(3);
+  expect(registry.ready(town.cityId)).toBe(true);
+  expect(heightAt).not.toHaveBeenCalled();
+  registry.dispose();
+});
+
 it('streams one flight mesh at a time, drops stale replies and releases roofs on descent', () => {
   const { registry, worker, town, heightAt, ctx } = setup();
   const scene = new Scene();

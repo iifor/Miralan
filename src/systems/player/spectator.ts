@@ -4,6 +4,7 @@ import { PoseFrames } from './pose-frames';
 import { PlayerResponse } from './player-response';
 import { ENEMIES, enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
+import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { GameContext, System } from '@/game/types';
 import { localInk } from '@/systems/figures/ink-transition';
@@ -17,6 +18,12 @@ import type { PlayerSystem } from './player';
 import { followOffset, playerAimPoint, recordReleaseSocket } from './aim-point';
 import { humanCombatModel } from '@/content/player-model-roster';
 import { roleMove } from '@/content/role-combat';
+
+// Keep water framing at least three shoulder-camera lengths away. Otherwise
+// bringing the camera over the swimmer can swing the view towards their feet.
+const WATER_FOCUS_MIN = 12;
+const SWIM_RECENTER_SECONDS = 0.32;
+const BASE_FOLLOW_DISTANCE = 4;
 
 export class PlayerFollowView implements System {
   readonly id = 'player-follow-view';
@@ -33,13 +40,14 @@ export class PlayerFollowView implements System {
   private readonly figures = new PlayerFigures(this.root, this.material);
   private readonly flight = new FlightMotion();
   private previousSpread = 0;
-  private readonly flightEye = new THREE.Vector3();
-  private readonly flightOffset = new THREE.Vector3();
+  private readonly tickEye = new THREE.Vector3();
+  private readonly eyeOffset = new THREE.Vector3();
   private readonly focus = new THREE.Vector3();
+  private inverseFocusDepth?: number;
   private readonly renderedFeet = new THREE.Vector3();
   private followFlight = false;
   private readonly release: (() => void)[];
-  private distance = 4;
+  private distance = BASE_FOLLOW_DISTANCE;
   private insideBody = false;
   private readonly frames = new PoseFrames();
   private poseApplied = false;
@@ -51,6 +59,7 @@ export class PlayerFollowView implements System {
   private alpha = 1;
   private tracking = 0;
   private swimCamera = 0;
+  private previousSwimCamera = 0;
   private lastFrame = 0;
   private walk = 0;
   private lastFeet?: THREE.Vector3;
@@ -92,12 +101,14 @@ export class PlayerFollowView implements System {
     const { state, combat } = ctx;
     const physics = ctx.scenes.active.physics;
     const rest = player.restMotion;
-    this.swimCamera = THREE.MathUtils.damp(this.swimCamera, player.waterMode === 'swimming' ? 1 : 0, 10, dt);
     const transition = localInk.get(ctx);
     const yaw = rest?.yaw ?? player.yaw;
     let pace = 0;
     let busy = false;
     const swim = player.waterMode === 'swimming';
+    this.previousSwimCamera = this.swimCamera;
+    const travel = dt / SWIM_RECENTER_SECONDS;
+    this.swimCamera = THREE.MathUtils.clamp(this.swimCamera + (swim ? travel : -travel), 0, 1);
     if (swim || combat.infected || (this.gesture && (this.gesture.elapsed += dt) >= this.gesture.duration)) this.gesture = null;
     // The existing local bodies handle infection, standing aside and getting in and out of a rest pose.
     this.previousSpread = this.flight.blend;
@@ -191,7 +202,7 @@ export class PlayerFollowView implements System {
     this.followFlight = player.flying && !busy && !motion;
     this.freeLook = combat.alive && !busy && !motion && !transition?.changing &&
       !player.resting && !player.gettingUp && !player.pilotBoat;
-    if (player.flying) this.flightEye.copy(ctx.renderer.camera.position);
+    this.tickEye.copy(ctx.renderer.camera.position);
     const flightSpeed = player.flying ? Math.hypot(player.speed, player.body.vel.y) : 0;
     this.frames.capture(this.root, transition?.localBody, player.position, action, dt, this.response, flightSpeed);
   }
@@ -223,8 +234,12 @@ export class PlayerFollowView implements System {
     this.direction.z += 0.52 * this.tracking;
     this.direction.y += 0.13 * this.tracking;
     this.direction.x *= 1.0 - 0.24 * this.tracking;
-    this.direction.x *= 1 - this.swimCamera;
-    this.direction.z += 0.45 * this.swimCamera;
+    // Ease both ends of the shoulder shift. Starting at full lateral speed
+    // as the feet touch bottom jerks the horizon against a nearby bank.
+    const phase = THREE.MathUtils.lerp(this.previousSwimCamera, this.swimCamera, this.alpha);
+    const swim = THREE.MathUtils.smoothstep(phase, 0, 1);
+    this.direction.x *= 1 - swim;
+    this.direction.z += 0.45 * swim;
     const flight = THREE.MathUtils.lerp(this.previousSpread, this.flight.blend, this.alpha);
     const spread = THREE.MathUtils.smoothstep(flight, 0, 1);
     this.direction.x *= 1 - spread;
@@ -248,16 +263,23 @@ export class PlayerFollowView implements System {
     const travel = physics.cameraTravel(eye.position, this.direction, reach, clearance);
     this.distance = Math.min(travel, THREE.MathUtils.damp(this.distance, travel, 9, dt));
     camera.position.copy(eye.position).addScaledVector(this.direction, this.distance);
-    // During fast lateral flight the eye can be several metres behind the
-    // next simulation sample. Translate the free-look target by the same
-    // amount, leaving the shared interaction target untouched.
-    const offset = this.flightOffset.setScalar(0);
-    if (this.player.flying && this.alpha < 1) offset.subVectors(eye.position, this.flightEye);
+    // A fast lateral flight or the first step onto a bank moves the eye
+    // appreciably in one tick. Interpolate its free-look target in sync.
+    const offset = this.eyeOffset.setScalar(0);
+    const followSwim = swim > 0 && this.freeLook && !this.player.flying;
+    if (this.alpha < 1 && (this.player.flying || followSwim)) {
+      offset.subVectors(eye.position, this.tickEye);
+      if (followSwim) offset.multiplyScalar(swim);
+    }
     if (look) {
       const distance = this.ctx.combat.aimDistance(this.player.eye, this.viewForward, 45);
       this.focus.copy(this.player.eye).addScaledVector(this.viewForward, distance);
     } else this.focus.copy(playerAimPoint(this.ctx));
-    if (this.followFlight) this.focus.add(offset);
+    // A slight turn can move the ray from a submerged shelf to the far bank
+    // in one frame. Frame the visible surface during free look. Keep the
+    // original shared hit point for aiming, attacks and interactions.
+    this.frameFocus(dt);
+    if (this.followFlight || followSwim) this.focus.add(offset);
     camera.lookAt(this.focus);
     // Wall collision can push the lens down into the torso when looking up.
     // Measure to the whole body axis, with hysteresis as the camera pulls out.
@@ -280,6 +302,28 @@ export class PlayerFollowView implements System {
       if (hideAlternate) alternate.visible = true;
       this.root.visible = false;
     }
+  }
+
+  private frameFocus(dt: number): void {
+    const previous = this.inverseFocusDepth;
+    this.inverseFocusDepth = undefined;
+    if (!this.freeLook || this.ctx.scenes.active.ref.kind !== 'wild') return;
+    const { eye } = this.player;
+    const distance = this.focus.distanceTo(eye);
+    if (eye.y > WATER_LEVEL && this.focus.y < WATER_LEVEL) {
+      if (distance > WATER_FOCUS_MIN) {
+        const fraction = (WATER_LEVEL - this.focus.y) / (eye.y - this.focus.y);
+        this.focus.lerp(eye, Math.min(fraction, 1 - WATER_FOCUS_MIN / distance));
+      }
+      return;
+    }
+    if (this.player.flying || this.player.waterMode !== 'dry' || distance < 1e-4) return;
+    // The shoulder's parallax scales with inverse depth. Ease only that
+    // scalar across tree silhouettes, never the direction of a mouse turn.
+    const depth = 1 / (distance + BASE_FOLLOW_DISTANCE);
+    this.inverseFocusDepth = THREE.MathUtils.damp(previous ?? depth, depth, 7, dt);
+    const framed = 1 / this.inverseFocusDepth - BASE_FOLLOW_DISTANCE;
+    this.focus.lerp(eye, 1 - framed / distance);
   }
 
   dispose(): void {

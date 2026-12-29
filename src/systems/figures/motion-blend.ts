@@ -12,6 +12,11 @@ export class MotionBlend {
   private cadence = 0;
   private fast = 0;
 
+  /** A manually sampled strike can hand back a partially weighted idle. */
+  include(action: AnimationAction): void {
+    this.weights.set(action, action.getEffectiveWeight());
+  }
+
   start(previous: AnimationAction | undefined, next: AnimationAction, duration: number): void {
     if (previous) this.weights.set(previous, previous.getEffectiveWeight());
     for (const action of this.weights.keys()) this.weights.set(action, action.getEffectiveWeight());

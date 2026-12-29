@@ -1,10 +1,10 @@
-// Fixed Grand Teleport Hub Cities (大城跨洲传送阵): one major hub city per continent.
-// Only large cities (chunks >= 4) house a Grand Teleport Gate capable of jumping between
-// continents; specific smaller villages become reachable across continents once visited.
+// Large cities link the continents. In a sparse region a smaller settlement can
+// also carry the fixed gate. Keep its original position when loading old worlds.
+import { TUNING } from '@/content/tuning';
 import { settlementSize } from '../city/settlement';
 import { CONTINENTS } from './geography';
 import { CHARTS } from './surface';
-import type { Entrance, Wilderness } from '../wilderness/generator';
+import { cityCellOf, type Entrance, type Wilderness } from '../wilderness/generator';
 
 export interface ContinentGate {
   /** City id of this continent's fixed Grand Hub City. */
@@ -17,62 +17,75 @@ export interface ContinentGate {
   readonly z: number;
 }
 
-/** Only large towns/cities (chunks >= 4) possess an inter-continent Grand Teleport Gate. */
+/** Size still governs the settlement's walls and roof lights. */
 export function isGrandHubCity(chunks: number): boolean {
   return settlementSize(chunks) === 'town';
 }
 
-const cache = new WeakMap<Wilderness, readonly ContinentGate[]>();
+const radii = [4, 8, 14] as const;
+const cache = new WeakMap<Wilderness, Map<number, ContinentGate | null>>();
 
-/** Fixed Grand Hub Cities for all continents in this planet world (empty in non-planet worlds). */
-export function continentGatesOf(w: Wilderness): readonly ContinentGate[] {
-  const cached = cache.get(w);
-  if (cached) return cached;
+function origin(face: number, radius: number) {
+  const [lx, lz] = CONTINENTS[face]!.lobes[0]!;
+  const chart = CHARTS[face]!;
+  return face === 0 ? { x: 0, z: 0 } : { x: chart.x + lx * radius, z: chart.z + lz * radius };
+}
+
+/** Discover just this region if the player first approaches its hub on foot. */
+function gateOf(w: Wilderness, face: number): ContinentGate | null {
   const planet = w.planet;
-  if (!planet) {
-    cache.set(w, []);
-    return [];
-  }
-  const gates: ContinentGate[] = [];
-  for (let face = 0; face < CONTINENTS.length; face++) {
-    const region = CONTINENTS[face]!;
-    const chart = CHARTS[face]!;
-    const [lx, lz] = region.lobes[0]!;
-    // Starting continent searches near spawn first; other continents search around their main lobe.
-    const cx = face === 0 ? 0 : chart.x + lx * planet.radius;
-    const cz = face === 0 ? 0 : chart.z + lz * planet.radius;
-    let best: Entrance | null = null;
-    let bestScore = Infinity;
-    for (const radius of [4, 8, 14]) {
-      const candidates = w
-        .entrancesNear(cx, cz, radius)
-        .filter((e) => planet.region(e.x, e.z)?.name === region.name);
-      const large = candidates.filter((e) => isGrandHubCity(e.chunks));
-      const pool = large.length ? large : candidates;
-      for (const e of pool) {
-        const dist = Math.hypot(e.x - cx, e.z - cz);
-        // Prefer the largest, closest hub city on this continent.
-        const score = dist - e.chunks * 120;
-        if (score < bestScore) {
-          bestScore = score;
-          best = e;
-        }
+  if (!planet) return null;
+  let known = cache.get(w);
+  if (!known) cache.set(w, (known = new Map()));
+  if (known.has(face)) return known.get(face)!;
+  const { x, z } = origin(face, planet.radius);
+  const continent = CONTINENTS[face]!.name;
+  let best: Entrance | undefined;
+  let bestScore = Infinity;
+  for (const radius of radii) {
+    const candidates = w.entrancesNear(x, z, radius).filter((e) => planet.region(e.x, e.z)?.name === continent);
+    const large = candidates.filter((e) => isGrandHubCity(e.chunks));
+    for (const e of large.length ? large : candidates) {
+      const score = Math.hypot(e.x - x, e.z - z) - e.chunks * 120;
+      if (score < bestScore) {
+        bestScore = score;
+        best = e;
       }
-      if (large.length) break;
     }
-    if (best) {
-      gates.push({
-        id: best.cityId,
-        entrance: best,
-        face,
-        continent: region.name,
-        name: `${region.name}主城 · 大传送阵`,
-        x: best.x,
-        z: best.z,
-      });
-    }
+    if (large.length) break;
   }
-  cache.set(w, gates);
+  const gate = best ? {
+    id: best.cityId, entrance: best, face, continent, name: continent + '主城', x: best.x, z: best.z,
+  } : null;
+  known.set(face, gate);
+  return gate;
+}
+
+/** Do not scan remote terrain on every town load. Ids identify the same
+ * placement cells used by entrancesNear, even when local terrain shifts a town. */
+export function hasGrandGate(w: Wilderness | undefined, id: string, chunks: number): boolean {
+  if (isGrandHubCity(chunks)) return true;
+  if (!w?.planet) return false;
+  const match = /^c(-?\d+)_(-?\d+)$/.exec(id);
+  if (!match) return false;
+  const gx = cityCellOf(Number(match[1])), gz = cityCellOf(Number(match[2]));
+  const cell = (v: number) => cityCellOf(Math.floor(v / TUNING.world.chunkSize));
+  const reach = radii[radii.length - 1]!;
+  for (let face = 0; face < CONTINENTS.length; face++) {
+    const { x, z } = origin(face, w.planet.radius);
+    if (Math.abs(gx - cell(x)) > reach || Math.abs(gz - cell(z)) > reach) continue;
+    const gate = gateOf(w, face);
+    if (gate?.id === id && gate.entrance.chunks === chunks) return true;
+  }
+  return false;
+}
+
+const allGates = new WeakMap<Wilderness, readonly ContinentGate[]>();
+export function continentGatesOf(w: Wilderness): readonly ContinentGate[] {
+  const cached = allGates.get(w);
+  if (cached) return cached;
+  const gates = CONTINENTS.map((_, face) => gateOf(w, face)).filter((g): g is ContinentGate => !!g);
+  allGates.set(w, gates);
   return gates;
 }
 

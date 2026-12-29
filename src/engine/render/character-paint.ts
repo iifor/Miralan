@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { portraitScale } from './duo-portrait';
+import { irisUniform, portraitScale } from './duo-portrait';
 import { color, PALETTE } from '@/content/palette';
 
 // A shared texture can be worn by a dry and a swimming character in the same draw pass.
@@ -116,17 +116,31 @@ export function characterAlbedoMaterial(
   }
   let material = variants.get(source.map);
   if (!material) {
+    // Generic vertex attribute values are context state, not VAO state. Another
+    // draw can reset a missing tint to black even when Three reuses the VAO.
+    const hasDye = { value: false };
+    const wet = { value: 0 };
+    let iris: ReturnType<typeof irisUniform> | undefined;
     material = new THREE.ShaderMaterial({
       vertexShader: base.vertexShader,
       fragmentShader: base.fragmentShader,
       defines: { ...base.defines, CHARACTER_ALBEDO: '' },
-      uniforms: { ...base.uniforms, uCharacterAlbedo: { value: source.map } },
+      uniforms: { ...base.uniforms, uCharacterAlbedo: { value: source.map }, uHasDye: hasDye },
       side: base.side,
       depthTest: base.depthTest,
       depthWrite: base.depthWrite,
     });
-    Object.assign(material.defaultAttributeValues, base.defaultAttributeValues, { aCharacterTint: [1, 1, 1] });
-    material.onBeforeRender = base.onBeforeRender;
+    Object.assign(material.defaultAttributeValues, base.defaultAttributeValues);
+    material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
+      base.onBeforeRender(renderer, scene, camera, geometry, object, group);
+      const dyed = geometry.hasAttribute('aCharacterTint');
+      const amount = characterWetness.get(object) ?? 0;
+      if (iris?.read(object) || hasDye.value !== dyed || wet.value !== amount) {
+        hasDye.value = dyed;
+        wet.value = amount;
+        this.uniformsNeedUpdate = true;
+      }
+    };
     // The Quaternius RPG pack is painted for a darker game than this picture book.
     if (wash === 'faded' || /_Texture$/.test(source.name)) material.defines.FADED_ALBEDO = '';
     if (wash === 'inked') material.defines.INKED_ALBEDO = '';
@@ -137,19 +151,15 @@ export function characterAlbedoMaterial(
         material.defines.DUO_PORTRAIT = '';
         material.side = source.side;
         material.uniforms.uIrisScale = { value: scale };
+        material.uniforms.uEyePose = iris = irisUniform(mesh);
         material.uniforms.uPortraitFinish = { value: source.roughnessMap };
         material.uniforms.uPortraitGlow = { value: source.emissiveMap };
+      } else if (mesh.userData.atlas?.some((tile: { kind: string }) => tile.kind === 'spiritEye')) {
+        material.defines.SPIRIT_EYES = '';
+        material.uniforms.uEyePose = iris = irisUniform(mesh, true);
       }
       material.vertexColors = true;
-      const wet = material.uniforms.uDuoWet = { value: 0 };
-      material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
-        base.onBeforeRender(renderer, scene, camera, geometry, object, group);
-        const amount = characterWetness.get(object) ?? 0;
-        if (wet.value !== amount) {
-          wet.value = amount;
-          this.uniformsNeedUpdate = true;
-        }
-      };
+      material.uniforms.uDuoWet = wet;
     }
     variants.set(source.map, material);
   }

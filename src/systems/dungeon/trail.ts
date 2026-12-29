@@ -5,6 +5,9 @@ import { TUNING } from '@/content/tuning';
 import { RealmAtlas, type RealmSite } from '@/world/wilderness/realm-sites';
 import type { WildChunk } from '@/world/wilderness/chunk';
 import { WATER_LEVEL } from '@/world/wilderness/generator';
+import { knowsRealm } from '@/world/journey';
+import { chartAt } from '@/world/planet/surface';
+import type { Point } from '@/world/objectives';
 
 export const GATE_REACH = TUNING.interaction.radius;
 type Marker = { site: RealmSite; pos: Vector3 };
@@ -16,6 +19,7 @@ export function landingFor(
   chunk: Pick<WildChunk, 'x0' | 'z0' | 'springs' | 'farmstead'>,
   physics: PhysicsWorld,
   well?: { x: number; z: number } | null,
+  slab?: Point,
 ) {
   const ground = physics.ground;
   const half = TUNING.world.chunkSize / 2;
@@ -30,6 +34,8 @@ export function landingFor(
         z = site.z + radius * Math.cos(a);
       if (Math.abs(x - chunk.x0 - half) > half - 3 || Math.abs(z - chunk.z0 - half) > half - 3) continue;
       if (well && Math.hypot(well.x - x, well.z - z) < 7) continue;
+      // Give the rubbing its own approach, clear of both feet of the arch.
+      if (slab && Math.hypot(slab.x-x, slab.z-z)<4.2) continue;
       if (chunk.springs.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 3)) continue;
       const farm = chunk.farmstead;
       if (farm && Math.abs(x - farm.x) < farm.hw + 3 && Math.abs(z - farm.z) < farm.hd + 3) continue;
@@ -56,6 +62,7 @@ export class RealmTrail {
   private options: RealmSite[] = [];
   private origin?: Vector3;
   private choice = -1;
+  private requested?: number;
   private askKey: 'E' | 'F' = 'E';
   private readonly bar = document.createElement('div');
   private readonly needle: HTMLElement;
@@ -63,6 +70,8 @@ export class RealmTrail {
   private readonly legend: HTMLElement;
   private notified?: string;
   private previous = '';
+  /** Next walkable bend, supplied by the same street guide as a personal pin. */
+  route?: {point: Point; metres: number; via?: string};
   constructor(
     private readonly ctx: GameContext,
     private readonly names: readonly { name: string }[],
@@ -80,6 +89,10 @@ export class RealmTrail {
   }
   get target() {
     return this.options[this.choice];
+  }
+  get destination(): Point | undefined {
+    const site = this.target;
+    return site && (this.shown.get(site.id)?.pos ?? site);
   }
   register(site: RealmSite, pos: Vector3) {
     this.blocked.delete(site.id);
@@ -108,9 +121,9 @@ export class RealmTrail {
     if (this.search) return '正在聆听井中回声…';
     return key + (this.options.length > 1 ? ' · 换一条墨境线索' : ' · 再听井中回声');
   }
-  ask(pos: Vector3, key: 'E' | 'F' = 'E', reroute = false) {
+  ask(pos: Vector3, key: 'E' | 'F' = 'E', reroute = false, requested?: number) {
     this.askKey = key;
-    if (this.sameWell(pos)) {
+    if (this.sameWell(pos) && requested === undefined) {
       if (this.search) return;
       this.options = this.options.filter((s) => !this.blocked.has(s.id));
       if (this.options.length) {
@@ -120,6 +133,7 @@ export class RealmTrail {
       }
     }
     this.cancel();
+    this.requested = requested;
     this.origin = pos.clone();
     this.search = this.atlas.clues(pos.x, pos.z, this.blocked);
     this.ctx.events.emit('toast', {
@@ -127,22 +141,26 @@ export class RealmTrail {
       seconds: 1.35,
     });
   }
-  private show() {
+  private show(missed = false) {
+    this.route = undefined;
     const target = this.target;
     if (!target) return;
     this.bar.dataset.realm = String(target.variant);
+    this.ctx.events.emit('realm:heard', { variant: target.variant });
     this.caption.textContent = this.names[target.variant]!.name + ' · ' + target.landmark;
     this.previous = '';
     this.bar.hidden = false;
     this.ctx.events.emit('toast', {
-      text:
-        this.options.length > 1
+      text: missed ? '这口井听不到想找的回声，罗盘指向了另一处。按 H 收起。'
+        : this.options.length > 1
           ? '跟随罗盘寻找光环，井旁再按 ' + this.askKey + ' 可更换线索'
           : '附近只听到一处回声，跟随罗盘寻找光环',
       seconds: 4,
     });
   }
   cancel() {
+    this.route = undefined;
+    this.requested = undefined;
     this.search?.return([]);
     this.search = undefined;
     this.origin = undefined;
@@ -166,8 +184,12 @@ export class RealmTrail {
           this.search = undefined;
           this.options = next.value.filter((s) => !this.blocked.has(s.id));
           if (this.options.length) {
-            this.choice = 0;
-            this.show();
+            // The atlas is already sorted by distance. Honour an explicit memory
+            // first, then the nearest unfinished realm. A second listen still cycles.
+            const wanted = this.options.findIndex(s => s.variant === this.requested);
+            const unfinished = this.options.findIndex(s => !knowsRealm(this.ctx.state, s.variant));
+            this.choice = wanted >= 0 ? wanted : Math.max(0, unfinished);
+            this.show(this.requested !== undefined && wanted < 0);
           } else {
             this.cancel();
             this.ctx.events.emit('toast', { text: '远处没有回声，去别的村庄打听吧' });
@@ -185,7 +207,7 @@ export class RealmTrail {
           seen = marker;
           break;
         }
-      if (seen && seen.site.id !== this.notified && !seen.site.ruinId) {
+      if (seen && seen.site.id !== this.notified && !seen.site.ruinId && seen.site.id !== this.target?.id) {
         this.ctx.events.emit('toast', {
           text: '发现墨境 · ' + this.names[seen.site.variant]!.name + '　靠近光环按 E',
         });
@@ -198,9 +220,15 @@ export class RealmTrail {
     if (hide) return;
     const here = this.shown.get(target.id);
     const dest = here?.pos ?? target;
-    const dx = dest.x - p.x,
-      dz = dest.z - p.z,
-      d = Math.hypot(dx, dz);
+    if (this.ctx.wilderness.planet && chartAt(p.x,p.z) !== chartAt(dest.x,dest.z)) {
+      this.cancel();
+      this.ctx.events.emit('toast', {text:'已经远渡，井里的回声听不清了。试试当地的村井。'});
+      return;
+    }
+    const d = Math.hypot(dest.x-p.x,dest.z-p.z);
+    const leg = d>7 ? this.route : undefined;
+    const aim = leg?.point ?? dest;
+    const dx = aim.x - p.x, dz = aim.z - p.z;
     const bearing = Math.atan2(dx, -dz);
     const compass = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'][
       (Math.round((bearing * 4) / Math.PI) + 8) % 8
@@ -208,10 +236,10 @@ export class RealmTrail {
     this.needle.style.transform = 'rotate(' + (bearing + player.yaw) + 'rad)';
     const reached = here && here.pos.distanceTo(p) <= GATE_REACH;
     const label = reached
-      ? '已抵达 · 站稳后按 E 进入'
+      ? '已抵达'
       : d < 6 && here
         ? '靠近光环 · 注意高度差'
-        : compass + '　' + Math.max(1, Math.round(d)) + ' 米';
+        : (leg?.via || compass) + '　' + Math.max(1, leg?.metres ?? Math.round(d)) + ' 米';
     if (label !== this.previous) {
       this.legend.textContent = label;
       this.previous = label;

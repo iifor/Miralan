@@ -314,6 +314,10 @@ async function boot(): Promise<void> {
     net,
     spectate: !!aiRun,
     aiPlayer: !!aiName,
+    worldCovered: () =>
+      !overlay.hidden &&
+      (overlay.dataset.screen === 'main' ||
+        (overlay.dataset.screen === 'character' && !!overlay.querySelector('.picker:not(.catalogue,.view-hands)'))),
     onError: showFatal,
     loading,
     look,
@@ -620,6 +624,8 @@ async function boot(): Promise<void> {
   });
   game.ctx.events.on('travel:picker', ({ atGate }) => {
     if (!aiName && !menu.visible) {
+      if (!net) game.loop.setPaused(true);
+      input.suspended = true;
       input.clear();
       input.exitLock();
       menu.openTravel(!!atGate);
@@ -633,11 +639,17 @@ async function boot(): Promise<void> {
   if (aiRun) {
     menu.hide();
     canvas.parentElement!.classList.add('ai-spectating');
-  } else if (previewKey) menu.editCharacter(previewKey);
-  else if (net) {
+  } else if (previewKey) {
+    input.suspended = true;
+    menu.editCharacter(previewKey);
+  } else if (net) {
     menu.hide();
     canvas.addEventListener('mousedown', activateOnlineControls, true);
-  } else menu.show('main');
+  } else {
+    game.loop.setPaused(true);
+    input.suspended = true;
+    menu.show('main');
+  }
   input.onLockChange = (locked) => {
     if (!locked) void game.save.flush();
   };
@@ -645,6 +657,7 @@ async function boot(): Promise<void> {
     if (aiName) return;
     if (!overlay.hidden) return;
     if (!net) game.loop.setPaused(true);
+    input.suspended = true;
     input.clear();
     input.exitLock();
     menu.show('pause');

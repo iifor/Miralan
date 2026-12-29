@@ -179,20 +179,23 @@ function iris(u, v, cool) {
   return [...wash, 0.743, 0, 0.124 + 0.757 * flash + 0.115 * pool];
 }
 function spiritEye(base, u, v) {
-  const x = (u - 0.5) / 0.476,
-    y = sin(((v - 0.5) * PI) / 0.77);
-  const r = Math.hypot(x, y);
-  let color = tint(light(base, 0.235, 8, 4, 21), base, fade(-0.8, 0.23, y));
-  color = tint(color, glint, (0.397 + 0.148 * sin(Math.atan2(x, y) * 29)) * bell((r - 0.469) / 0.22));
-  color = tint(color, [27, 15, 49], 0.82 * fade(0.724, 1, r));
-  const slit = abs(x + 0.035 * y) + 0.135 * (y / 0.76) ** 2;
-  color = tint(color, [12, 10, 32], 1 - fade(0.117, 0.154, slit));
-  const flash = max(
-    1 - fade(0.092, 0.14, Math.hypot(x + 0.146, y + 0.335)),
-    0.91 * spot(x - 0.224, y - 0.278, 0.066),
-  );
-  color = tint(color, glint, flash);
-  return [...color, 0.46, 0, 0.292 + 0.71 * flash];
+  const x=(u-.5)/.476, y=(v-.5)/.39;
+  const r=Math.hypot(x*1.04,y*.836);
+  const angle=Math.atan2(y,x);
+  const rays=sin(angle*43+.6*cos(r*15))+cos(angle*61-.58*sin(r*19));
+  const rim=fade(.61,1.03,r);
+  let color=tint(light(base,.183,8,4,21),base,fade(-.95,.26,y));
+  const garden=bell((r-.398)/.214);
+  color=tint(color,glint,(.267+.127*rays)*garden);
+  color=tint(color,[255,218,128],.489*bell((r-.313)/.039)*fade(-.13,.33,y));
+  color=tint(color,glint,.352*bell((r-.683)/.055)*fade(-.12,.51,y));
+  color=tint(color,[27,15,49],.81*rim);
+  const slit = abs(x+.024*y)+.147*(y/.801)**2;
+  color=tint(color,[17,11,37],1-fade(.153,.172,slit));
+  const flash=max(1-fade(.092,.129,Math.hypot(x+.119,y+.288)),
+    .91*spot(x-.239,y-.296,.053),.88*spot(x+.282,y+.175,.047));
+  color=tint(color,glint,flash);
+  return [...color,.39,0,.279+.71*flash];
 }
 
 // Scalloped waves and interlocking petals, laid out on the cloth before
@@ -293,17 +296,35 @@ export function sample(kind, base, u, v, f, ink) {
       color = tint(color, [255, 215, 131], 0.84 * selvedge);
       return [...color, 0.67 - 0.26 * foil + 0.064 * valley, 0.28 * foil, 0.06 * foil];
     }
-    case 'jacquard': {
-      const tile = f ? flower(6 * u, 0.971 * v) : wave(6 * u + 0.33 * v, 2.7 * v);
-      const border = brush(v, 0.795, 0.018) + brush(v, 0.72, 0.009);
-      const pigment = light(base, 0.836 + 0.18 * sin(PI * v) + 0.063 * cos(6 * PI * u + v), 5, 2, 7);
-      const thread = clamp(tile * 0.55 + 0.91 * border);
-      return [
-        ...tint(pigment, [255, 199, 114], thread),
-        0.678 - 0.276 * thread,
-        0.27 * thread,
-        0.032 * thread,
-      ];
+    case 'jacquard':
+    case 'brocade': {
+      // A repeating embroidery tile. The flower opens from the centre of
+      // two curved stems. Small stitches run across the direction of growth.
+      const large = kind === 'brocade';
+      const x = fract(u + 0.5) - 0.5;
+      const y = (v - 0.492) * (large ? 0.794 : 1);
+      const a = Math.atan2(x, y) + 0.1;
+      const r = Math.hypot(x, y);
+      const petal = Math.pow(0.5 + 0.5 * cos(a * 5), 0.542);
+      const radius = 0.129 + 0.151 * petal + 0.016 * cos(a * 10);
+      const gold = large ? [255, 222, 154] : [252, 206, 120];
+      const fill = fade(radius + 0.01, radius - 0.032, r);
+      const contour = brush(r, radius, 0.014) + brush(r, 0.771 * radius, 0.008);
+      const heart = brush(r, 0.065, 0.013) + spot(x, y, 0.036);
+      const pollen = spot(r - 0.147, 1 - petal, 0.026, 0.073);
+      const stems = y + 0.074 * sin(tau * x);
+      const stem = brush(stems, 0, 0.011) * fade(0.097, 0.263, abs(x));
+      const bud = spot(abs(x) - 0.384, abs(stems) - 0.062, 0.054, 0.034);
+      const needle = 0.033 * cos(73 * a + 18 * r) * fill;
+      const tile = f
+        ? clamp(0.847 * contour + 0.72 * pollen + heart + 0.62 * stem + 0.8 * bud)
+        : wave(u + 0.162 * v, 2.13 * v + 0.12) * 0.773;
+      const thread = Math.max((large ? 0.696 : 0.814) * tile,
+        brush(v, 0.89, 0.016), 0.551 * brush(v, 0.835, 0.006));
+      let wash = light(base, 0.865 + 0.12 * sin(PI * v) + 0.036 * cos(tau * u) + (f ? needle : 0), 3, 0, 9);
+      if (f) wash = tint(wash, [255, 154, 111], fill * (0.22 + 0.145 * petal));
+      wash = tint(wash, gold, thread);
+      return [...wash, 0.66 - 0.261 * thread, 0.31 * thread, 0.03 * thread];
     }
     case 'mouth': {
       const x = Math.abs(2 * u - 1);
@@ -324,20 +345,35 @@ export function sample(kind, base, u, v, f, ink) {
       const line = cos(tau * (12 * strandPhase + 0.08 * strandWide));
       const fibre = 0.61 * strandWide + 0.39 * line;
       const across = 1 - fade(0.46, 0.99, edge);
-      const t = v + 0.031 * center + 0.029 * edge * edge + 0.009 * fibre;
+      const t = v + 0.017 * center + 0.016 * edge * edge + 0.011 * fibre;
       const cut = fade(0.01, 0.52, strandWide + 0.41 * line);
-      const gloss = bell((t - 0.56) / 0.084) * (0.61 + 0.39 * across);
+      const gloss = bell((t - 0.56) / 0.084) * (0.76 + 0.24 * across);
       const highlight = brush(t, 0.541 + 0.014 * strandWide, 0.017 + 0.013 * cut);
-      const ribbon = (0.28 + 0.72 * cut) * highlight * across;
+      const ribbon = (0.41 + 0.59 * cut) * highlight * (0.45 + 0.55 * across);
       const bounce = bell((t - 0.255) / 0.12) * (0.7 + 0.3 * fibre);
       const lift = (1 - fade(0.57, 0.95, v)) * 0.14;
-      let color = light(base, 0.95 + lift - 0.295 * edge ** 3 + 0.052 * fibre, 2, 1, 6);
+      let color = light(base, 0.94 + lift - 0.252 * edge ** 3 + 0.087 * fibre + 0.036 * line, 2, 1, 6);
       color = tint(color, warm ? [163, 51, 89] : [59, 79, 143], 0.26 * bounce);
-      color = tint(color, warm ? [225, 100, 107] : [137, 154, 231], gloss * (0.197 + 0.063 * fibre));
-      color = tint(color, warm ? [255, 163, 123] : [198, 213, 255], 0.287 * ribbon);
+      color = tint(color, warm ? [225, 100, 107] : [137, 154, 231], gloss * (0.172 + 0.071 * fibre));
+      color = tint(color, warm ? [255, 163, 123] : [198, 213, 255], 0.119 * ribbon);
       const split = brush(t, 0.486 + 0.006 * line, 0.012) * (1 - cut) * across;
-      color = tint(color, warm ? [255, 131, 100] : [161, 195, 255], 0.18 * split);
+      color = tint(color, warm ? [255, 131, 100] : [161, 195, 255], 0.081 * split);
       return [...color, 0.68 - 0.13 * gloss - 0.086 * ribbon, 0, 0.042 * ribbon];
+    }
+    case 'baldric': {
+      const x=abs(center)*2;
+      const crease=bell((x-.618)/.029)+.73*bell((x-.922)/.031);
+      const cord=bell((x-.826)/.052), piping=bell((x-.868)/.026);
+      const grain=.042*cos(53*u+.95*sin(v*173))+.04*sin(42*v+.74*cos(73*u));
+      const turn=bell((v-.359)/.239);
+      const dye=light(base,.814+.175*turn-.36*crease+.129*cord+grain-.146*x*x,7,3,4);
+      const thread=fract(21*v+.131*x);
+      const stitch=bell((x-.701+.033*(thread-.5))/.047)*fade(.36,.245,abs(thread-.5));
+      const stud=bell((x-.69)/.079)*bell((thread-.17)/.089);
+      const stamp=bell((x-.126-.19*cos(13*PI*v))/.052)*fade(.381,.28,x);
+      const gild=clamp(.336*piping+.858*stitch+.115*stamp);
+      const finish=tint(light(dye,1-.238*stud),[255,212,128],gild);
+      return [...finish,.664-.252*gild,.084+.266*gild,.052*gild];
     }
     case 'gilt': {
       const q = v + 0.06 * cos(12 * u);
@@ -350,16 +386,37 @@ export function sample(kind, base, u, v, f, ink) {
       );
       return [...wash, 0.324, 0.582, 0.071 + 0.067 * shine];
     }
+    case 'petal': {
+      const flank = abs(2 * center);
+      const ribs = 0.041 * cos(7.7 * flank + 0.41 * v) + 0.016 * cos(39 * flank + 0.84 * v);
+      const rim = fade(0.84, 0.997, Math.max(flank, v));
+      const gold = [255, 214, 104];
+      const tintColor = base[1] > 145 ? [255, 245, 187] : [255, 154, 121];
+      let wash = light(base, 0.63 + 0.361 * v + 0.11 * flank + ribs, 13, 0, 14);
+      wash = tint(wash, tintColor, 0.35 * fade(0.32, 0.906, v) + 0.56 * rim);
+      const vein = brush(flank, 0.097 + 0.306 * v, 0.046) * fade(0.719, 0.276, v);
+      const edgeLight = 0.98 * brush(v, 0.886, 0.037) * fade(0.851, 0.27, flank);
+      wash = tint(wash, gold, clamp(edgeLight + 0.63 * vein + 0.45 * brush(flank, 0.009, 0.034)));
+      return [...wash, 0.44 - 0.172 * rim, 0.104 + 0.271 * rim, 0.036 * rim];
+    }
     case 'crystal': {
-      const q = abs(center) + abs(v - 0.5),
-        facets = cos(4 * Math.atan2(center, v - 0.5));
-      const gleam = spot(u - 0.38, v - 0.339, 0.047, 0.061) + 0.52 * spot(u - 0.58, v - 0.691, 0.086, 0.032);
-      const wash = tint(
-        light(base, 0.46 + 0.51 * v + 0.17 * facets),
-        glint,
-        clamp(0.46 * bell((q - 0.319) / 0.058) + 0.43 * bell((v - 0.71) / 0.184) + gleam),
-      );
-      return [...wash, 0.26, 0.12, ink ? 0.36 : 0.156];
+      // A step cut. Reflect dark and light on opposing facets and
+      // keep the white reflection much smaller than the coloured table.
+      const x = center * 2, y = (v - 0.5) * 2;
+      const d = abs(x) + abs(y);
+      const face = x > 0 ? (y < 0 ? 0.34 : 0.942) : (y < 0 ? 0.792 : 0.513);
+      const edge = fade(0.536, 0.574, d);
+      const bezel = fade(0.836, 0.897, d);
+      const peak = abs(x) * 1.85 + d;
+      const table = light(base, 0.73 + 0.38 * y, 2, 2, 11);
+      const side = tint(light(base, face, 0, 0, 7), glint, 0.29 * fade(0.89, 1.28, peak) * (1.04 - face));
+      const caustic = 0.77 * fade(0.4, 0.79, y) + 0.34 * brush(d, 0.55, 0.027);
+      const gleam = spot(x + 0.237, y + 0.335, 0.093, 0.087)
+        + 0.582 * brush(x + y * 0.358, -0.337, 0.062) * brush(y, -0.156, 0.223)
+        + 0.347 * brush(d, 0.866, 0.024) + 0.351 * spot(x - 0.13, y - 0.519, 0.174, 0.046);
+      let color = tint(tint(table, side, edge), light(base, 1.142 - face, 12, 4, 8), bezel);
+      color = tint(color, glint, clamp(caustic * (1 - 0.79 * bezel) + gleam));
+      return [...color, 0.206 + 0.073 * edge, 0.171, (ink ? 0.31 : 0.062) + 0.2 * clamp(gleam)];
     }
     case 'glaze': {
       const glow =
@@ -399,13 +456,36 @@ export function sample(kind, base, u, v, f, ink) {
         0,
       ];
     }
-    case 'brocade':
+    case 'breakers':
+    case 'ribbon': {
+      const narrow = kind === 'ribbon';
+      const x = narrow ? v * 3 : u;
+      const y = narrow ? u : v;
+      const lift = y + 0.039 * sin(tau * x);
+      const arc = 0.51 + 0.212 * cos(tau * (x + 0.087 * sin(tau * (x - 0.21))));
+      const curlX = (fract(x + 0.01) - 0.518) * 1.995, curlY = y - 0.402;
+      const angle = Math.atan2(curlY, curlX);
+      const r = Math.hypot(curlX, curlY);
+      const d = 0.149 + 0.034 * (angle - 0.43);
+      const curl = Math.max(brush(r, d, 0.036), brush(r, d + 0.214, 0.018) * fade(0.82, 0.32, y));
+      const foam = Math.max(spot(curlX + 0.317, y - 0.239, 0.073, 0.071),
+        spot(curlX + 0.451, y - 0.317, 0.041), spot(curlX - 0.417, y - 0.396, 0.048));
+      const ridge = Math.max(brush(y, arc, 0.038), brush(y, arc + 0.099, 0.018));
+      const under = 0.6 * wave(2 * x + 0.19 * y, y * 3.7 + 0.16) * fade(arc, arc + 0.27, y);
+      const seam = Math.max(brush(Math.abs(y - 0.5), 0.444, 0.021), narrow ? brush(v, 0.935, 0.012) : 0);
+      const thread = clamp(Math.max(under, 0.95 * ridge, 0.88 * curl, 1.3 * foam, seam));
+      const lightBand = 0.073 * bell((lift - 0.22) / 0.156);
+      const shine = 0.018 * sin(103 * u + 51 * v) * sin(78 * v - 31 * u);
+      let color = light(base, (narrow ? 0.997 : 0.93) + lightBand + shine - 0.134 * (narrow ? v : y), 3, 1, 6);
+      color = tint(color, [129, 39, 49], 0.228 * fade(arc - 0.077, arc + 0.025, y) + 0.14 * brush(r,d,0.077));
+      color = tint(color, narrow ? [255, 221, 134] : [255, 239, 176], thread);
+      return [...color, 0.643 - 0.336 * thread, 0.346 * thread, 0.041 * thread];
+    }
     case 'silk':
     case 'sash':
     case 'linen': {
       const weave = sin(119 * u + 83 * v) * cos(109 * v - 36 * u);
-      const collar = kind === 'brocade',
-        band = kind === 'sash';
+      const band = kind === 'sash';
       if (band && !f) {
         // Long dye gradients on the folds, quiet satin in the middle and
         // a fine, continuous selvedge. Raised embroidery supplies the motifs.
@@ -418,14 +498,11 @@ export function sample(kind, base, u, v, f, ink) {
         wash = tint(wash, [118, 40, 63], 0.18 * fade(0.73, 0.96, v));
         return [...wash, 0.625 - 0.191 * hem - 0.069 * highlight, 0.21 * hem, 0.021 * hem];
       }
-      const thread = collar
-        ? flower(u * 6 + 0.5, v * 1.28 - 0.207)
-        : kind === 'silk'
+      const thread = kind === 'silk'
           ? wave(u * 5, v * 4)
           : band
             ? wave(6 * u + 0.24 * v, 3 * v)
             : 0;
-      const trim = collar ? brush(v, 0.88, 0.013) : 0;
       const sheen = 0.128 * bell((v + 0.053 * cos(7 * u) - 0.319) / 0.19) + 0.036 * cos(19 * u + v * 2.1);
       const ridge =
         bell((v - 0.552 - 0.21 * sin(PI * u) - 0.046 * cos(11 * u)) / 0.054) *
@@ -441,7 +518,7 @@ export function sample(kind, base, u, v, f, ink) {
       color = tint(
         color,
         base[0] > 220 && base[2] > 136 ? [177, 94, 58] : [255, 225, 143],
-        clamp((collar ? 0.44 : band ? 0.365 : 0.23) * thread + 0.85 * trim),
+        clamp((band ? 0.365 : 0.23) * thread),
       );
       const pleat = cos(tau * (u * 4.31 + 0.62 * v + 0.14 * cos(v * 6 + u * 4)));
       const relief = fade(0.24, 0.87, pleat) * fade(0.018, 0.193, v);
@@ -450,10 +527,36 @@ export function sample(kind, base, u, v, f, ink) {
       color = tint(color, [255, 232, 171], 0.7 * seam);
       return [
         ...color,
-        (kind === 'linen' ? 0.79 : 0.655) - 0.205 * thread - 0.181 * trim + 0.051 * relief,
-        0.156 * trim + 0.126 * thread,
+        (kind === 'linen' ? 0.79 : 0.655) - 0.205 * thread + 0.051 * relief,
+        0.126 * thread,
         0.021 * thread,
       ];
+    }
+    case 'vane':
+    case 'plumage': {
+      // Use a periodic coordinate around the entire brush, including the
+      // side facing the chase camera. Fine strands split above the pale waves.
+      const small=kind==='vane', t=1-v;
+      const a=tau*u;
+      const arc = sin(a+.354*sin(5*t-.8));
+      const fan = abs(arc);
+      const streaks = cos(a*19+2.17*sin(a*3+4*t)+5*t) + .67*sin(a*34+4.07*cos(t*6+a*2));
+      const split = .082*cos(a*(small?4:6)+t*4)+.037*streaks;
+      const tip = t + (.069-.128*fan)+.59*split;
+      const bar = fade(.763,.093,fan);
+      const rise = fade(.079,.766,tip);
+      const dark = f ? [28,17,50] : [18,24,52], core = f ? [117,33,79] : [12,81,102];
+      const glaze = tint(dark,core,.061+.52*rise+.064*streaks+.279*bar*rise);
+      const vein = bell((arc-.05)/.035)*fade(.032,.415,t);
+      const forks = bell((tip-.567)/.031) + .61*bell((tip-.459)/.018);
+      const sheen = (.386+.324*bar+.129*streaks)*rise;
+      let wash = tint(glaze,base,clamp(sheen+.092*vein+.11*forks));
+      const wisp = (1-fan*fan)*fade(.585,.963,tip);
+      wash=tint(wash,f?[255,187,119]:[168,255,234],.716*wisp+.105*vein+.046*forks);
+      const breakage = .57+.43*sin(44*t+fan*12+a);
+      const fleck=brush(t-.056*fan,.685+.056*arc,.009)*bar*breakage;
+      wash=tint(wash,[255,240,167],.675*fleck);
+      return [...wash,.541-.135*rise,.057+.36*fleck,.163*rise+.17*wisp];
     }
     case 'tip': {
       const fibers = strand(u, v),
@@ -463,12 +566,79 @@ export function sample(kind, base, u, v, f, ink) {
       pigment = tint(pigment, glint, 0.514 * fade(0.302, 0.081, t));
       return [...pigment, 0.535 - 0.16 * k, 0.054, 0.245 * k];
     }
+    case 'auricle': {
+      const detail=strand(u,v);
+      const inner = fade(.312,.242,u)*fade(.043,.174,v)*fade(.946,.686,v);
+      const slit = v - .382 - .78 * u;
+      const cartilage = .17 * bell((u-.313)/.048) + .17 * bell(slit/.052)*fade(.316,.17,u);
+      const hair = .045 * detail;
+      const root=f ? [41,18,53] : [22,25,60];
+      const back = fade(.5,.77,u);
+      const stripe=abs(v-.317-.54*(1-u)**2);
+      const stripeGloss = (.043+.182*bell(stripe/.052)+.272*fade(.372,.063,v)+hair)*back;
+      const pigment = tint(light(root,1.22+hair), base, .047+cartilage+inner*(.71+.15*detail)+stripeGloss);
+      const mark = .51*bell((u-.055)/.055)*fade(.12,.34,v)*fade(.48,.31,v);
+      return [...tint(pigment,glint,mark),.64,0,.081*inner];
+    }
+    case 'innerEar': {
+      const t = fade(.82,.12,v+strand(u,v)*.06);
+      const shade = tint([40,23,53],base,.16+.8*t);
+      return [...tint(shade,glint,.16*t),.58,0,.082*t];
+    }
+    case 'mane':
+    case 'quill': {
+      const hair = strand(u,v), x=u-.5;
+      const axis = .133*sin(5.74*v-.02)-.056;
+      const curl = x - axis;
+      const rising = fade(.888,.327,v+.04*hair);
+      const mark = bell(curl/(.074+.098*bell((v-.391)/.232)));
+      const thin = bell((curl+.21)/.022);
+      const crest = kind==='mane';
+      const scale = crest ? .88 : 1.05;
+      const pigment = f ? [35,17,47] : [20,24,51];
+      const ground = light(pigment,1.135-.39*v+.133*hair+.125*cos(15*curl));
+      const sweep = (.136+.742*mark+.309*thin+.182*hair+.179*bell(v/.155))*rising;
+      const wash = tint(ground, base,clamp(.043 + scale*sweep));
+      const flash = .14*bell((v-.287)/.124) * (mark+.24*hair);
+      return [...tint(wash,glint,flash),.534,.048,.117*sweep];
+    }
+    case 'down': {
+      const detail = strand(u, v);
+      const t = fade(.152,.757,v + .069*detail);
+      const tip=fade(.49,.146,v+.034*detail);
+      const mid=light(base,.861+.124*detail-.38*t);
+      const tinting = tint(tint(mid,[58,25,71],.38*t),[251,137,139],tip*(.78+.142*detail));
+      return [...tinting,.623,.016,.055];
+    }
+    case 'cowl': {
+      const x = abs(u - 0.5) / 0.48;
+      const y = 2.24 - v * 1.01;
+      const brow = bell((y - 1.907 - x * .129)/.056);
+      const line = fade(.145,.206,x) * fade(.81,.56,x) * brow;
+      const brush = strand(u, v + .092*sin(8*u));
+      let tinting = light(base, 1.029 + .086*brush + .117 * brow - .32 * v, 4, 1, 8);
+      tinting = tint(tinting, f ? [196,67,115] : [40,162,190], .155 * line);
+      return [...tinting, .56, .032, .018];
+    }
+    case 'rhinarium': {
+      const x = (u-.5)/.475, y = (.5-v)/.476;
+      const r = Math.hypot((abs(x)-.523)/.213, (y-.15*(abs(x)-.51)-.038)/.27);
+      const rim = .331*bell((r-1.124)/.218)*fade(.42,-.15,y);
+      const hole = fade(1,.66,r);
+      let color = tint([17,12,29], [69,73,112], .79*fade(.1,.719,y) + rim);
+      color = tint(color,[6,6,16],hole);
+      const wet = .69*spot(x+.257,y-.63,.337,.114)+.82*spot(x-.303,y-.591,.061,.081);
+      return [...tint(color,[213,240,255],wet),.321+.354*hole,.043,.018];
+    }
     case 'muzzle': {
       const x = abs(center) * 0.94,
         y = 1.757 - v * 0.452;
       const curl = 1.449 - 0.018 * sin(x * 24) + 0.22 * x;
       const mask = fade(1.475, 1.64, y) * (1 - fade(0.112, 0.333, x));
-      let color = tint(light(base, 1.21 - 0.42 * v), [25, 22, 50], mask);
+      let color = tint(light(base, 1.18 - 0.42 * v), [25, 22, 50], mask);
+      const n = strand(1-v, x*2);
+      const mane = fade(1.579,1.501, y+.024*sin(x*25)-.24*x+.011*n) * fade(1.276,1.505,y);
+      color = tint(color,f ? [243,160,158] : [53,145,164],mane * (f?.67:.4));
       const lip =
         brush(y, curl, 0.008) * (1 - fade(0.132, 0.22, x)) +
         bell(x / 0.005) * fade(1.44, 1.466, y) * fade(1.538, 1.49, y);
@@ -478,7 +648,7 @@ export function sample(kind, base, u, v, f, ink) {
         brush(y, track, 0.006 + 0.018 * bell((x - 0.25) / 0.106)) *
         fade(0.087, 0.153, x) *
         fade(0.398, 0.352, x);
-      const accent = light(base, 2.37, 0, 7, 14);
+      const accent = f ? [255,161,146] : light(base, 2.37, 0, 7, 14);
       const bloom =
         spot(x - 0.114, y - 1.544, 0.008) +
         spot(x - 0.163, y - 1.556, 0.006) +
@@ -486,6 +656,29 @@ export function sample(kind, base, u, v, f, ink) {
       color = tint(color, accent, mark);
       color = tint(color, glint, bloom * 0.56);
       return [...color, 0.59, 0.04, 0.19 * mark + 0.18 * bloom];
+    }
+    case 'spiritCoat': {
+      // Projection along the width keeps the motif continuous across
+      // shoulder, ribs and hip. The axes follow the loft in haunches().
+      const z=u*2.068-1.08,y=1.623-v*1.41;
+      const under = f?[143,57,102]:[19,95,124];
+      const shine = f?[253,136,145]:[101,211,207];
+      const flank=bell((z+.065)/.686);
+      const belly=bell((y-.813-.092*cos(3.13*z))/.156) * flank;
+      const hair=strand(u+.023*cos(v*6),v+.034*cos(u*15));
+      const current = y-.068*sin(z*5.1)-.058*cos(z*3.17-.52);
+      const pelage = .257*bell((current-1.303)/.162)+.047*hair+.084*bell((current-1.378)/.045);
+      const edge = .099*bell((current-1.273)/.023) + .174*bell((current-1.146)/.043);
+      const shoulder=bell((z-.294)/.183)*bell((y-.929)/.323);
+      const hue = tint(light(base,1.272-.54*v+.037*hair),under,pelage+edge+.128*shoulder);
+      const feather=flower(z*3.51+.211,current*4.27+.123);
+      const scales=wave(z*4.375+.128,current*8.31);
+      const pattern=(f? .154*feather:.174*scales)*fade(1.07,1.337,current);
+      const toes = fade(.842,.601,y) * (.039+.024*hair+.02*bell((y-.523+.058*sin(z*17))/.097));
+      const pigment = tint(hue,shine,clamp(.196*belly+pattern+toes+.061*edge));
+      const rim = fade(.161,.361,u)*fade(.739,.475,u);
+      const tracing = rim * bell((current-1.204)/.014);
+      return [...tint(pigment,shine,.226*tracing),.562+.073*v,.023,.03*pattern];
     }
     case 'pelt': {
       const t = f ? [133, 47, 112] : [18, 119, 148];
@@ -504,7 +697,7 @@ export function sample(kind, base, u, v, f, ink) {
       const eye = bell((Math.abs(x) * 1.53 + Math.abs(y) - 0.32) / 0.044);
       const lightBand = bell((v - 0.14) / 0.092) + 0.52 * bell((v - 0.82) / 0.049);
       const ground = light(base, 0.66 + 0.24 * v + 0.17 * lightBand);
-      const thread = tint(ground, glint, 0.24 * wave + 0.073 * lightBand);
+      const thread = tint(ground, glint, .317 * wave + .122 * lightBand);
       return [...tint(thread, [252, 195, 105], 0.968 * eye), 0.37, 0.39 + 0.42 * eye, 0.12];
     }
     case 'paw': {
@@ -544,6 +737,7 @@ export function sample(kind, base, u, v, f, ink) {
     }
     case 'lacquer':
       return [...light(base, fall), 0.385, 0.12, 0];
+    case 'lashes':
     case 'liner':
       return [...light(base, fall), 0.945, 0, 0];
     default:

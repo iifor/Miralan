@@ -162,7 +162,13 @@ uniform int uWildOccupationCount;
 uniform float uTime;
 ${wildernessInfluenceGLSL}
 
-float hash21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// Keep the fractional part even on distant banks. Multiplying a cell ID
+// of 20000 by 456 first leaves only whole numbers in a float.
+float hash21(vec2 p) {
+  p = fract(p * vec2(0.1031, 0.11369));
+  p += dot(p, p.yx + 33.33);
+  return fract((p.x + p.y) * p.x);
+}
 vec2 hash22(vec2 p) { return vec2(hash21(p), hash21(p + 17.31)); }
 /** Value noise: random values on a unit lattice, blended with smoothstep weights. The lattice
  * is a small texture of random values, so the GPU's own bilinear filter does the four-corner
@@ -339,6 +345,11 @@ void main() {
 #if defined(PAINT_SKY) || defined(PAINT_WATER)
     discard;
 #else
+    // An illuminated iris still carries its pupil, colour gradient and catchlight.
+    if (s.r >= 5.0) {
+      gl_FragColor = vec4(s.r - 5.0, s.gb, 0.90);
+      return;
+    }
     vec3 pigment = mix(paletteColor(s.g), vec3(1.0), 0.16);
     gl_FragColor = vec4(pigment * (1.02 + 0.20 * (s.r - 3.0)), 0.90);
     return;
@@ -422,7 +433,7 @@ void main() {
       pageGrain = tileOf(${surfaceLayer('paper')}, skyAt * 1.7);
       pageWeight = 0.8;
     }
-    vec3 painted = ranges.w >= 1.0 ? ranges.rgb : skyPaint(rd, horizonLight);
+    vec3 painted = ranges.w >= 1.0 ? ranges.rgb : skyPaint(rd, horizonLight, false);
     painted = mix(painted, ranges.rgb, ranges.w);
     if (seaward > 0.0) {
       float altitude = max(0.0, uInvView[3].y - (${WATER_LEVEL}));
@@ -575,7 +586,9 @@ void main() {
     }
     // At first-person distance the skin needs a broad warm shading ramp; the
     // world's cel-shadow threshold otherwise turns small joints into purple blocks.
-    bool nearSkin = figure && d < 0.85 && skinPigment;
+    // The atlas has its own soft facial ramp. A distance switch across a
+    // cheek or under an ear would leave a hard horizontal band in close-up.
+    bool nearSkin = !authored && figure && d < 0.85 && skinPigment;
     bool cedar = pigment == uCedar;
     bool crown = foliage || cedar || seasonKind > 1.5;
     if (foliage) tex = max(tex, 0.72);
@@ -847,23 +860,35 @@ void main() {
         float wet = 1.0 - smoothstep(-0.04, 0.32, height + (leaf - 0.5) * 0.16);
         vec3 sand = paletteColor(float(uSand)) * mix(vec3(1.0), vec3(0.74, 0.72, 0.68), wet);
         // Peach and coral run through the sand where the picture's two washes meet.
-        float blush = smoothstep(0.38, 0.70, fbm2(lpos.xz * 0.23 + 8.0) + 0.3 * (leaf - 0.5));
+        float blush = smoothstep(0.38, 0.70, fbm2(ppos.xz * 0.23 + 8.0) + 0.3 * (leaf - 0.5));
         vec3 shoreWash = mix(vec3(0.93, 0.85, 0.70), vec3(0.97, 0.79, 0.67), blush) * mix(1.0, 0.82, wet);
         // Under the surface the same sand pales to a cool celadon, so the shallows stay clear.
-        shoreWash = mix(shoreWash, vec3(0.76, 0.81, 0.69), smoothstep(0.02, -0.30, height));
+        shoreWash = mix(shoreWash, vec3(0.71, 0.79, 0.68), 1.0 - smoothstep(-0.30, 0.02, height));
         sand = mix(sand, shoreWash * 1.06, 0.84 * (1.0 - uDryClimate));
         if (abs(height) < 1.0 && d < 28.0 && !uCheapPaint) {
           // Small pockets of shingle, visible through the shallows between
           // the actual stones. Fade before the gravel can shimmer.
-          vec2 q = ppos.xz * vec2(5.8, 7.3) + big * 2.0;
-          vec2 seed = hash22(floor(q));
-          vec2 off = fract(q) - 0.5 + (seed - 0.5) * 0.23;
-          off.x += off.y * (seed.y - 0.5);
-          float stone = 1.0 - smoothstep(0.03, 0.112, dot(off, off) / (0.46 + seed.x * 0.54));
-          float bed = smoothstep(0.43, 0.7, leaf * 0.51 + big * 0.49 + seed.x * 0.17);
-          bed *= (1.0 - smoothstep(9.0, 28.0, d)) * (1.0 - smoothstep(0.52, 1.0, abs(height)));
-          vec3 pebble = bedrock * mix(0.47, 1.08, seed.y) * (0.94 + off.y * 0.9);
-          sand = mix(sand * (1.0 - bed * 0.12), pebble, bed * stone * 0.72);
+          // Whole and half frequencies repeat over the 512 m origin step.
+          // Warp the deposits, then jitter within each cell by the space
+          // left around that stone. A large stone never gets clipped.
+          vec2 warp = vec2(vnoise(lpos.xz * 0.5), vnoise(lpos.xz + 15.0));
+          vec2 q = mat2(4.5, 3.5, -2.5, 6.0) * lpos.xz + warp * 1.25;
+          vec2 cell = floor(q);
+          vec2 seed = vec2(vnoise(cell), vnoise(cell + 91.0));
+          float scale = vnoise(cell - 37.0);
+          float radius = 0.09 + 0.24 * scale * scale;
+          vec2 off = fract(q) - 0.5 + (seed - 0.5) * (0.87 - 2.0 * radius);
+          vec2 shape = vec2(off.x + off.y * (seed.y - 0.5), off.y * (1.05 + seed.x * 0.67));
+          float edge = length(shape) - radius;
+          float footprint = d * 6.0 / (uRes.y * max(0.10, abs(dot(wn, rd))));
+          float aa = 0.032 + min(0.11, footprint * 0.6);
+          float stone = 1.0 - smoothstep(-aa, aa, edge);
+          float bed = smoothstep(0.36, 0.67, 0.54 * warp.x + 0.46 * leaf);
+          bed *= smoothstep(0.21, 0.58, scale) * (1.0 - smoothstep(0.10, 0.44, footprint));
+          bed *= (1.0 - smoothstep(10.0, 28.0, d)) * (1.0 - smoothstep(0.42, 1.0, abs(height)));
+          vec3 pebble = mix(bedrock * vec3(0.62,0.72,0.76), sand * 1.16, seed.y);
+          pebble *= 0.91 + 0.28 * dot(shape / radius, uSun.xz);
+          sand = mix(sand * (1.0 - bed * 0.12), pebble, bed * stone * 0.86);
         }
         // Pale dry sand above a darker, cool band of wet quartz.
         if (uOpenSea > 0.0 && height > -2.0 && height < 3.5) {
@@ -1199,13 +1224,14 @@ void main() {
     }
     if (figure && !nearSkin) {
       // A broad, warm bounce from below and a narrow sunward rim round hair and cloth.
-      float rimLight = smoothstep(0.28, 0.92, 1.0 - abs(dot(wn, rd)));
+      // Textured figures already received a continuous rim before normal packing.
+      float rimLight = authored ? 0.0 : smoothstep(0.28, 0.92, 1.0 - abs(dot(wn, rd)));
       float facingSun = smoothstep(-0.1, 0.65, dot(wn, uSun));
       painted += base * (1.0 - lit) * vec3(0.16, 0.105, 0.085) * ao;
       float skyEdge = smoothstep(-0.28, 0.58, wn.y);
       painted += uSunColor * rimLight * facingSun * daylight * 0.37;
       painted += (uZenith * 0.14 + vec3(0.022, 0.012, 0.014)) * rimLight * skyEdge * daylight;
-      if (skinPigment) painted += base * vec3(0.12, 0.055, 0.036) * ao * daylight;
+      if (skinPigment) painted += base * vec3(0.069, 0.054, 0.046) * ao * daylight;
     }
     // Both settlements light their streets after dusk.
     float windowLight = 0.0;
@@ -1221,7 +1247,9 @@ void main() {
         // (wrapped: a wall beside the window warms though it faces along the light)
         lampLight += lampAt.w * fall * fall * max(0.0, dot(wn, to * inversesqrt(dd + 0.01)) * 0.6 + 0.4);
       }
-      windowLight = min(lampLight, 1.6) * (1.04 + 0.7 * puddle) * uNight * ao;
+      // Several windows can reach the same paving stone. Roll off their sum
+      // smoothly so the warm light still carries the underlying brushwork.
+      windowLight = (lampLight / (1.0 + 0.94 * lampLight)) * (0.90 + 0.21 * puddle) * uNight * ao;
       painted += base * vec3(1.0, 0.62, 0.27) * windowLight * sat;
     }
     // weathering: dirt and moss gather where surfaces meet (the contact shadow finds them):
@@ -1385,7 +1413,7 @@ void main() {
       }
       vec2 tilt = 0.18 * waves.xy + vec2(big - 0.5, leaf - 0.5) * 0.047;
       vec3 mirrorDir = reflect(rd, normalize(vec3(tilt.x, 1.0, tilt.y)));
-      vec3 reflectedSky = skyPaint(mirrorDir, horizonOf(mirrorDir));
+      vec3 reflectedSky = skyPaint(mirrorDir, horizonOf(mirrorDir), false);
       float glancing = 0.18 + 0.46 * edgeOn;
       if (ground && uWildWater) {
         // Keep the narrow, damp margin dark. Resolve nearby trees and the
@@ -1522,7 +1550,16 @@ ${waterGLSL}
     }
     if (lantern) {
       float breathe = 0.06 * sin(1.7 * uTime + wpos.x * 0.4 + wpos.z * 0.27);
-      col = mix(col, base, 0.38) + base * (0.21 + (0.79 + breathe) * uNight);
+      float silk = smoothstep(0.10, 0.96, abs(dot(wn, rd)));
+      vec3 ember = base * (0.39 + 0.34 * silk + breathe) + vec3(0.19, 0.11, 0.03) * base.r * silk;
+      if (pigment == ${color('yellow')}) {
+        // Gilded collars catch the flame instead of glowing white themselves.
+        ember *= vec3(0.63, 0.48, 0.39);
+      } else if (pigment == ${color('red')}) {
+        float rib = 1.0 - smoothstep(0.03, 0.18, abs(fract(ppos.y * 18.0) - 0.5));
+        ember *= 1.0 - 0.22 * rib * (1.0 - smoothstep(0.003, 0.011, viewDistance / uRes.y));
+      }
+      col = mix(col, base, 0.28) + base * 0.15 + ember * uNight;
     }
     // aerial perspective: far things melt into blue-white haze
     vec3 haze = mix(horizonLight, ranges.rgb, ranges.w * outer);

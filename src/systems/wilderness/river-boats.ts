@@ -344,6 +344,7 @@ export class RiverBoats {
         };
         boat.off = ctx.interactions.add({
           observationName: boat.sail ? '大帆船' : '小船',
+          availableToObserver: true,
           get scene() {
             return sceneKey(ctx.scenes.active.ref);
           },

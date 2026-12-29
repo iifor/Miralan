@@ -58,8 +58,7 @@
 .picker .sun-disc {position:absolute;top:3%;width:min(54vh,84%);aspect-ratio:1;border-radius:50%;border:1px solid #c7a4609e;outline:1px solid #d59e4880;outline-offset:9px;background:linear-gradient(170deg,#fff8dced,#ffedbd70 70%,#fdf3d920);z-index:-1}
 .picker .sun-disc:before,.picker .sun-disc:after {position:absolute;content:'';top:50%;left:-11px;width:11px;height:11px;background:#e5bb6e;transform:rotate(45deg);outline:1px solid #bf9455;outline-offset:3px}
 .picker .sun-disc:after {left:auto;right:-11px}
-.picker.ink-theme .ripples {bottom:4%}
-.picker .ripples {position:absolute;bottom:1.4%;width:72%;height:9%;border-radius:50%;border:1px solid #fffdea;box-shadow:0 0 0 6px #fefde937,0 0 0 7px #b0814e60,0 0 0 21px #ffffff24;background:radial-gradient(ellipse,#3b514c66,transparent 55%);z-index:-1}
+.picker .ripples {position:absolute;opacity:var(--studio-ring,1);top:var(--studio-floor,94%);transform:translateY(-50%);width:72%;height:9%;border-radius:50%;border:1px solid #fffdea;box-shadow:0 0 0 6px #fefde937,0 0 0 7px #b0814e60,0 0 0 21px #ffffff24;background:radial-gradient(ellipse,#3b514c50,transparent 50%);z-index:-1}
 .picker-stage {position:relative;width:100%;height:100%;cursor:grab;touch-action:none}
 .picker-stage:active {cursor:grabbing}
 .picker-stage canvas {position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -67,6 +66,8 @@
 .picker figcaption {position:absolute;top:calc(100% + 4vh);color:#234b47;letter-spacing:.14em;font-size:14px;white-space:nowrap}
 .picker .inspector {display:flex;flex-direction:column;align-self:center;width:100%;min-height:0;max-height:100%;padding:clamp(15px,2vw,29px);background:var(--paper);box-shadow:0 12px 42px #28494518,inset 0 0 0 5px #fffdf15e,inset 0 0 0 6px #cfb28461;border:1px solid #af986d99;border-radius:10px}
 .picker-tools {min-height:0;overflow:auto;overscroll-behavior:contain}
+.picker-tools.more {mask-image:linear-gradient(#000 calc(100% - 26px), transparent)}
+.picker-tools:focus-visible {outline:2px solid var(--leaf);outline-offset:3px}
 .sheets {display:flex;gap:8px;border-bottom:1px solid var(--rule);margin-bottom:12px}
 #overlay .picker [data-sheet] {flex:1;border-radius:0;font:600 20px var(--serif);padding:6px 0 13px;color:#786e5f;letter-spacing:.14em}
 #overlay .picker [data-sheet][aria-pressed=true] {color:var(--jade);border-bottom:3px solid var(--jade)}

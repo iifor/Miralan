@@ -2,6 +2,8 @@ import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { InkTransition, localInk } from '@/systems/figures/ink-transition';
 import { PlayerFollowView } from '@/systems/player/spectator';
+import { playerAimPoint } from '@/systems/player/aim-point';
+import { WATER_LEVEL } from '@/world/wilderness/water-level';
 import type { PlayerSystem } from '@/systems/player/player';
 import type { ToolBelt } from '@/systems/tools/tool';
 import { headless } from './support/headless';
@@ -82,6 +84,101 @@ it('eases the follow distance with movement, leaves the lens alone and settles a
   }
 });
 
+it('eases parallax in both directions at a trunk edge but follows the first aimed frame exactly', () => {
+  const { ctx, combat, place } = headless();
+  place(0, 4, 0);
+  const eye = new PerspectiveCamera(72, 16 / 9, 0.1, 100);
+  eye.position.copy(ctx.player.eye);
+  Object.assign(ctx, { renderer: { scene: new Scene(), camera: eye, renderFrame: vi.fn() } });
+  Object.assign(ctx.player, {
+    currentLook: { character: 'rpg/Ranger' }, waterMode: 'dry', body: { vel: new Vector3() },
+  });
+  let aiming = false;
+  const belt = { inHand: () => ({ item: null, aiming }) } as ToolBelt;
+  const view = new PlayerFollowView(ctx, ctx.player as PlayerSystem, belt);
+  const range = vi.spyOn(combat, 'aimDistance');
+  const clock = vi.spyOn(performance, 'now');
+  let time = 1000;
+  const frame = (distance: number) => {
+    range.mockReturnValue(distance);
+    clock.mockReturnValue(time += 1000 / 30);
+    ctx.state.clock += 1 / 30;
+    view.update(1 / 30);
+    view.render();
+    return view.camera.quaternion.clone();
+  };
+  try {
+    const near = frame(19);
+    const leaving = near.angleTo(frame(45));
+    expect(leaving).toBeGreaterThan(0);
+    expect(leaving).toBeLessThan(Math.PI / 720);
+    expect(playerAimPoint(ctx).distanceTo(ctx.player.eye)).toBeCloseTo(45);
+    for (let i = 0; i < 30; i++) frame(45);
+    const far = frame(45);
+    expect(near.angleTo(far)).toBeGreaterThan(3 * leaving);
+    expect(far.angleTo(frame(19))).toBeLessThan(Math.PI / 720);
+    aiming = true;
+    frame(4);
+    view.camera.updateMatrixWorld();
+    const hit = playerAimPoint(ctx).clone().project(view.camera);
+    expect(Math.hypot(hit.x, hit.y)).toBeLessThan(1e-6);
+  } finally {
+    range.mockRestore();
+    clock.mockRestore();
+    view.dispose();
+  }
+});
+
+it('keeps an underwater shelf out of the free-look pan and retains the real shot point', () => {
+  const { ctx, place, combat } = headless();
+  place(0, WATER_LEVEL, 0, new Vector3(0, -0.1, -1));
+  const eye = new PerspectiveCamera(72, 16 / 9, 0.1, 100);
+  eye.position.copy(ctx.player.eye);
+  eye.lookAt(ctx.player.eye.clone().add(ctx.player.forward));
+  Object.assign(ctx, { renderer: { scene: new Scene(), camera: eye, renderFrame: vi.fn() } });
+  Object.assign(ctx.player, {
+    currentLook: { character: 'rpg/Ranger' }, waterMode: 'wading', body: { vel: new Vector3() },
+  });
+  let aiming = false;
+  const belt = { inHand: () => ({ item: null, aiming }) } as ToolBelt;
+  const view = new PlayerFollowView(ctx, ctx.player as PlayerSystem, belt);
+  const range = vi.spyOn(combat, 'aimDistance');
+  const surface = ctx.player.eye.clone().addScaledVector(
+    ctx.player.forward, (WATER_LEVEL - ctx.player.eye.y) / ctx.player.forward.y,
+  );
+  try {
+    for (const distance of [24.25, 43.25, 24.25]) {
+      ctx.state.clock += 1 / 60;
+      range.mockReturnValue(distance);
+      view.update(1 / 60);
+      view.render();
+      view.camera.updateMatrixWorld();
+      const projected = surface.clone().project(view.camera);
+      expect(Math.hypot(projected.x, projected.y)).toBeLessThan(1e-6);
+      expect(playerAimPoint(ctx).distanceTo(ctx.player.eye)).toBeCloseTo(distance, 6);
+    }
+    // When the swimmer's eyes are barely above the water, keep looking
+    // ahead through the shoulder-to-centre transition, not down at the feet.
+    place(0, WATER_LEVEL - 1.35, 0, new Vector3(0, -0.1, -1));
+    eye.position.copy(ctx.player.eye);
+    ctx.state.clock += 1 / 60;
+    view.update(1 / 60);
+    view.render();
+    view.camera.updateMatrixWorld();
+    const ahead = ctx.player.eye.clone().addScaledVector(ctx.player.forward, 12).project(view.camera);
+    expect(Math.hypot(ahead.x, ahead.y)).toBeLessThan(1e-6);
+    aiming = true;
+    view.update(1 / 60);
+    view.render();
+    view.camera.updateMatrixWorld();
+    const hit = playerAimPoint(ctx).clone().project(view.camera);
+    expect(Math.hypot(hit.x, hit.y)).toBeLessThan(1e-6);
+  } finally {
+    range.mockRestore();
+    view.dispose();
+  }
+});
+
 it('centres the follow camera while swimming and returns to the correct shoulder on shore', () => {
   const { ctx } = headless();
   const camera = new PerspectiveCamera(65, 16 / 9, 0.1, 100);
@@ -97,11 +194,57 @@ it('centres the follow camera while swimming and returns to the correct shoulder
     for (let i = 0; i < 60; i++) view.update(1 / 60);
     view.render();
     expect(renderFrame.mock.results.at(-1)!.value).toBeCloseTo(0, 3);
+    Object.assign(ctx.player, { waterMode: 'wading' });
+    // The first 30 Hz frame back on the bank should not move sideways by
+    // a hand span. The camera also needs to move on intermediate renders.
+    for (let i = 0; i < 2; i++) view.update(1 / 60);
+    const shoulderAt = (alpha: number) => {
+      view.interpolate(alpha);
+      view.render();
+      return view.camera.position.x;
+    };
+    const start = shoulderAt(0), mid = shoulderAt(0.5), end = shoulderAt(1);
+    expect(start).toBeGreaterThan(mid);
+    expect(mid).toBeGreaterThan(end);
+    expect(end).toBeGreaterThan(-0.03);
     Object.assign(ctx.player, { waterMode: 'dry' });
     for (let i = 0; i < 60; i++) view.update(1 / 60);
     view.render();
     expect(renderFrame.mock.results.at(-1)!.value).toBeLessThan(-0.45);
   } finally { view.dispose(); }
+});
+
+it('keeps the horizon steady between eye samples on the first step out of water', () => {
+  const { ctx, place, combat } = headless();
+  const eye = new PerspectiveCamera(72, 16 / 9, 0.1, 100);
+  place(0, WATER_LEVEL - 1.4, 0);
+  eye.position.copy(ctx.player.eye);
+  Object.assign(ctx, { renderer: { scene: new Scene(), camera: eye, renderFrame: vi.fn() } });
+  Object.assign(ctx.player, {
+    currentLook: { character: 'rpg/Ranger' }, waterMode: 'swimming', body: { vel: new Vector3() },
+  });
+  const range = vi.spyOn(combat, 'aimDistance').mockReturnValue(3.5);
+  const belt = { inHand: () => ({ item: null, aiming: false }) } as ToolBelt;
+  const view = new PlayerFollowView(ctx, ctx.player as PlayerSystem, belt);
+  try {
+    for (let i = 0; i < 30; i++) view.update(1 / 60);
+    const start = eye.position.clone();
+    Object.assign(ctx.player, { waterMode: 'wading' });
+    place(0, WATER_LEVEL - 1.3, -0.06);
+    eye.position.copy(ctx.player.eye);
+    view.update(1 / 60);
+    const hit = playerAimPoint(ctx).clone();
+    eye.position.copy(start);
+    view.interpolate(0);
+    view.render();
+    view.camera.updateMatrixWorld();
+    const projected = start.addScaledVector(ctx.player.forward, 3.5).project(view.camera);
+    expect(Math.hypot(projected.x, projected.y)).toBeLessThan(1e-6);
+    expect(playerAimPoint(ctx)).toEqual(hit);
+  } finally {
+    range.mockRestore();
+    view.dispose();
+  }
 });
 
 it('changes shoulders with the model while keeping the same point centred', () => {

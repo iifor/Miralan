@@ -31,6 +31,7 @@ export class NativeModelActors {
   private readonly gear = new WeakMap<ResidentFigure, HeroGear>();
   private readonly attacks = new WeakMap<ResidentFigure, DuoAttackPose>();
   private readonly back = new THREE.Vector3();
+  private readonly leanTarget = new THREE.Vector3();
   private pools = new Map<ResidentModel, { source?: Source; actors: ResidentFigure[]; used: number }>();
   constructor(private parent: THREE.Object3D, private armsOnly = false, private readonly portrait = false) {}
   /** Reuse the studio's dressed actor and its existing lighting and materials. */
@@ -84,7 +85,26 @@ export class NativeModelActors {
       const variant = p.prep?.variant ?? p.action?.variant;
       const beat = profession && strokeMotion(profession, variant).beat;
       const target = p.aimTarget ?? aim.alongView(p.x, p.y, p.z, p.yaw, p.pitch);
-      aim.apply(target, ranged, phase, drawing,
+      // Keep the waist inside the range of the fitted coat. At steep camera
+      // pitches the arms can still aim past that range, especially when
+      // drawing the bow. The actual reticle, ray and contact clock are unchanged.
+      const torso = this.leanTarget.copy(target);
+      if (profession && clip && !p.held) {
+        const dx = target.x - p.x, dy = target.y - p.y - 1.5, dz = target.z - p.z;
+        const horizontal = Math.hypot(dx, dz);
+        const tilt = Math.atan2(Math.abs(dy), horizontal);
+        if (tilt > 0.59) {
+          const angle = 0.59 + 0.2 * Math.tanh((tilt - .59) / .2);
+          const d = Math.hypot(horizontal, dy);
+          const along = d * Math.cos(angle);
+          torso.set(
+            p.x + along * (horizontal < 1e-6 ? -Math.sin(p.yaw) : dx / horizontal),
+            p.y + 1.5 + Math.sign(dy) * d * Math.sin(angle),
+            p.z + along * (horizontal < 1e-6 ? -Math.cos(p.yaw) : dz / horizontal),
+          );
+        }
+      }
+      aim.apply(torso, ranged, phase, drawing,
         clip, beat, steps?.moving ? steps.turn : undefined);
       let socket = aim.releaseSocket, offHand = aim.drawHand;
       if (profession && clip && !p.held) {
@@ -113,13 +133,13 @@ export class NativeModelActors {
     } else if (profession && !p.held && p.prep && p.dying < 0 && p.hurt <= 0) {
       const move = roleMove(profession, p.prep.variant);
       if (move) {
-        const clip = actor.poseAttack(move.clip,
-          duoAttackPhase(profession, DRAW_PHASE * p.prep.fraction, p.prep.variant), steps, p.t);
+        const phase = DRAW_PHASE * p.prep.fraction;
+        const clip = actor.poseAttack(move.clip, duoAttackPhase(profession, phase, p.prep.variant), steps, p.t, phase);
         steer(move.kind === 'ranged', p.prep.fraction, true, clip);
       }
     } else if (profession && !p.held && p.dying < 0 && p.hurt <= 0 && p.action?.kind === 'attack' && attack) {
       const phase = releasePhase(profession, p.action.variant, p.action.t);
-      const clip = actor.poseAttack(attack.clip, duoAttackPhase(profession, phase, p.action.variant), steps, p.t);
+      const clip = actor.poseAttack(attack.clip, duoAttackPhase(profession, phase, p.action.variant), steps, p.t, phase);
       steer(attack.kind === 'ranged', phase, false, clip);
     } else if (role && p.action && p.dying < 0 && p.hurt <= 0) {
       const clips = pool.source.animations;

@@ -10,6 +10,23 @@ import { Vector3, type Mesh, type Scene, type ShaderMaterial, type WebGLRenderer
 describe('swimmer displacement', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('waits for the shoulders to settle before starting a moving wake on each entry', () => {
+    const wilderness = createWilderness(7);
+    vi.spyOn(waterCurrentsOf(wilderness), 'at').mockReturnValue({ x: 0, z: 0 });
+    const player = { position: { x: 2, z: 5 }, speed: 3, walkYaw: 0, waterMode: 'swimming' };
+    const renderer = { waterSplash: vi.fn(), ripple: vi.fn(), swimmerWake: vi.fn() };
+    const spray = new RiverSpray({ player, renderer, wilderness, combat: { alive: true } } as unknown as GameContext);
+    for (let entry = 0; entry < 2; entry++) {
+      player.waterMode = 'swimming';
+      spray.playerWake(0.05, 0, -0.15);
+      expect(renderer.swimmerWake).toHaveBeenCalledTimes(entry);
+      spray.playerWake(0.08, 0, -0.24);
+      expect(renderer.swimmerWake).toHaveBeenCalledTimes(entry + 1);
+      player.waterMode = 'dry';
+      spray.playerWake(1 / 60, 0, 0);
+    }
+  });
+
   it('ripples at rest, kicks behind the swimmer, and stops emitting on land', () => {
     const wilderness = createWilderness(7);
     vi.spyOn(wilderness, 'heightAt').mockReturnValue(WATER_LEVEL - 2);

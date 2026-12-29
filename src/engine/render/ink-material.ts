@@ -1,3 +1,4 @@
+import { fishVertex, fishStroke, fishPaint } from './fish-lustre';
 // The one material every world mesh uses. It writes a G-buffer the post pass turns into a
 // painting: R = light shade (sun facing, darkened where the sun's shadow map says something is
 // in the way), G = colour code, BA = view normal. Grass has an upward normal, so it uses
@@ -33,7 +34,12 @@ import { PLANT_COLUMNS } from './painted-textures';
 import { crownWindGLSL } from './crown-wind';
 import { SPRAY_PROFILES } from './crown-sprays';
 import { windFrontGLSL } from './wind-front';
+import { wildHide } from './wildlife-paint';
 import { irisProjection, portraitLight } from './duo-portrait';
+import { gearFragment, gearVertex } from './gear-paint';
+import { sculptFragment, sculptVertex } from './sculpt-paint';
+import { bestiaryPaint } from './ink-bestiary';
+import { creatureFragment, creaturePalette, creatureVertex, figurePacking } from './creature-paint';
 
 /** Cleansed ink wells the xuanmo shader knows about at once (the nearest). */
 export const MAX_WELLS = 4;
@@ -144,6 +150,10 @@ float meadowShare(float cover) { return 1.0 - smoothstep(0.12, 0.55, cover); }
 `;
 
 const vert = /* glsl */ `
+${creatureVertex}
+${fishVertex}
+${gearVertex}
+${sculptVertex}
 #ifdef INK_FIRST_PERSON
 attribute float aFirstPersonWeight;
 uniform mat4 uInkBodyFromView;
@@ -160,10 +170,15 @@ varying vec3 vPropAlbedo;
 attribute vec4 _inkweather;
 #ifdef DUO_PORTRAIT
 ${irisProjection}
+#elif defined(SPIRIT_EYES)
+uniform vec4 uEyePose;
 #endif
 varying vec4 vFinish;
 #endif
 attribute vec3 aCharacterTint;
+#ifndef INK_WINGS
+uniform bool uHasDye;
+#endif
 varying vec3 vCharacterTint;
 #endif
 attribute float aSurface;
@@ -203,8 +218,11 @@ varying float vGust;
 varying vec2 vPane;
 varying vec2 vGroundAt;
 varying float vTilled;
+#ifdef WILD_HIDE
+varying vec3 vHideBind;
+#endif
 #ifdef TREE
-varying vec3 vTreePosition;
+varying vec4 vTreePosition;
 varying vec3 vTreeView;
 varying float vCrownLayer;
 #endif
@@ -253,6 +271,9 @@ varying vec2 vPlantMark;
 void main() {
   #ifdef PROP_ALBEDO
     vPropAlbedo = aPropAlbedo;
+    #if defined(WILD_HIDE) || defined(BESTIARY)
+      vCardUv = uv;
+    #endif
   #endif
   #ifdef INK_FIRST_PERSON
     vFirstPersonWeight = aFirstPersonWeight;
@@ -271,8 +292,13 @@ void main() {
   #endif
   #include <morphnormal_vertex>
   #include <morphtarget_vertex>
+  #ifdef SCULPT
+    vCardUv = uv;
+    vSculptColor = aSculptColor;
+    transformed.yz += aPane * uExpression.x;
+  #endif
   #ifdef DUO_PORTRAIT
-    float eyeShift = irisOffset(position, transformed, _inkweather.w);
+    vec2 eyeShift = irisOffset(uv, position, transformed, _inkweather.w);
   #endif
   #ifdef FIELD
     // Translated patches have a rigid model-view matrix. Its small translation was
@@ -297,6 +323,8 @@ void main() {
         transformed.z -= tip * breeze * (0.025 + 0.015 * fringe);
       }
     #endif
+    // Sculpted faces use aPane for eyelid travel, not garment coordinates.
+    #ifndef SCULPT
     // Cape coordinates run from the loose hem up to the pinned shoulders.
     if (aPane.x >= 1.0) {
       float freeHem = (1.0 - aPane.y) * (1.0 - aPane.y);
@@ -305,6 +333,7 @@ void main() {
       transformed.x += freeHem * (0.018 * sin(uTime * 1.9 + aPane.y * 3.0)
                                + 0.13 * sideWind * (0.80 + 0.45 * ripple));
     }
+    #endif
   #endif
   // rigged models (imported characters) bend with their bones; three defines USE_SKINNING for
   // a SkinnedMesh and binds the bone texture itself
@@ -323,22 +352,7 @@ void main() {
     transformed.y *= 0.79 + 0.40 * habit;
     transformed.xz *= 1.0 + uv.y * uv.y * (0.24 - 0.43 * habit);
   #endif
-  #ifdef FISH
-    vCardUv = uv;
-    #ifdef USE_INSTANCING_COLOR
-      // The two instance coefficients carry stroke phase and strength. The
-      // displacement grows toward the tail; its slope also turns the normals.
-      float tail = clamp((0.21 - position.x) / 0.89, 0.0, 1.0);
-      vec2 wave = vec2(cos(2.8 * tail), -sin(2.8 * tail));
-      float beat = dot(instanceColor.rg, wave);
-      transformed.z += tail * tail * beat;
-      float slope = -(2.0 * tail * beat + 2.8 * tail * tail * dot(instanceColor.rg, vec2(wave.y, -wave.x))) / 0.89;
-      objectNormal.x -= slope * objectNormal.z;
-      // Only the outer part of each pectoral fin extends this far from the midline.
-      float paddle = smoothstep(0.098, 0.174, abs(position.z)) * step(0.78, uv.y);
-      transformed.y += paddle * 0.15 * instanceColor.g;
-    #endif
-  #endif
+  ${fishStroke}
   #ifdef USE_INSTANCING
     #ifdef FIELD
       vec2 offset = instanceMatrix[3].xz - fieldLocal.xz;
@@ -404,6 +418,11 @@ void main() {
       // The left wing reverses the winding. Account for the double-sided
       // fragment pass so both dorsal surfaces receive the same sunlight.
       if (determinant(basis) < 0.0) objectNormal = -objectNormal;
+    #endif
+    #ifdef INK_CREATURE
+      float bow = instanceColor.b * 4.0;
+      transformed.z += bow * position.y * (1.0 - position.y);
+      objectNormal.y -= objectNormal.z * bow * (1.0 - 2.0 * position.y);
     #endif
     transformed = (instanceMatrix * vec4(transformed, 1.0)).xyz;
     #if defined(TREE) || (defined(FIELD) && !defined(BLADES))
@@ -565,6 +584,15 @@ void main() {
       transformed.xz += lean * (stem * give * 0.71);
       transformed.y -= stem * give * 0.56;
     }
+    // Very low shoulder angles put the lens among the blades. Ease stems
+    // down near the lens, keeping each root, wind phase and footfall fixed.
+    vec3 lens = fieldCamera - plantRoot;
+    float lensSq = dot(lens.xz, lens.xz);
+    if (lensSq < 2.56 && lens.y < 1.04) {
+      float nearLens = (1.0 - smoothstep(0.20, 2.56, lensSq)) *
+                       (1.0 - smoothstep(0.19, 1.04, lens.y));
+      transformed.y -= max(0.0, transformed.y - plantRoot.y) * (0.90 * nearLens);
+    }
     if (uFieldRestOffset.w > 0.0) {
       // Resting-body compression also sleeps until there is an actual resting body.
       vec2 fromBody = plantRoot.xz - fieldRest.xz;
@@ -601,7 +629,25 @@ void main() {
   // Petals carry their pigment above the palette and a wash strength in the fraction.
   vCode = idx < 0.0 || idx >= ${MAX_COLORS}.0 ? idx : idx + 0.9 * clamp(sat, 0.0, 1.0);
   vNormalV = normalize(normalMatrix * objectNormal);
+  #ifdef HERO_GEAR
+    vGearColor = color;
+  #endif
   vPane = aPane;
+  #ifdef WILD_HIDE
+    vHideBind=position.zyx;
+  #endif
+  #if defined(BESTIARY) && defined(USE_SKINNING)
+    if (aPane.x >= 71. && aPane.x <= 74.) {
+      vPane.y = sign(aPane.y) * length(boneMatY[1].xyz);
+    }
+  #endif
+  #if defined(WILD_HIDE) && defined(USE_SKINNING)
+    if (skinWeight.y == 0. && skinIndex.y > .5) {
+      // The unused second weight on the skull carries the lid's current
+      // opening so every animal can blink independently with a shared shader.
+      vPane.y *= length(boneMatY[1].xyz);
+    }
+  #endif
   #ifdef VAT_ANIM
     // Hit-flash flag in aVatAnim.w lights the whole silhouette via the INK_EYES bright path.
     if (aVatAnim.w > 0.5) {
@@ -610,8 +656,11 @@ void main() {
     }
   #endif
   #ifdef INK_CREATURE
-    // No window coordinates on these meshes. Green marks ink, trim or a luminous pigment.
-    vPane = vec2(0.0, instanceColor.g);
+    vPane = vec2(mod(instanceColor.g,32.), 0.);
+  #endif
+  #if defined(INK_CREATURE) || defined(INK_EYES)
+    vCoat = uCreaturePalette[int(clamp(floor(vCode+.001),0.,${MAX_COLORS-1}.))];
+    vCoatPosition = position;
   #endif
   #ifdef BOAT
     // Metres on the moving part, before translation, yaw or hull roll.
@@ -625,21 +674,35 @@ void main() {
   vec3 localPos = (uInvViewLocal * mvPos).xyz;
   #ifdef TREE
     // The radial normals on the trunk follow its rings through each bend.
-    // Use template coordinates so grain stays put across origin changes.
-    vTreePosition = aColor == ${color('bark')}.0 ? vec3(normal.x, position.y, normal.z) : localPos;
+    // Keep the cutout on the branch as the wind blows. Half-metre multiples
+    // of the origin rebase preserve the same brush phase.
+    vTreePosition = aColor == ${color('bark')}.0 ? vec4(normal.x, position.y, normal.z, length(position.xz))
+      : vec4(localPos - vec3(swayDelta.x, 0.0, swayDelta.y), 0.0);
     vTreeView = mvPos.xyz;
   #endif
   vGroundAt = localPos.xz;
   vTilled = float(aSurface == -3.0);
   #ifdef CHARACTER_ALBEDO
     vCardUv = uv;
-    vCharacterTint = aCharacterTint;
+    #ifdef INK_WINGS
+      vCharacterTint = aCharacterTint;
+    #else
+      vCharacterTint = uHasDye ? aCharacterTint : vec3(1.0);
+    #endif
     #ifdef DUO_FINISH
       // The GLB stores linear contact occlusion at seams, beneath the jaw and inside folds.
       vCharacterTint *= mix(vec3(1.0), sqrt(color.rgb), 0.78);
       vFinish = _inkweather;
       #ifdef DUO_PORTRAIT
-        vCardUv.y += eyeShift;
+        vCardUv += eyeShift;
+      #elif defined(SPIRIT_EYES)
+        // The paired spirits blink on a joint. Slide the lid over the
+        // painted slit and hide its light altogether when the lids meet.
+        if (abs(_inkweather.w - .86) < .012) {
+          vCardUv += uEyePose.xy;
+          vCardUv.y = mix(vCardUv.y, uEyePose.w, uEyePose.z);
+          vCharacterTint *= 1.0 - smoothstep(.784, .958, uEyePose.z);
+        }
       #endif
     #endif
     #ifdef INK_WINGS
@@ -692,6 +755,13 @@ void main() {
 
 const frag = /* glsl */ `
 precision highp float;
+${figurePacking}
+${wildHide}
+${fishPaint}
+${creatureFragment}
+${bestiaryPaint}
+${gearFragment}
+${sculptFragment}
 #ifdef PROP_ALBEDO
 varying vec3 vPropAlbedo;
 #endif
@@ -737,7 +807,7 @@ uniform sampler2D uCanopyBrush;
 #endif
 #ifdef TREE
 uniform sampler2D uCrownSprays;
-varying vec3 vTreePosition;
+varying vec4 vTreePosition;
 varying vec3 vTreeView;
 varying float vCrownLayer;
 #endif
@@ -891,12 +961,40 @@ void main() {
     // Let the camera pass through close sprays. Keep side branches as a
     // foreground frame and leave the shadow pass and collision mesh intact.
     float eyeDepth = -vTreeView.z;
-    if (eyeDepth < 2.6 && floor(vCode) != ${color('bark')}.0) {
-      vec2 offset = vTreeView.xy / max(eyeDepth, 0.08);
-      float center = 1.0 - smoothstep(0.045, 0.52, dot(offset, offset));
-      float reach = 0.55 + 1.55 * center;
-      float cover = smoothstep(reach - 0.25, reach + 0.5, eyeDepth);
-      if (cover <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+    bool leaves = floor(vCode) != ${color('bark')}.0;
+    vec3 p = vTreePosition.xyz;
+    // Use all three planes, including the top of flat cedar boughs. Choosing
+    // the largest projected area avoids smearing one leaf across a whole fan.
+    vec3 plane = cross(dFdx(p), dFdy(p));
+    vec3 area = abs(vec3(dot(plane,vec3(-0.5,0.625,1.0)), dot(plane,vec3(1.0,-0.625,0.5)), plane.y));
+    vec2 tile = area.z > max(area.x, area.y) ? p.xz : (area.x >= area.y
+      ? vec2(p.x + 0.5*p.z, p.y - 0.625*p.z) : vec2(p.z - 0.5*p.x, p.y + 0.625*p.x));
+    vec2 tileX = dFdx(tile), tileY = dFdy(tile);
+    if (eyeDepth < 4.3) {
+      // Open a corridor around the over-shoulder view. Erode in brush
+      // clusters instead of stippling the foreground with screen pixels.
+      vec2 offset = vTreeView.xy / max(eyeDepth, 0.08) + vec2(0.08, 0.22);
+      offset.y *= 0.74;
+      float center = 1.0 - smoothstep(0.045, 0.57, dot(offset, offset));
+      float reach = 1.22 + 2.41 * center;
+      // The close limb supporting a cut-away spray must leave the
+      // sightline too. Retain upright trunks and roots beside the player.
+      if (!leaves) {
+        float limb = smoothstep(0.11, 0.35, vTreePosition.w) * smoothstep(0.12, 0.29, vTreePosition.y);
+        float trunkReach = 0.23 + 3.22 * (1.0 - smoothstep(0.013, 0.20, dot(offset, offset)));
+        // Let the silhouette of a limb recede before its centre. The radial
+        // normals taper the cut into the foliage instead of exposing a blunt
+        // cross-section as the camera passes through a fork.
+        float across = abs(dot(n, normalize(vTreeView)));
+        float end = 0.38 - 0.54 * smoothstep(0.05, 0.96, across);
+        if (eyeDepth < mix(trunkReach, reach + end, limb)) discard;
+      } else if (eyeDepth < reach - 0.58) discard;
+      else if (eyeDepth < reach + 0.65) {
+        vec3 sprig = textureLod(uCanopyBrush, tile * 0.5, 0.5).rgb;
+        float ink = floor(vCode) == ${color('cedar')}.0 ? sprig.g : sprig.r;
+        float ragged = clamp((ink - 0.5) * 1.5 + (sprig.b - 0.5) * 1.35, -0.64, 0.57);
+        if (eyeDepth + ragged < reach) discard;
+      }
     }
     // Break the outside of the foliage into little overlapping sprays. Where an outer
     // leaf is missing the depth buffer sees the next branch or the real sky behind it.
@@ -918,18 +1016,10 @@ void main() {
       leafLift = (paint.g - 0.56) * 0.56 + paint.b * 0.11 + (vCrownLayer - 1.0) * 0.053;
     }
     float silhouette = abs(dot(n, normalize(vTreeView)));
-    if (!spray && eyeDepth < 78.0 && silhouette < 0.81 && floor(vCode) != ${color('bark')}.0) {
-      vec3 p = vTreePosition;
-      // Anchor both sprays to the bough. A projection onto the eye's tangent
-      // makes the cutout race across a distant trunk as the camera orbits it.
-      vec3 plane = cross(dFdx(p), dFdy(p));
-      vec2 faceAt = vec2(p.x + 0.51 * p.z, p.y - 0.63 * p.z);
-      vec2 sideAt = vec2(p.z - 0.45 * p.x, p.y + 0.65 * p.x);
-      vec2 uv = abs(dot(plane,vec3(-0.51,0.63,1.0))) >= abs(dot(plane,vec3(1.0,-0.65,0.45)))
-        ? faceAt : sideAt;
-      vec2 sprigs = texture2D(uCanopyBrush, uv * 0.55).rg;
+    if (!spray && eyeDepth < 78.0 && silhouette < 0.81 && leaves) {
+      vec2 sprigs = textureGrad(uCanopyBrush, tile * 0.5, tileX * 0.5, tileY * 0.5).rg;
       float ink = floor(vCode) == ${color('cedar')}.0 ? sprigs.g : sprigs.r;
-      float wash = texture2D(uCanopyBrush, vec2(p.z - 0.45 * p.x, p.y + 0.65 * p.x) * 0.81).b;
+      float wash = textureGrad(uCanopyBrush, tile * 0.8125, tileX * 0.8125, tileY * 0.8125).b;
       float cut = clamp(0.36 + 1.13 * (0.51 - ink) + 0.88 * (0.51 - wash), 0.0, 0.8);
       // Feather the outer lobes well past the near-tree transition.
       // The two projections stay locked to the same branch as it recedes.
@@ -941,22 +1031,6 @@ void main() {
     if (!gl_FrontFacing) n = -n;
   #endif
   float shade = clamp(dot(n, uLightDir) * 0.5 + 0.5 + uShadeBias, 0.0, 1.0);
-  #ifdef INK_CREATURE
-    float soft = clamp(dot(n, normalize(vec3(-0.4, 0.65, 0.8))) * 0.5 + 0.5, 0.0, 1.0);
-    if (vPane.y > 0.75) {
-      // Use the same luminous pigment band as a painted stroke.
-      gl_FragColor = vec4(3.0 + soft, vCode, n.x, n.y);
-      return;
-    }
-    shade = vPane.y > 0.25 ? 0.56 + 0.25 * soft + 0.19 * shade : mix(shade, soft, 0.32);
-  #endif
-  #ifdef INK_EYES
-    if (vPane.y > 0.75) {
-      // The eyes of an imported monster burn like the markings of the original four.
-      gl_FragColor = vec4(3.5 + 0.5 * shade, vCode, n.x, n.y);
-      return;
-    }
-  #endif
   #ifdef ATTACK_STROKE
     // Reserve a shade band above surface lighting for luminous attack pigment.
     gl_FragColor = vec4(3.0 + shade, vCode, n.x, n.y);
@@ -1029,6 +1103,22 @@ void main() {
       if (sun < 1.0) shade = min(shade, 0.47 + 0.14 * sun);
     #endif
   }
+  #ifdef HERO_GEAR
+    gl_FragColor = gearSample(shade,n,vCloth,vPane,uLightDir);
+    return;
+  #endif
+  #ifdef BESTIARY
+    gl_FragColor = beastSurface(n,shade,vCardUv,vPane,vPropAlbedo);
+    return;
+  #elif defined(INK_CREATURE) || (defined(INK_EYES) && !defined(CHARACTER_ALBEDO))
+    gl_FragColor = inkFinish(n,uLightDir,shade,floor(vCode+.001),vPane);
+    return;
+  #elif defined(INK_EYES)
+    if (vPane.y > .75) {
+      gl_FragColor = vec4(3.5 + .5*shade, vCode, n.x, n.y);
+      return;
+    }
+  #endif
   #ifdef WIND
     // a tuft is dark down among the stems and catches the light at the tips
     shade = clamp(shade * mix(0.69, 1.13, vTip), 0.0, 1.0);
@@ -1063,6 +1153,7 @@ void main() {
     #endif
   #elif defined(FISH)
     vec3 pigment = texture2D(uFishPaint, vCardUv).rgb;
+    pigment=clamp(fishLustre(pigment,vPane,n),0.,1.);
     gl_FragColor = vec4(shade, pigment.g, -2.0 - pigment.r, pigment.b);
   #elif defined(BLADES)
     // Reserve the top of the grass marker for seed heads. Keep the
@@ -1187,19 +1278,19 @@ void main() {
         #endif
         albedo += vec3(0.65, 0.83, 1.0) * water * vFinish.z * (0.18 * gleam + 0.09 * edge) * key;
       #endif
-      vec3 rgb = floor(clamp(albedo, 0.0, 1.0) * 255.0 + 0.5);
-      vec2 xy = floor(clamp(n.xy * 0.5 + 0.5, 0.0, 1.0) * 15.0 + 0.5);
-      float red = rgb.r + 256.0 * floor(xy.x * 0.5);
       float pigment = floor(vCode + 0.001);
       bool bareSkin = pigment == ${color('skinLight')}.0 || pigment == ${color('skinWarm')}.0 || pigment == ${color('skinDeep')}.0;
       #ifdef DUO_FINISH
         bareSkin = skinMask > 0.5;
       #endif
-      gl_FragColor = vec4(shade, bareSkin ? -1.0 - red : red,
-        -16.0 - rgb.b * 4.0 - dot(mod(xy, 2.0), vec2(2.0, 1.0)),
-        rgb.g + 256.0 * floor(xy.y * 0.5));
+      gl_FragColor = figureSample(shade,albedo,n,bareSkin);
     #endif
-    #ifdef PROP_ALBEDO
+    #ifdef SCULPT
+      gl_FragColor = sculptSample(n,uLightDir,shade,slot,grain*uCharacterPaintReady,folds,vCardUv);
+    #endif
+    #ifdef WILD_HIDE
+      gl_FragColor = wildSample(vPropAlbedo,n,shade,vCardUv,vPane);
+    #elif defined(PROP_ALBEDO)
       // Each half-float stores an integer up to 2047 exactly. Keep the world
       // pigment (five bits), normal (four bits per axis) and interpolated RGB.
       vec3 rgb = floor(clamp(sRGBTransferOETF(vec4(vPropAlbedo, 1.0)).rgb, 0.0, 1.0) * vec3(127.0, 127.0, 63.0) + 0.5);
@@ -1373,13 +1464,15 @@ export function makeInkMaterial(opts: InkMaterialOptions = {}): THREE.ShaderMate
 export function makeInkCreatureMaterial(): THREE.ShaderMaterial {
   const material = makeInkMaterial();
   material.defines.INK_CREATURE = '';
+  material.uniforms.uCreaturePalette = { value: creaturePalette };
   return material;
 }
 
-/** Imported monsters: ordinary paint, except where aPane.y marks a luminous eye. */
+/** The skinned and instanced wild packs share a coat and luminous eye mask. */
 export function makeInkAnimalMaterial(): THREE.ShaderMaterial {
   const material = makeInkMaterial();
   material.defines.INK_EYES = '';
+  material.uniforms.uCreaturePalette = { value: creaturePalette };
   return material;
 }
 
@@ -1389,8 +1482,7 @@ export function makeVatAnimalMaterial(
   texWidth: number,
   rowsPerFrame: number,
 ): THREE.ShaderMaterial {
-  const material = makeInkMaterial();
-  material.defines.INK_EYES = '';
+  const material = makeInkAnimalMaterial();
   material.defines.VAT_ANIM = '';
   material.uniforms.uVatTex = { value: vatTexture };
   material.uniforms.uVatGrid = { value: new THREE.Vector2(texWidth, rowsPerFrame) };

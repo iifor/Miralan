@@ -10,7 +10,25 @@ export function tresses(g, f) {
     const path = rows.map(([x, y, z, w, d]) => [x * s, y, z, w, d ?? w * 0.51]);
     g.sweep(k, 'Head', path, axis, 8);
   }
+  // At the crown, twists overlap from the parting rather than ending
+  // in a ring at equal radii. Keep the roots inside the cap.
   g.part('HairBase');
+  for (let i = 0; i < 11; i++) {
+    const a = 0.5712 * i + (f ? 0.28 : -0.16);
+    const d = sin(4.13 * i), k = cos(4.67 * i), q = f ? 1 : -1;
+    const strand = (r, y, w, h, turn) => [
+      r * sin(a + q * turn), y, r * cos(a + q * turn) - 0.056, w, h,
+    ];
+    brush(i % 4 ? dark : middle, [
+      strand(0.014, 3.127, 0.012, 0.008, -1.14),
+      strand(0.052, 3.18, 0.041, 0.028, -0.877),
+      strand(0.142, 3.189 + 0.009 * k, 0.069, 0.039, -0.51),
+      strand(0.239 + 0.027 * d, 3.129 - 0.025 * d, 0.086 + 0.021 * k, 0.043, -0.22),
+      strand(0.364, 3.059 + 0.028 * k, 0.068, 0.044, -0.09),
+      strand(0.487, 2.948 + 0.018 * d, 0.038, 0.028, 0.071),
+      strand(0.506, 2.825 + 0.055 * k, 0.001, 0.001, 0.164),
+    ], [cos(a), 0, -sin(a)]);
+  }
   // Lay a short underlayer against the occiput. Stagger the taper and
   // curl each point inward so there is no straight cut across the nape.
   for (let i = -8; i <= 8; i++) {
@@ -50,8 +68,8 @@ export function tresses(g, f) {
       );
     }
     // Fan fine points behind the ears. Leave the gap by the earring open.
-    for (let i = 0; i < 5; i++) {
-      const a = 1.32 + i * 0.41 + 0.06 * s;
+    for (let i = 0; i < (s > 0 ? 5 : 4); i++) {
+      const a = 1.32 + i * 0.41 + 0.046 * s + 0.074 * sin(i * 4.6 + s);
       const arc = (t, r, y, w) => [s * r * sin(a + t), y, r * cos(a + t) - 0.05, w, w * 0.52];
       const end = (f ? 2.134 : 2.242) + 0.067 * sin(i * 3.48 + s * 0.6);
       const fan = (f ? 0.478 : 0.613) + 0.03 * sin(2 * i + 0.7 * s);
@@ -59,9 +77,10 @@ export function tresses(g, f) {
         i % 2 ? dark : middle,
         [
           arc(-0.17, 0.48, 2.951, 0.018),
-          arc(0.012, 0.613, 2.667, 0.04),
-          arc(0.141, 0.609, 2.487, 0.051),
-          arc(0.213, f ? 0.568 : 0.568, 2.343, 0.037),
+          arc(-0.101, 0.572, 2.785, 0.017),
+          arc(0.012, 0.615, 2.685, 0.036),
+          arc(0.141, 0.611, 2.506 + 0.036 * sin(i * 4.6 + s), 0.048),
+          arc(0.213, 0.568, 2.343, 0.037),
           arc(0.174, fan, end + 0.053, 0.014),
           arc(0.11, fan + 0.037, end, 0.0008),
         ],
@@ -104,6 +123,20 @@ export function tresses(g, f) {
       s,
     );
     if (f) {
+      // Coils wind from the roots of the tied hair into the two bunches.
+      // Their corkscrew tilt breaks the flat cap of the loop from behind.
+      g.part('HairUp');
+      for (let i = 0; i < 4; i++) {
+        const path = [];
+        for (let j = 0; j <= 9; j++) {
+          const u = j / 9, a = 0.15 + 3.52 * u, sweep = i * 0.47 + 0.82 * u - 1.096;
+          const radius = (0.202 + 0.005 * sin(i + 2 * a)) * cos(sweep);
+          const w = 0.011 + 0.081 * sin(Math.PI * u) ** 0.54;
+          path.push([0.521 + 0.218 * sin(sweep), 3.024 + radius * 1.117 * sin(a),
+            -0.154 + radius * cos(a), w, w * 0.45]);
+        }
+        brush(i === (s > 0 ? 1 : 2) ? middle : dark, path, [1, 0, 0], s);
+      }
       g.part('Locks');
       // Flyaway loops are anchored on the same spring as the heavier locks.
       brush(

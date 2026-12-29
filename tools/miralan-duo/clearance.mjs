@@ -121,7 +121,23 @@ for (const model of ['Yanzhou', 'Zhutang']) {
       test(a, b.b);
     } else for (const t of a.tris) if (!hits.has(t) && b.tris.some((w) => cross(t, w))) hits.add(t);
   }
+  // The scarf rolls and its moving ends share one dye layer. Identify
+  // the free fabric by the actual joint weights, leaving the knot sewn to
+  // its support. The earring's stud is fixed to the ear in the same way.
+  const moving = o.skeleton.bones.map(({ name }) => /^Wind_(Silk|Streamer|Drop)/.exec(name)?.[1]);
+  const loose = P.map((_, i) => {
+    for (let k = 0; k < 4; k++) {
+      const role = moving[a.skinIndex.getComponent(i, k)];
+      if (role && a.skinWeight.getComponent(i, k) > 0.002) return role;
+    }
+  });
+  const available = new Set([...parts, ...moving]);
   const pairs = [
+    ...['Silk', 'Streamer'].flatMap((strip) =>
+      ['Scroll', 'Sleeves', 'Arms', 'Bracers', 'Hands', 'Epaulet', 'HairBase', 'Face'].map((tag) => [strip, tag]),
+    ),
+    ['Silk', 'Streamer'],
+    ...['Fringe', 'Locks', 'Face', 'Mantle', 'Hands', 'Epaulet'].map((tag) => ['Drop', tag]),
     ['Trousers', 'Hem'],
     ['Trousers', 'Overpanel'],
     ['Trousers', 'Coattails'],
@@ -153,12 +169,12 @@ for (const model of ['Yanzhou', 'Zhutang']) {
     ['Hands', 'Sash'],
     ['Locks', 'Coattails'],
     ['Locks', 'Face'],
-  ].filter((p) => p.every((q) => parts.includes(q)));
+  ].filter((p) => p.every((q) => available.has(q)));
 
   for (const k of new Set(pairs.flat())) {
     const tris = [];
     for (let j = 0; j < idx.length; j += 3)
-      if (parts[a._inkpart.getX(idx[j])] === k) {
+      if (parts[a._inkpart.getX(idx[j])] === k || loose[idx[j]] === k) {
         tris.push([idx[j], idx[j + 1], idx[j + 2]]);
         for (let i = 0; i < 3; i++) used.add(idx[j + i]);
       }

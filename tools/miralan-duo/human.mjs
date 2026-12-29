@@ -1,7 +1,8 @@
 import { saveFitted } from './settle.mjs';
 import { angles, pinna, ease, joinJaw } from './jaw.mjs';
 import { trousers, torso, cut, tuck, athleticArm } from './anatomy.mjs';
-import { addSleeve, addFinery } from './finery.mjs';
+import { addSleeve, addFinery, bracer } from './finery.mjs';
+import { hairpin, earring, loom, scarfTails, baldric, crestTie } from './silk-and-jade.mjs';
 import { polishLocks } from './hair-finish.mjs';
 import { tresses } from './tresses.mjs';
 import { rigGarments } from './drape.mjs';
@@ -125,18 +126,7 @@ function face(g, f) {
   for (const s of sides) {
     if (f) {
       g.part('Ornaments');
-      m('gold', s * 0.435, 2.33, 0.114, 0.025, 0.025, 0.023, 0, 16, 8);
-      m('mint', s * 0.454, 2.331, 0.117, 0.011, 0.015, 0.013, 0, 12, 6);
-      lock('gold', [
-        [s * 0.424, 2.33, 0.113, 0.009],
-        [s * 0.458, 2.319, 0.119, 0.009],
-        [s * 0.476, 2.301, 0.156, 0.009],
-        [s * 0.487, 2.296, 0.192, 0.011],
-        [s * 0.504, 2.284, 0.229, 0.008],
-        [s * 0.508, 2.222, 0.244, 0.008],
-      ]);
-      m('gold', s * 0.504, 2.284, 0.229, 0.03, 0.032, 0.025, 0, 12, 6);
-      g.gem(head, s * 0.508, 2.199, 0.244, 0.047, 'mint');
+      earring(g, s);
       g.part('Face');
     }
     g.part('Features');
@@ -168,6 +158,7 @@ function face(g, f) {
         s < 0,
       ),
     );
+    const lashStart = g.p.length;
     const stroke = (points, color = 'line') =>
       lock(
         color,
@@ -220,6 +211,7 @@ function face(g, f) {
         stroke([outline(k, 0, 0.002), [s * (0.207 + k * 0.14), 2.391 + k * 0.041, 0.00045]], 'umber');
     }
     for (let i = start; i < g.p.length; i++) g.bones[i * 4] = g.names.indexOf('Lids');
+    for (let i = lashStart; i < g.p.length; i++) g.finish[i] = 'lashes';
     // A separate closed eyelid comes forward only at the bottom of the blink.
     const last = g.p.length;
     stroke(
@@ -280,7 +272,12 @@ function face(g, f) {
       -0.042 + 0.548 * cos(a) * cos(t) * ripple,
     ];
   };
+  const capStart = g.p.length;
   g.skin(hair, head, 14, 88, cap, false);
+  // The nape remains open to the tucked lining. Seal the tiny aperture at
+  // the crown separately, where a high camera used to see through to skin.
+  const vertex = capStart + 13 * 88;
+  for (let i = 1; i < 87; i++) g.face(vertex, vertex + i, vertex + i + 1);
   // Turn the lower edge into the scalp instead of showing an open backface.
   g.skin(
     hair,
@@ -296,8 +293,9 @@ function face(g, f) {
   );
   for (const s of sides) {
     for (let i = 0; i < 6; i++) {
-      const a = s * (1.354 + i * 0.318),
-        r = 0.538;
+      const swing = sin(i * 2.78 + s * 1.24);
+      const a = s * (1.354 + i * 0.318 + 0.024 * swing),
+        r = 0.551 + 0.008 * swing;
       const strand = (radius, y, w, d, offset = 0) => [
         radius * sin(a + offset * s),
         y,
@@ -306,13 +304,15 @@ function face(g, f) {
         d,
       ];
       lock(
-        i % 3 === 1 ? locks : hair,
+        i === (s > 0 ? 2 : 4) ? locks : hair,
         [
-          strand(0.21, 3.118, 0.083, 0.06, -0.27),
-          strand(0.456, 2.956, 0.138, 0.091, -0.135),
-          strand(r, 2.681, 0.141, 0.078, -0.162),
-          strand(f ? 0.53 : 0.5, 2.425, 0.122, 0.082, 0.167),
-          strand(f ? 0.49 : 0.501, f ? 2.23 : 2.402, 0.084, 0.053, 0.143),
+          strand(0.062, 3.118, 0.015, 0.016, -0.23 - s * 0.61),
+          strand(0.148, 3.153, 0.061, 0.042, -0.19 - s * 0.391),
+          strand(0.318, 3.077 + 0.01 * swing, 0.096, 0.065, -0.138 - s * 0.219),
+          strand(0.468, 2.942, 0.123 + 0.017 * swing, 0.073, -0.091 - s * 0.113),
+          strand(r, 2.71 + 0.025 * swing, 0.125, 0.075, -0.114 + 0.046 * swing),
+          strand(f ? 0.53 : 0.5, 2.46 + 0.01 * swing, 0.122, 0.082, 0.157 - s * 0.074),
+          strand(f ? 0.49 : 0.513, f ? 2.23 : 2.38, 0.084, 0.053, 0.138 - s * 0.064),
           strand(f ? 0.407 : 0.588, (f ? 2.083 : 2.253) + 0.051 * sin(4 * a), 0.005, 0.005, 0.07),
         ],
         [cos(a), 0, -sin(a)],
@@ -331,8 +331,8 @@ function face(g, f) {
     for (const s of sides) {
       const side = (a) => a.map(([x, ...t]) => [s * x, ...t]);
       g.part('HairUp');
-      m('gold', s * 0.443, 2.994, -0.154, 0.198, 0.182, 0.17);
-      m(hair, s * 0.525, 3.034, -0.162, 0.215, 0.232, 0.207, 0.2 * s, 16, 9);
+      m('plum', s * 0.443, 2.994, -0.154, 0.198, 0.182, 0.17);
+      m(hair, s * 0.525, 3.034, -0.162, 0.201, 0.216, 0.197, 0.2 * s, 16, 9);
       lock(
         locks,
         side([
@@ -344,18 +344,8 @@ function face(g, f) {
         ]),
         [1, 0, 1],
       );
-      lock(
-        'gold',
-        side([
-          [0.364, 3.033, -0.051, 0.011],
-          [0.414, 3.192, -0.037, 0.014],
-          [0.573, 3.227, -0.046, 0.012],
-          [0.679, 3.123, -0.012, 0.009],
-          [0.681, 3.024, 0.003, 0.008],
-          [0.614, 2.945, 0.018, 0.007],
-        ]),
-      );
       g.part('Ornaments');
+      hairpin(g, s);
       lock(
         'jade',
         side([
@@ -377,7 +367,8 @@ function face(g, f) {
       lock(
         hair,
         side([
-          [0.443, 3.044, -0.254, 0.121, 0.106],
+          [0.486, 3.112, -0.179, 0.067, 0.043],
+          [0.505, 3.021, -0.301, 0.128, 0.099],
           [0.561, 2.861, -0.356, 0.163, 0.126],
           [0.524, 2.501, -0.459, 0.175, 0.135],
           [0.553, 2.118, -0.521, 0.151, 0.127],
@@ -389,7 +380,8 @@ function face(g, f) {
       lock(
         locks,
         side([
-          [0.566, 2.933, -0.265, 0.092, 0.081],
+          [0.525, 3.045, -0.176, 0.035, 0.024],
+          [0.596, 2.923, -0.261, 0.107, 0.082],
           [0.65, 2.567, -0.336, 0.116, 0.095],
           [0.614, 2.258, -0.417, 0.093, 0.07],
           [0.708, 1.921, -0.535, 0.099, 0.057],
@@ -521,26 +513,7 @@ function face(g, f) {
     // A tied, windswept crown and irregular brush-cut fringe.
     g.part('HairUp');
     m(hair, -0.09, 3.174, -0.165, 0.173, 0.131, 0.147, -0.32);
-    m('saffron', -0.122, 3.221, -0.16, 0.17, 0.081, 0.172, 0.21);
-    // A rolled silk tie with fine piping, on the same spring as the topknot.
-    for (const side of sides) {
-      g.skin(
-        'sun',
-        head,
-        3,
-        40,
-        (j, a) => {
-          const y = side * (0.034 + j * 0.005);
-          const r = 0.157 + 0.004 * sin((j * PI) / 2);
-          return [
-            -0.122 + r * sin(a) * cos(0.21) - y * sin(0.21),
-            3.221 + r * sin(a) * sin(0.21) + y * cos(0.21),
-            -0.16 + r * cos(a),
-          ];
-        },
-        false,
-      );
-    }
+    crestTie(g);
     lock(
       hair,
       [
@@ -878,43 +851,7 @@ function body(g, f) {
       ]);
       g.part('Arms');
     } else athleticArm(g, s, skin, arm, sleeve);
-    g.part('Bracers');
-    sleeve(f ? 'wine' : 'tide', lower, [
-      [1.021, 0.121],
-      [1.064, 0.126],
-      [1.147, 0.106],
-      [1.223, 0.086],
-      [1.253, 0.08],
-    ]);
-    sleeve('gold', lower, [
-      [1.038, 0.129],
-      [1.055, 0.13],
-    ]);
-    sleeve('cuff', lower, [
-      [1.181, 0.105],
-      [1.209, 0.1],
-      [1.232, 0.097],
-    ]);
-    sleeve('gold', lower, [
-      [1.226, 0.099],
-      [1.242, 0.098],
-    ]);
-    sleeve('gold', lower, [
-      [1.183, 0.109],
-      [1.19, 0.108],
-    ]);
-    for (const sign of sides)
-      g.sweep(
-        'sun',
-        lower,
-        [
-          [1.062 * s, 1.87 + 0.06 * sign, 0.089, 0.006],
-          [1.117 * s, 1.87, 0.095, 0.01],
-          [1.174 * s, 1.87 + 0.053 * sign, 0.069, 0.006],
-        ],
-        [0, 1, 0],
-        6,
-      );
+    bracer(g, f, s, lower);
     addSleeve(g, f, s, arm);
     handMesh(g, f, s, skin, lower, hand, arm);
   }
@@ -924,15 +861,18 @@ function body(g, f) {
     blend(pelvis, x > 0 ? 'UpperLeg_L' : 'UpperLeg_R', clamp((1.139 - y) * 3.381) * clamp(abs(x) * 9.1));
   // Adjacent fabric panels meet on the exact same skinned edge.
   const rim = (h, a, inset = 0) => {
+    // Return the skirt and embroidered facing beneath the waist. The
+    // upper edge includes the reinforcement and its baked drape offset.
+    const tuck = ease((h-1.098)/.058);
     const k = clamp((1.158 - h) * 2.3);
     const fold = 1 + k * (f ? 0.058 * cos(12 * a) : 0.026 * cos(8 * a));
     const w = f ? 0.337 + 0.421 * (1.141 - h) : 0.354 + 0.312 * (1.141 - h);
     const d = f ? 0.26 + 0.344 * (1.141 - h) : 0.269 + 0.302 * (1.141 - h);
     const wave = f ? 0.029 * cos(5 * a) : 0.022 * cos(a) - 0.019 * cos(2 * a) - 0.069 * cos(a + 0.818);
     return [
-      (w - inset) * sin(a) * fold,
+      (w - inset - .021*tuck) * sin(a) * fold,
       h + k * wave - (f ? 0.088 : 0.071) * k ** 1.6 * clamp(-cos(a) + 0.33),
-      (d - inset) * cos(a) * fold - 0.029,
+      (d - inset - .031*tuck) * cos(a) * fold - 0.029,
     ];
   };
   const cuts = f
@@ -969,14 +909,14 @@ function body(g, f) {
     [-0.091, 1.754, 0.236, 0.039, 0.019],
     [0.039, 1.624, 0.238, 0.038, 0.018],
     [0.19, 1.498, 0.173, 0.034, 0.013],
-    [0.236, 1.283, 0.103, 0.031, 0.016],
+    [0.236, 1.296, 0.088, 0.021, 0.012],
   ]);
   trim(f ? 'wine' : 'tide', [
     [0.243, 1.929, 0.125, 0.045, 0.026],
     [0.133, 1.803, 0.23, 0.04, 0.022],
     [0.005, 1.661, 0.25, 0.041, 0.02],
     [-0.154, 1.481, 0.204, 0.04, 0.017],
-    [-0.23, 1.283, 0.129, 0.036, 0.019],
+    [-0.23, 1.296, 0.092, 0.022, 0.012],
   ]);
   // The wave and petal stitching follows the same weights as the cloth beneath it.
   g.part('Embroidery');
@@ -1073,9 +1013,11 @@ function body(g, f) {
     f ? 'wine' : 'leather',
     trunk,
     [
-      [1.121, 0.37, 0.286, -0.026],
+      [1.119, .34, .253, -.026],
+      [1.119, .366, .286, -.026],
+      [1.123, .37, .288, -.026],
       [1.203, 0.348, 0.268, -0.027],
-      [1.332, 0.335, 0.25, -0.026],
+      [1.261, 0.339, 0.25, -0.026],
     ],
     24,
     null,
@@ -1086,7 +1028,9 @@ function body(g, f) {
     trunk,
     [
       [1.186, 0.365, 0.277, -0.025],
-      [1.274, 0.355, 0.271, -0.025],
+      [1.267, 0.355, 0.271, -0.025],
+      [1.274, 0.354, 0.27, -0.025],
+      [1.277, 0.322, 0.235, -0.025],
     ],
     24,
     null,
@@ -1145,18 +1089,7 @@ function body(g, f) {
       return p.map((v, i) => mix(v, r[i], q) * (i === 1 ? 1 : 1.008 + 0.012 * sin(PI * q)));
     };
     g.surface('brocade', () =>
-      g.skin(
-        'coral',
-        chest,
-        5,
-        60,
-        (j, a) => [
-          ...(j === 4 ? neckEdge(0.479, a) : mantle(3 + j, a)),
-          0.94 - (0.88 * j) / 4,
-          0.5 + Math.asin(sin(a)) / PI,
-        ],
-        false,
-      ),
+      loom(g, 'coral', 5, 60, 6, (j, a) => (j === 4 ? neckEdge(0.479, a) : mantle(3 + j, a))),
     );
     g.skin('gold', chest, 2, 60, (j, a) => neckEdge(0.479 + j * 0.084, a), false);
     g.skin('peach', chest, 4, 60, (j, a) => neckEdge([0.563, 0.84, 1, 1.1][j], a), false);
@@ -1281,59 +1214,9 @@ function body(g, f) {
     }
   } else {
     g.part('Scroll');
-    const sling = [
-      [-0.276, 1.915, 0.069, 0.072, 0.026],
-      [-0.237, 1.831, 0.214, 0.072, 0.027],
-      [-0.119, 1.65, 0.273, 0.068, 0.02],
-      [0.015, 1.504, 0.272, 0.064, 0.023],
-      [0.184, 1.341, 0.225, 0.065, 0.028],
-      [0.316, 1.228, 0.12, 0.063, 0.024],
-    ];
-    trim('strap', sling);
-    trim(
-      'russet',
-      sling.map(([x, y, z, w]) => [x, y, z + 0.02, w * 0.72, 0.012]),
-    );
-    for (const s of sides)
-      trim(
-        'bronze',
-        sling.map(([x, y, z, w]) => [x + s * w * 0.549, y, z + 0.022, 0.005]),
-        [1, 0, 0],
-        trunk,
-      );
-    g.gem(trunk, 0.012, 1.506, 0.307, 0.066, 'mint');
+    baldric(g, trunk);
     g.part('Mantle');
-    // The two ribbon tails leave the knot on separate paths above the tube.
-    trim(
-      'saffron',
-      [
-        [0.264, 1.964, -0.101, 0.074, 0.039],
-        [0.451, 1.923, -0.165, 0.094, 0.042],
-        [0.6, 1.811, -0.196, 0.096, 0.033],
-        [0.755, 1.62, -0.254, 0.109, 0.029],
-        [0.853, 1.595, -0.279, 0.091, 0.023],
-        [0.965, 1.646, -0.304, 0.003, 0.004],
-      ],
-      [0, 1, 0],
-      chest,
-      14,
-    );
-    g.surface('sash', () =>
-      trim(
-        'gold',
-        [
-          [0.287, 1.937, -0.125, 0.043, 0.017],
-          [0.446, 1.969, -0.231, 0.054, 0.021],
-          [0.59, 1.948, -0.348, 0.063, 0.022],
-          [0.771, 1.883, -0.386, 0.072, 0.022],
-          [0.87, 1.915, -0.421, 0.058, 0.014],
-          [0.97, 1.978, -0.416, 0.002, 0.002],
-        ],
-        [0, 1, 0],
-        chest,
-        12,
-      ),
-    );
+    scarfTails(g);
     // All colours of the spiral meet along identical vertices. No loose
     // ring underneath the fold when viewed from above or from the side.
     const folds = [
@@ -1368,7 +1251,6 @@ function body(g, f) {
       [0, 2, 'red', 'sash'],
       [2, 4, 'saffron', 'sash'],
       [4, 5, 'sun', 'gilt'],
-      [5, 8, 'gold', 'sash'],
       [8, 12, 'saffron', 'sash'],
       [12, 15, 'red', 'sash'],
     ])
@@ -1387,6 +1269,7 @@ function body(g, f) {
           false,
         ),
       );
+    g.surface('breakers', () => loom(g, 'gold', 4, 96, 12, (j, a) => collar(j + 5, a)));
     // Bias binding and a pair of couched gold threads around the scarf.
     for (const [row, dy, key] of [
       [5, 0.004, 'sun'],
@@ -1408,37 +1291,6 @@ function body(g, f) {
       );
     }
     g.gem(chest, 0.234, 1.866, 0.287, 0.079, 'teal', 'sun', 0.5);
-    // Trace a turning wave in raised gold thread around the main fold.
-    // The lower line recedes at the clasp so it does not cross the stone.
-    for (const s of sides) {
-      const thread = (a, row, width) => {
-        const j = Math.floor(row);
-        const start = collar(j, s * a),
-          end = collar(j + 1, s * a);
-        const [x, y, z] = start.map((v, k) => mix(v, end[k], row - j));
-        return [x + 0.005 * sin(s * a), y, z + 0.005 * cos(a), width, width * 0.68];
-      };
-      for (let i = 0; i < 4; i++) {
-        const a = 0.014 + i * 0.36;
-        if (s === 1 && (i === 1 || i === 2)) continue;
-        for (const offset of [0, 0.29]) {
-          trim(
-            'sun',
-            Array.from({ length: 11 }, (_, j) => {
-              const t = j / 10;
-              return thread(
-                a + t * 0.347,
-                5.94 + offset + 0.872 * sin(PI * t),
-                0.0006 + 0.0029 * sin(PI * t),
-              );
-            }),
-            [0, 1, 0],
-            chest,
-            6,
-          );
-        }
-      }
-    }
     // Three winds embroidered beside the clasp.
     for (let i = 0; i < 3; i++) {
       const a = -0.765 + i * 0.213;
@@ -1571,7 +1423,7 @@ function fit(g, f, headStart) {
     n.z = mix(n.z, 0.98, 0.84 * factor);
     n.normalize();
   }
-  for (const [a, ...linked] of [...g.wristSeams, ...g.neckSeams, ...g.jawSeams]) {
+  for (const [a, ...linked] of [...g.wristSeams, ...g.neckSeams, ...g.jawSeams, ...g.weaveSeams]) {
     for (const k of linked) g.normals[a].add(g.normals[k]);
     for (const k of linked) g.normals[k].copy(g.normals[a]);
   }

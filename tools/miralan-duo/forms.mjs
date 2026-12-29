@@ -235,6 +235,7 @@ export class Form {
     const locks =
       /^(HairUp|HairBase|Fringe|Locks)$/.test(this.parts[this.region]) &&
       /^(hair|lock|shine|plum|cherry|berry)$/.test(c);
+    const transport = locks || /^(Face|Ears|Ruff|Crown|BrushTail|TwinPlumes)$/.test(this.parts[this.region]);
     const centers = path.map(point),
       ref = point(axis);
     // Transport the broad axis through tight bends. A projection of the
@@ -243,14 +244,14 @@ export class Form {
     const frames = centers.map((p, i) => {
       const d = new V().subVectors(centers[min(i + 1, path.length - 1)], centers[max(i - 1, 0)]).normalize();
       const w = ref.clone().addScaledVector(d, -ref.dot(d));
-      if (locks && previous) {
+      if (transport && previous) {
         const carry = previous.clone().addScaledVector(d, -previous.dot(d)).normalize();
         const confidence = w.lengthSq();
         if (w.dot(carry) < 0) w.negate();
         w.copy(carry.lerp(w.clone().normalize(), 0.6 * confidence));
       }
       if (w.lengthSq() < 0.00001) w.crossVectors(d, new V(0, 1, 0));
-      if (locks) previous = w;
+      if (transport) previous = w;
       w.normalize();
       return [w, new V().crossVectors(w, d)];
     });
@@ -324,46 +325,40 @@ export class Form {
     );
   }
   flower(b, x, y, z, r, yaw = 0, paint = 'coral') {
-    const pos = (u, v, d) => [x + u * cos(yaw) + d * sin(yaw), y + v, z - u * sin(yaw) + d * cos(yaw)];
+    // A pin with five folded petals. The lobed rims roll back around
+    // a shorter centre vein, so it also reads as a blossom in profile.
+    const pos = (u, v, d) => [
+      x + r * (u * cos(yaw) + d * sin(yaw)),
+      y + r * v,
+      z + r * (d * cos(yaw) - u * sin(yaw)),
+    ];
+    const sections = [
+      [0.04, 0.08, 0.064, -0.045], [0.24, 0.15, 0.083, 0.018],
+      [0.46, 0.264, 0.09, 0.062], [0.654, 0.356, 0.071, 0.067],
+      [0.827, 0.359, 0.054, 0.081], [0.977, 0.293, 0.045, 0.139],
+      [1.051, 0.161, 0.031, 0.175], [1.064, 0.024, 0.014, 0.185],
+    ];
     for (let i = 0; i < 5; i++) {
       const a = (i * tau) / 5 + 0.24;
-      this.ball(
-        paint,
-        b,
-        ...pos(0.56 * r * sin(a), 0.56 * r * cos(a), 0),
-        0.365 * r,
-        0.54 * r,
-        0.21 * r,
-        -a,
-        9,
-        5,
-        yaw,
+      const rotate = (u, v, d) => pos(v * sin(a) + u * cos(a), v * cos(a) - u * sin(a), d);
+      this.surface('petal', () =>
+        this.skin(paint, b, sections.length, 14, (j, t) => {
+          const [h, w, depth, cup] = sections[j];
+          const k = sin(t);
+          const crease = 0.056 * h * (abs(k) + 0.48 * k * k);
+          const flex = (0.043 * sin(3 * a) + 0.122 * k) * h;
+          const cleft = 0.099 * Math.exp(-((k / 0.314) ** 2)) * clamp((h - 0.85) / 0.18);
+          return [
+            ...rotate(w * k + 0.058 * h * h, h - cleft, cup + crease + flex + depth * cos(t)),
+            clamp(h * 0.915), k * 0.5 + 0.5,
+          ];
+        }),
       );
-      this.ball(
-        'sun',
-        b,
-        ...pos(0.345 * r * sin(a), 0.345 * r * cos(a), r * 0.18),
-        0.054 * r,
-        0.175 * r,
-        0.05 * r,
-        -a,
-        6,
-        4,
-        yaw,
-      );
+      this.ball('gold', b, ...rotate(0.007, 0.325, 0.15), r * 0.037, r * 0.149, r * 0.034, -a, 7, 4, yaw);
+      this.ball('cream', b, ...rotate(0.007, 0.463, 0.162), r * 0.057, r * 0.059, r * 0.047, 0, 7, 4, yaw);
     }
-    this.ball('gold', b, ...pos(0, 0, 0.2 * r), r * 0.28, r * 0.28, r * 0.18, 0, 9, 5, yaw);
-    this.ball(
-      'white',
-      b,
-      ...pos(-0.05 * r, 0.07 * r, 0.345 * r),
-      r * 0.099,
-      r * 0.099,
-      r * 0.08,
-      0,
-      7,
-      4,
-      yaw,
-    );
+    this.ball('bronze', b, ...pos(0, 0, 0.106), r * 0.244, r * 0.244, r * 0.144, 0, 12, 6, yaw);
+    this.ball('gold', b, ...pos(0, 0, 0.154), r * 0.213, r * 0.213, r * 0.171, 0, 12, 6, yaw);
+    this.ball('white', b, ...pos(-0.055, 0.07, 0.304), r * 0.085, r * 0.085, r * 0.063, 0, 7, 4, yaw);
   }
 }

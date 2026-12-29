@@ -13,12 +13,12 @@ it('switches each tree once across each detail band, including after a teleport 
   const root = new THREE.Group();
   const trees = new WildTrees(root);
   const pos = new THREE.Vector3();
-  const release = trees.add({ ...chunk, trees: [tree, { ...tree, x: 200 }] }, pos);
+  const release = trees.add({ ...chunk, trees: [tree, { ...tree, x: 170 }] }, pos);
   const count = (name: string) =>
     root.children
       .filter((m) => m.name === name && m.visible)
       .reduce((sum, m) => sum + (m as THREE.InstancedMesh).count, 0);
-  // near (leaf sprays), far, remote (beyond 120 m, give or take 6)
+  // near (leaf sprays), far, remote (beyond 95 m, give or take 6)
   const check = (x: number, near: number, remote: number) => {
     trees.update(pos.set(x, 0, 0));
     expect(count('tree-sprays')).toBe(near);
@@ -26,16 +26,20 @@ it('switches each tree once across each detail band, including after a teleport 
     expect(count('distant-trees')).toBe(2 - near - remote);
   };
   check(0, 1, 1);
-  check(35, 1, 1);
-  check(45, 0, 1);
-  check(35, 0, 1);
-  check(29, 1, 1);
-  check(78, 0, 1);
-  check(90, 0, 0);
-  check(130, 0, 1);
-  check(118, 0, 1);
-  check(110, 0, 0);
-  check(200, 1, 1);
+  // Step onto each boundary, then approach it from the opposite side.
+  check(30, 1, 1);
+  check(30.1, 1, 1); // the batch refreshes only after two metres of travel
+  check(32, 0, 1);
+  check(27, 0, 1);
+  check(24, 1, 1);
+  check(61, 0, 1);
+  check(81, 0, 1);
+  check(83, 0, 0);
+  check(101, 0, 1);
+  check(89, 0, 1);
+  check(87, 0, 0);
+  check(170, 1, 1);
+  check(0, 1, 1);
   release();
   expect(root.children).toHaveLength(0);
   trees.dispose();

@@ -139,6 +139,8 @@ export class PlayerSystem implements System, PlayerApi {
     this.walkArms = new WalkArms(ctx.renderer.camera);
   }
 
+  get walkingRadius(): number { return this.body.halfW; }
+
   get position(): THREE.Vector3 {
     return this.body.pos;
   }
@@ -836,7 +838,10 @@ export class PlayerSystem implements System, PlayerApi {
     // The aim origin follows the stair-smoothed view, so each shot still matches
     // the crosshair. The collision body stays on the real tread throughout.
     this.eye.copy(this.body.pos).add(this.restEyeOffset);
-    this.eye.y += P.eyeHeight * standing + this.stepOffset - this.swimBlend * 0.74;
+    // Blend towards an eye above the resting waterline. The physics capsule can
+    // still be on the bed for a few frames, well below its floating position.
+    const submergedBy = Math.max(0, WATER_LEVEL - P.swimBodyDepth - this.body.pos.y);
+    this.eye.y += P.eyeHeight * standing + this.stepOffset + this.swimBlend * (submergedBy - 0.74);
     const ink = localInk.get(this.ctx);
     if (ink?.view && this.ctx.combat.infected) {
       // Swimming already places the eye just above the surface. Fade out the

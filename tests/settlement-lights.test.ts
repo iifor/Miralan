@@ -20,6 +20,8 @@ it('hangs one reusable light per door and a pair at each gatehouse, in local coo
   root.add(street, gate);
   const m = new THREE.Matrix4();
   const pos = new THREE.Vector3();
+  gate.getMatrixAt(0, m);
+  expect(pos.setFromMatrixScale(m).y).toBeCloseTo(1.75);
   town.buildings.forEach((house, i) => {
     street.getMatrixAt(i, m);
     pos.setFromMatrixPosition(m);
@@ -28,6 +30,7 @@ it('hangs one reusable light per door and a pair at each gatehouse, in local coo
     expect(forward).toBeGreaterThan(0.5);
     expect(forward).toBeLessThan(0.9);
     expect(pos.y - house.base).toBeCloseTo(2.78);
+    expect(pos.setFromMatrixScale(m).y).toBeCloseTo(0.75);
   });
   const sun = street.geometry;
   const matrices = street.instanceMatrix.array.slice();
@@ -37,6 +40,10 @@ it('hangs one reusable light per door and a pair at each gatehouse, in local coo
   expect(gate.geometry).toBe(lotus);
   let disposed = 0;
   for (const geometry of [sun, lotus]) {
+    // Both factions reuse these transforms. Neither the tassels nor the
+    // lotus tip should sweep through the normal following camera at a door.
+    geometry.computeBoundingBox();
+    expect(2.78 + geometry.boundingBox!.min.y * 0.75).toBeGreaterThan(2.1);
     expect(geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true);
     expect(geometry.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
     expect(geometry.getAttribute('aSurface').array.every(x => x === ALWAYS_COLOR)).toBe(true);

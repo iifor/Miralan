@@ -70,10 +70,12 @@ export class WakeField {
           if (dot(delta, delta) > (radius + 0.65) * (radius + 0.65)) continue;
           float distort = sin(3.4*delta.x + 1.5*delta.y) * cos(2.6*delta.y + float(i));
           float edge = length(delta) - radius + 0.067 * distort;
-          float width = 0.13 + 0.044 * age;
+          float width = 0.10 + 0.032 * age;
           vec3 wave = vec3(edge, edge + 0.32, edge - 0.13) / width;
           vec3 band = exp(-wave * wave);
-          float fade = wake.w * smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.22, 2.4, age));
+          // A spreading ring carries less energy per metre of circumference.
+          float fade = wake.w * smoothstep(0.0, 0.14, age) * (1.0 - smoothstep(0.22, 2.4, age))
+                     * inversesqrt(1.0 + radius * 2.4);
           fade *= mix(0.32, 1.0, smoothstep(-0.65, 0.55, distort));
           bands += vec2(band.x + band.y * 0.45, band.z) * fade;
         }
@@ -83,7 +85,7 @@ export class WakeField {
         vec2 rel = p - uBow.xy;
         float elapsed = uTime - uBow.z;
         if (elapsed < ${TRAIL_LIFE} && dot(rel, rel) < 144.0 && uBow.w > 0.0) {
-          float fleck = sin(p.x*13.5 + uTime*2.1) * cos(p.y*9.6 - uTime*3.3);
+          float fleck = sin(rel.x*11.5 + uTime*2.1) * cos(rel.y*9.6 - uTime*3.3);
           for (int i=0; i<${TRAIL_COUNT}; ++i) {
             vec4 stamp = uTrail[i];
             float age = uTime - stamp.z;
@@ -93,12 +95,13 @@ export class WakeField {
             if (dot(offset,offset) > 5.0) continue;
             float along = dot(offset, flow.xy);
             float side = abs(dot(offset, vec2(-flow.y, flow.x)));
-            float width = 0.31 + age * (0.46 + stamp.w * 0.34);
-            vec2 q = vec2(along / 0.48, (side - width + fleck * 0.065) / (0.13 + age * 0.07));
-            float weight = stamp.w * (1.0 - smoothstep(0.04, ${TRAIL_LIFE}, age));
+            float width = 0.28 + age * (0.29 + stamp.w * 0.17);
+            float curl = sin(7.8*offset.x + 2.2*age) * cos(9.6*offset.y - 3.1*age);
+            vec2 q = vec2(along / 0.42, (side - width + curl * 0.084) / (0.105 + age * 0.04));
+            float weight = stamp.w * (1.0 - smoothstep(0.0, ${TRAIL_LIFE}, age)) * (0.85 + 0.15 * curl);
             float crest = exp(-dot(q,q));
             float churn = exp(-along*along*4.0 - side*side*13.0) * (0.48 + fleck * 0.24);
-            foam = max(foam, weight * (crest + churn));
+            foam = max(foam, weight * (0.82 * crest + churn));
           }
           // Upstream, a raised bow wave wraps the chest and parts on both sides.
           if (elapsed < 0.32 && dot(rel,rel) < 2.25) {
@@ -109,9 +112,9 @@ export class WakeField {
             float power = uBow.w * (0.47 + 0.64 * uHeading.z) * (1.0 - smoothstep(0.08,0.32,elapsed));
             float bow = exp(-edge*edge*51.0) * smoothstep(-0.62,0.14,fwd) * power;
             foam = max(foam, bow);
-            bands.y += exp(-pow(abs(edge - 0.17)*7.0,2.0)) * power * smoothstep(-0.45,0.12,fwd);
+            bands.y += exp(-pow(abs(edge - 0.17)*7.0,2.0)) * 0.48 * power * smoothstep(-0.45,0.12,fwd);
           }
-          foam *= 0.78 + 0.22 * fleck;
+          foam *= 0.90;
         }
         gl_FragColor = vec4(min(vec2(1.0), bands), min(1.0, foam), 1.0);
       }

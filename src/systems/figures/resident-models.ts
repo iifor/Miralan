@@ -387,6 +387,7 @@ function packedFile(key: ResidentModel, progress?: (event: ProgressEvent) => voi
     request = sharedGltfLoader
       .loadAsync(`${import.meta.env.BASE_URL}models/${key.startsWith('miralan/') ? key : `quaternius/${key}`}.glb`, progress)
       .then(async source => {
+        source.scene.userData.residentRig = key;
         if (!key.startsWith('animated/') || key === 'animated/BaseCharacter') return source;
         const donor = await packedFile('animated/BaseCharacter');
         return withVillageMotions(source, donor);

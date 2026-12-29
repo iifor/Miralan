@@ -141,7 +141,7 @@ export class CityScene implements GameScene {
         if (++added % 128 === 0) yield;
       }
     }
-    const local = built ? null : yield* buildCitySteps(layout, this.physics, true);
+    const local = built ? null : yield* buildCitySteps(layout, this.physics, true, ctx.wilderness.heightAt);
     yield;
     // a district at a time, so what is out of view (or out of the sun's shadow square) is not
     // drawn; its houses as shells once the district is far off
@@ -211,6 +211,14 @@ export class CityScene implements GameScene {
 
   get startupCharactersReady(): boolean {
     return this.ready && (!this.residents || this.residents.startupReady);
+  }
+
+  listener(reach = 3.6,friend?:{id:string;face:number}) {
+    return this.residents?.listener(reach,friend);
+  }
+
+  doorstep(friend:{id:string;face:number}) {
+    return this.residents?.doorstep(friend);
   }
 
   updateResidents(dt: number): void {

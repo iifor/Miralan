@@ -8,7 +8,7 @@ import { isGrandHubCity } from '@/world/planet/continent-gates';
 
 // The hook is the local origin. A round festival lantern and a pointed lotus
 // remain recognisable by silhouette even in fog or without colour.
-function lantern(minglan: boolean): THREE.BufferGeometry {
+export function buildLantern(minglan: boolean): GeometryBuilder {
   const g = new GeometryBuilder();
   const add = (part: THREE.BufferGeometry, key: ColorKey, lit = false, pose = new THREE.Matrix4()) => {
     g.mesh(part, pose, color(key) + (lit ? LANTERN_BASE + 0.25 : 0), ALWAYS_COLOR);
@@ -38,13 +38,13 @@ function lantern(minglan: boolean): THREE.BufferGeometry {
     add(new THREE.OctahedronGeometry().scale(0.044, 0.075, 0.044), 'sky', true,
       new THREE.Matrix4().makeTranslation(0, -0.82, 0));
   }
-  return g.build();
+  return g;
 }
 
 /** One instanced draw per visible street. Control changes reuse positions and the city material. */
 export class SettlementLights {
-  private readonly sun = lantern(true);
-  private readonly lotus = lantern(false);
+  private readonly sun = buildLantern(true).build();
+  private readonly lotus = buildLantern(false).build();
   private readonly batches: THREE.InstancedMesh[] = [];
 
   constructor(private readonly material: THREE.Material, private minglan: boolean) {}
@@ -59,6 +59,7 @@ export class SettlementLights {
   street(houses: readonly Building[], origin: { x: number; z: number }): THREE.InstancedMesh {
     const mesh = this.batch(houses.length);
     const pose = new THREE.Matrix4();
+    const houseScale = new THREE.Vector3().setScalar(0.75);
     houses.forEach((house, i) => {
       const style = BUILDINGS[house.template]!.key;
       const depth = house.hd + (style === 'barn' ? 0.54 : 0.86);
@@ -68,6 +69,9 @@ export class SettlementLights {
         house.x - origin.x + c * side + s * depth, house.base + 2.78,
         house.z - origin.z - s * side + c * depth,
       );
+      // Domestic lanterns hang from a much lower beam than the gate pair.
+      // Keep the hook fixed and the tassels above the over-shoulder camera.
+      pose.scale(houseScale);
       mesh.setMatrixAt(i, pose);
     });
     return mesh;

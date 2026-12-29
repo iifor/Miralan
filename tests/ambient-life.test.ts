@@ -48,7 +48,7 @@ describe('wilderness life', () => {
   });
 
   it('flaps both wings and clears the rising slope for a full ridge patrol', async () => {
-    const bytes = Uint8Array.from(readFileSync('public/models/wild/flying/Dragon.glb'));
+    const bytes = Uint8Array.from(readFileSync('public/models/fauna/ridgeDragon.glb'));
     const dragon = await sharedGltfLoader.parseAsync(bytes.buffer, '');
     const h = headless(), root = new THREE.Group();
     const world = createWilderness(173);
@@ -67,10 +67,18 @@ describe('wilderness life', () => {
       const initial = new Map<string, THREE.Quaternion>(), flapping = new Set<string>();
       const vertex = new THREE.Vector3();
       let clearance = Infinity, minX = Infinity, maxX = -Infinity;
+      const facing = new THREE.Vector3(), previous = new THREE.Vector3(), travel = new THREE.Vector3();
+      let worstAlignment = 1;
       h.run(12, dt => {
         life.update(dt, loaded);
         const model = root.children[0];
         if (!model) return;
+        if (minX < Infinity) {
+          facing.set(0, 0, 1).applyQuaternion(model.quaternion);
+          travel.subVectors(model.position, previous).normalize();
+          worstAlignment = Math.min(worstAlignment, facing.dot(travel));
+        }
+        previous.copy(model.position);
         minX = Math.min(minX, model.position.x);
         maxX = Math.max(maxX, model.position.x);
         model.updateMatrixWorld(true);
@@ -87,7 +95,9 @@ describe('wilderness life', () => {
           }
         });
       }, 0.1);
+      expect(asset).toHaveBeenCalledWith('fauna/ridgeDragon');
       expect(flapping.size).toBe(2);
+      expect(worstAlignment).toBeGreaterThan(.99);
       expect(maxX - minX).toBeGreaterThan(11);
       expect(Number.isFinite(clearance)).toBe(true);
       expect(clearance).toBeGreaterThan(0);
@@ -96,7 +106,7 @@ describe('wilderness life', () => {
       asset.mockRestore();
       wild.mockRestore();
     }
-  });
+  }, 20000);
 
   it('lowers the chicken beak to peck and returns it to its idle pose', async () => {
     const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Chicken.glb'));
@@ -126,7 +136,7 @@ describe('wilderness life', () => {
     material.dispose();
   });
   it('keeps a foraging bee above the surface when its flower borders deep water', async () => {
-    const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Bee.glb'));
+    const bytes = Uint8Array.from(readFileSync('public/models/fauna/bee.glb'));
     const bee = await sharedGltfLoader.parseAsync(bytes.buffer, '');
     const h = headless(), root = new THREE.Group();
     const weather = { freshSnow: 0 };
@@ -158,7 +168,7 @@ describe('wilderness life', () => {
   });
 
   it('keeps a flock in Xuanmo territory even when a Minglan visitor stays away', async () => {
-    const bytes = Uint8Array.from(readFileSync('public/models/wild/cute/Chicken.glb'));
+    const bytes = Uint8Array.from(readFileSync('public/models/fauna/chick.glb'));
     const chicken = await sharedGltfLoader.parseAsync(bytes.buffer, '');
     const h = headless(), root = new THREE.Group();
     const progress = vi.fn(() => 0);

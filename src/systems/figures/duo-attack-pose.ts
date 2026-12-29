@@ -35,7 +35,7 @@ export function duoAttackClips(clips: AnimationClip[]): AnimationClip[] {
       const out = track.clone();
       for (let i = 0; i < out.times.length; i++) {
         const t = out.times[i]! / clip.duration;
-        const w = 1 - ease(t, 0, 0.13) + ease(t, 0.72, 1);
+        const w = 1 - ease(t, 0, 0.057) + ease(t, 0.72, 1);
         if (w) q.fromArray(out.values, 4 * i).slerp(initial, w).toArray(out.values, 4 * i);
       }
       return out;
@@ -144,7 +144,11 @@ export class DuoAttackPose {
   private arc(left: Arm, right: Arm, focus: Vector3, gesture: number, carry: number, spread: number): void {
     left.upper.getWorldPosition(this.origin);
     this.frame.setFromRotationMatrix(this.basis.lookAt(focus, this.origin, vertical));
-    this.reach(left, gesture, -0.78, 0.39, 1.52);
+    // At a steep downward angle the sight frame's up axis points out
+    // from the body. Extend that shoulder to clear the front of the coat.
+    const verticalShot=ease(Math.atan2(this.origin.y-focus.y,
+      Math.hypot(focus.x-this.origin.x,focus.z-this.origin.z)),.941,1.48);
+    this.reach(left, gesture, -.78+.277*verticalShot, .39+.45*verticalShot, 1.52);
     left.hand.getWorldPosition(this.origin);
     this.frame.setFromRotationMatrix(this.basis.lookAt(focus, this.origin, vertical));
     this.rotation.copy(this.frame).multiply(openLeft);
@@ -186,8 +190,10 @@ export class DuoAttackPose {
     }
     if (assassin) {
       // A compact sideways anticipation, releasing into the original contact pose.
-      if (!follow) this.reach(right, gather, -0.31, heavy ? -0.58 : -0.34, heavy ? 0.66 : 0.93);
-      this.reach(left, gesture, 0.66 + 0.55 * carry, -0.72, -0.23 + (follow ? 0.84 : 1.48) * gather);
+      // Send the point outside the cheek, including the steep look-down
+      // pose. Do not fold the free wrist back over its own bracer.
+      if (!follow) this.reach(right, gather, -1.01, heavy ? -0.67 : -0.53, heavy ? 0.762 : 0.959);
+      this.reach(left, gesture, 0.89 + 0.44 * carry, -0.649, 0.303 + (follow ? 0.718 : 0.923) * gather);
       return;
     }
     if (mage) {
@@ -201,7 +207,7 @@ export class DuoAttackPose {
         left.hand.rotateX(-0.28 * gesture);
       }
     } else if (follow) {
-      this.reach(right, gather, -0.33, -0.39, 0.88);
+      this.reach(right, gather, -0.427, -0.298, 1.54);
       this.reach(right, 0.48 * carry, 0.09, -0.12, 1.78);
       this.reach(left, gesture, 0.22 - gather * 0.55, -0.43, 0.82 + 0.52 * gather);
     } else if (heavy) {

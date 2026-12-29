@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 
-// Each of four branch layouts has a strip of four species. Both the
-// depth pass and the colour pass read the same final UVs from the mesh.
-export const SPRAY_PROFILES = 4;
+// Each of four branch layouts has a strip of species.
+export const CEDAR_PROFILE = 4;
+export const SPRAY_PROFILES = CEDAR_PROFILE + 1;
 export function sprayU(tile: number, profile: number, across: number): number {
-  return (tile % 2 + (profile + 0.5 + 0.5 * across) / SPRAY_PROFILES) * 0.5;
+  // Inset half a texel so a packed float can't sample the neighbouring species.
+  return (tile % 2 + (profile + 0.5 + 0.5 * across * (255 / 256)) / SPRAY_PROFILES) * 0.5;
 }
 
 // Four hand-shaped fans. Coordinates run from the cut end of the twig
@@ -83,12 +84,50 @@ export function makeCrownSprays(): THREE.CanvasTexture {
     g.fill();
     g.restore();
   };
+  // A flat fan of evergreen branchlets. Paint the shadow side first,
+  // with narrow glints on the upward needles near the end of the shoot.
+  function needles(tile: number) {
+    const bend = (tile - 1.5) * 12;
+    const stroke = (x: number, y: number, ex: number, ey: number, width: number, tone: number) => {
+      g.strokeStyle = `rgb(255,${tone},0)`;
+      g.lineWidth = width;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(ex, ey);
+      g.stroke();
+    };
+    g.lineCap = 'round';
+    for (let i = 0; i < 12; i++) {
+      const t = i / 12;
+      const side = i % 2 === 0 ? -1 : 1;
+      const y = 239 - t * 171;
+      const x = 128 + t * bend;
+      stroke(x, y + 7, x + bend / 12, y - 16, 5 - 2 * t, 64);
+      const dx = side * (85 - 65 * t) * (0.85 + 0.27 * random());
+      const dy = -42 - 22 * random() + t * 19;
+      const tone = 77 + 38 * t + 41 * random();
+      stroke(x, y, x + dx, y + dy, 3.5, tone - 22);
+      for (let j = 0; j < 30; j++) {
+        const s = j / 30;
+        const tilt = j % 2 ? -0.55 : 0.55;
+        const reach = (11 + 14 * random()) * (1 - 0.38 * s);
+        const px = x + dx * s, py = y + dy * s;
+        stroke(px, py, px + side * reach * (0.59 + tilt), py - reach * (0.82 - tilt),
+          2.6 + random() * 2.7, tone + 48 * s + 24 * random());
+      }
+    }
+  }
   function paintFan(fan: (typeof fans)[number], tile: number) {
     g.save();
     g.translate(256 * ((tile % 2) * SPRAY_PROFILES + profile), tile < 2 ? 0 : 256);
     g.beginPath();
     g.rect(4, 4, 248, 248);
     g.clip();
+    if (profile === CEDAR_PROFILE) {
+      needles(tile);
+      g.restore();
+      return;
+    }
     for (const [x, y, angle, width] of fan) {
       const bend = (x - 128) * 0.26;
       g.strokeStyle = 'rgb(255,62,0)';

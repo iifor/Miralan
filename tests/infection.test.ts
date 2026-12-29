@@ -202,6 +202,9 @@ it('keeps a human human after a lethal monster hit and revives where they fell',
   h.run(10, (dt) => h.combat.update(dt));
   h.place(12, 0, 0);
   h.combat.damagePlayer(1000, undefined, { inkMonster: true });
+  // A rapid second defeat now waits for a single deliberate rise.
+  expect(h.combat.awaitingRise).toBe(true);
+  Object.assign(h.ctx.input, { consume: (action: string) => action === 'rise' });
   h.run(2, (dt) => h.combat.update(dt));
   expect(h.ctx.player.position.x).toBe(12);
   expect(h.combat.infected).toBe(false);
@@ -236,7 +239,11 @@ it('charges human death only once through respawn without stripping earned level
   expect(g.xp).toBe(375);
   expect(g.attrs.armor).toBe(3);
   h.combat.damagePlayer(999);
+  expect(h.combat.awaitingRise).toBe(true);
+  Object.assign(h.ctx.input, { consume: (action: string) => action === 'rise' });
   h.run(3, dt => h.combat.update(dt));
+  expect(h.combat.alive).toBe(true);
+  expect(g.xp).toBe(375);
   expect([levelOf(g.xp), g.attrs.armor, g.points]).toEqual([3, 3, 1]);
 });
 
@@ -244,9 +251,11 @@ it('loses ink evolution and half of earned stacks per death without erasing infe
   const h = headless();
   h.ctx.state.growth.xp = 700;
   h.ctx.state.infectedAt = { scene: { kind: 'wild' }, x: 2, y: 0, z: 3, kills: 8, infections: 6 };
+  Object.assign(h.ctx.input, { consume: (action: string) => action === 'rise' });
   for (const [level, stacks] of [[2, 3], [1, 1], [1, 0]] as const) {
     h.combat.damagePlayer(999);
     h.run(6, dt => h.combat.update(dt));
+    expect(h.combat.alive).toBe(true);
     const { infectedAt, growth } = deserializeWorld(serializeWorld(h.ctx.state));
     expect(inkLevel(infectedAt?.kills)).toBe(level);
     expect(inkStrength(infectedAt)).toBe(stacks);

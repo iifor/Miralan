@@ -36,6 +36,7 @@ import { SwimRig } from './player-swim';
 
 import { ResidentWork } from './resident-work';
 import { NativeOutfit } from './native-outfit';
+import { dressResident } from './resident-detail';
 import { duoFace } from './duo-face';
 import type { Look } from '@/content/characters';
 import type { ActivitySite } from '@/world/city/resident-routine';
@@ -109,7 +110,7 @@ export class ResidentFigure {
     const id = look.character;
     if (!this.outfit && (id === 'zhutang' || id === 'yanzhou')) {
       this.locomotion = new MotionBlend();
-      this.legs = new DuoLegs(this.model);
+      this.legs = new DuoLegs(this.model, this.clips.get('Idle'));
       // Cancel the authored arc at the parent of both torso and independent
       // foot targets. Physics owns the height, including during crossfades.
       const jump = this.clips.get('Jump');
@@ -142,6 +143,10 @@ export class ResidentFigure {
   private readonly clips: Map<string, THREE.AnimationClip>;
   private current?: THREE.AnimationAction;
   private footwork?: AttackFootwork;
+  private guardIdle?: THREE.AnimationAction;
+  // Free locomotion has several stride lengths. Keep its support foot when
+  // the distance-based combat walk takes over and when the arms recover.
+  private stepOffset = 0;
   private aim?: AttackAim;
   get attackAim() { return this.aim ??= new AttackAim(this.model); }
   private preview = false;
@@ -193,13 +198,12 @@ export class ResidentFigure {
     enableCharacterPaint(material);
     const dyes = identitySeed === undefined ? undefined : residentDyes(identitySeed);
     const model = clone(source.scene);
-    const face = duoFace(model);
+    const playerFace = duoFace(model);
     // The unarmed rogue rests both wrists below the weapon-carrying rigs.
     const handViewHeight = model.getObjectByName('Rogue_Body') ? -0.80 : -0.96;
     shareResidentSkeletons(model);
     root.add(model);
     root.userData.characterFigure = true;
-    useLocalSkinning(model, root);
     yield;
     // Exporters omit the dye attribute on entirely fixed parts, e.g. a wizard's
     // staff and face. Only infer a garment layout for models with no authored mask.
@@ -270,6 +274,8 @@ export class ResidentFigure {
       object.frustumCulled = false;
       yield;
     }
+    const face = playerFace ?? dressResident(model, meshes, material, identitySeed, dyes);
+    useLocalSkinning(model, root);
     const mixer = new THREE.AnimationMixer(model);
     const clips = new Map(source.animations.map((clip) => [clip.name, clip]));
     const idle = clips.get('Idle');
@@ -351,6 +357,10 @@ export class ResidentFigure {
     if (!this.clips.has(name)) return;
     const next = this.action(name);
     if (this.current === next) return;
+    if (this.guardIdle) {
+      this.locomotion!.include(this.guardIdle);
+      this.guardIdle = undefined;
+    }
     const previous = this.current?.getClip();
     if (this.locomotion) {
       // Give the arms a quarter stride to leave or return to the relaxed pose.
@@ -434,6 +444,7 @@ export class ResidentFigure {
       this.current.paused = true;
     }
     this.mixer.update(dt);
+    this.face?.(dt, clip);
     if (striking && this.current) this.current.paused = false;
     this.root.rotation.z = 0;
     if (doGround) this.groundFeet();
@@ -506,40 +517,66 @@ export class ResidentFigure {
     this.swimRig?.stow(active);
     return this.swimRig;
   }
-  poseAttack(name: string, phase: number, steps?: GroundSteps, time?: number): THREE.AnimationClip | undefined {
+  poseAttack(name: string, phase: number, steps?: GroundSteps, time?: number, stroke?: number): THREE.AnimationClip | undefined {
     const dt = time === undefined || this.lastTime === undefined ? 1 / 60 : THREE.MathUtils.clamp(time - this.lastTime, 0, 0.1);
     this.lastTime = time;
     this.locomotion?.clear();
     this.face?.(dt, name);
+    this.aim?.reset();
     this.resetGaze();
     this.resetGrounding();
-    this.aim?.reset();
     const clip = this.clips.get(name);
     if (!clip) return;
     this.preview = true;
+    // Use the gameplay clock for entry and recovery, independent of the
+    // accelerated source clip. The contact, charge and release stay exact.
+    const guard = stroke === undefined || !this.locomotion ? 1 :
+      THREE.MathUtils.clamp(Math.min(stroke / 0.23, (1 - stroke) / 0.3), 0, 1);
+    const weight = THREE.MathUtils.smoothstep(guard, 0, 1);
     if (steps?.moving) {
       const gaitName = this.motions.walk.clip;
       const gait = this.clips.get(gaitName);
       if (gait) {
         this.footwork ??= new AttackFootwork(this.mixer);
-        this.footwork.sample(clip, phase, gait, steps);
+        this.guardIdle = undefined;
+        this.footwork.sample(clip, phase, gait, steps, weight,
+          THREE.MathUtils.euclideanModulo(steps.phase + this.stepOffset, 1));
+        if (weight < 1) this.turnHead(0, 0, 0, 1 - weight);
         this.current = undefined;
         return clip;
       }
     }
     this.footwork?.stop();
+    this.stepOffset = 0;
     const action = this.action(name);
+    const idle = weight < 1 && this.clips.has('Idle') && name !== 'Idle' ? this.action('Idle') : undefined;
+    const clock = idle?.time ?? 0;
     if (this.current !== action) {
       this.mixer.stopAllAction();
-      action.reset().setEffectiveWeight(1).play();
+      this.guardIdle = undefined;
+      action.reset().play();
       this.current = action;
     }
+    if (idle) {
+      if (!this.guardIdle) this.guardIdle = idle.reset().play();
+      idle.time = (clock + dt) % idle.getClip().duration;
+      idle.setEffectiveWeight(1 - weight);
+    } else if (this.guardIdle) {
+      this.guardIdle.stop();
+      this.guardIdle = undefined;
+    }
+    action.setEffectiveWeight(idle ? weight : 1);
     action.time = Math.min(0.9999, Math.max(0, phase)) * action.getClip().duration;
     this.mixer.update(0);
+    if (idle) {
+      this.legs?.guard(guard, weight);
+      this.turnHead(0, 0, 0, 1 - weight);
+    }
     return clip;
   }
 
   poseAt(names: readonly string[], time: number, stance?: PlayerPose, verticalSpeed = 0, groundSpeed = stance?.groundSpeed): void {
+    this.aim?.reset();
     this.resetGaze();
     this.resetGrounding();
     this.preview = true; // Keep one-shot actions at their final pose until gameplay changes state.
@@ -555,7 +592,7 @@ export class ResidentFigure {
       const sprint = name === 'Run' && this.clips.has('Sprint') ? this.action('Sprint') : undefined;
       this.locomotion.ground(
         this.current, dt, stance?.backpedal ? -speed : speed, this.walkCycleMetres, sprint,
-        leavingSplitGait ? stance?.groundSteps?.phase : undefined,
+        leavingSplitGait ? THREE.MathUtils.euclideanModulo(stance.groundSteps!.phase + this.stepOffset, 1) : undefined,
       );
     } else this.locomotion?.advance(dt);
     if (resting && this.current) {
@@ -575,6 +612,8 @@ export class ResidentFigure {
       this.current.time = this.airbornePhase * this.current.getClip().duration;
     }
     this.mixer.update(dt);
+    this.stepOffset = this.current && stance?.groundSteps?.moving && (name === 'Walk' || name === 'Run')
+      ? this.current.time / this.current.getClip().duration - stance.groundSteps.phase : 0;
     if (!resting && this.locomotion?.blendingLegs) this.legs?.align();
     this.face?.(dt, name ?? '');
     if (name === 'Death') this.groundFall();
@@ -641,6 +680,7 @@ export class ResidentFigure {
       this.play(this.motions[motion]?.clip ?? this.motions.idle.clip);
     }
     this.mixer.update(dt);
+    this.face?.(dt, this.current?.getClip().name ?? '');
     this.applyGaze(dt, lookAt);
     if (doGround) this.groundFeet();
   }
@@ -697,7 +737,7 @@ export class ResidentFigure {
     this.turnHead(dt, yaw, pitch);
   }
 
-  private turnHead(dt: number, yaw: number, pitch: number): void {
+  private turnHead(dt: number, yaw: number, pitch: number, weight = 1): void {
     if (!this.head?.parent) return;
     const bodyYaw = this.root.rotation.y;
     const ease = 1 - Math.exp(-9 * dt);
@@ -707,8 +747,8 @@ export class ResidentFigure {
     this.headBase.copy(this.head.quaternion);
     this.head.parent.getWorldQuaternion(this.parentRotation);
     this.right.set(Math.cos(bodyYaw), 0, -Math.sin(bodyYaw));
-    this.gazeRotation.setFromAxisAngle(this.up, this.gazeYaw);
-    this.pitchRotation.setFromAxisAngle(this.right, -this.gazePitch);
+    this.gazeRotation.setFromAxisAngle(this.up, this.gazeYaw * weight);
+    this.pitchRotation.setFromAxisAngle(this.right, -this.gazePitch * weight);
     this.gazeRotation.multiply(this.pitchRotation);
     // Convert a world-space adjustment into the bone parent's axes (rigs differ).
     this.pitchRotation

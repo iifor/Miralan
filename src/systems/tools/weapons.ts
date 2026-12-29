@@ -207,22 +207,13 @@ export class WeaponSlot implements Tool {
     this.equipped = true;
     this.sync();
     this.show();
-    this.ctx.events.emit('toast', {
-      text: '左键攻击 · 右键蓄力瞄准或上箭 · Q/R 切换灵器 · G 技能',
-      seconds: 5,
-      once: 'weapon-use',
-    });
     const h = this.current;
-    if (h)
-      this.ctx.events.emit('toast', {
-        text: `G ${h.def.skill.name}：${h.def.skill.help}`,
-        seconds: 5,
-        once: `skill:${h.def.key}`,
-      });
+    if (h) this.ctx.events.emit('weapon:held', { key: h.def.key });
   }
 
   onUnequip(): void {
     this.equipped = false;
+    this.ctx.events.emit('weapon:held', null);
     this.meleeSkillT = 0;
     for (const h of this.held.values()) h.view.visible = false;
     if (this.modelHands) this.modelHands.root.visible = false;
@@ -322,12 +313,7 @@ export class WeaponSlot implements Tool {
     this.show();
     const h = this.current;
     if (h) this.ctx.events.emit('equip', { key: h.def.key });
-    if (h)
-      this.ctx.events.emit('toast', {
-        text: `G ${h.def.skill.name}：${h.def.skill.help}`,
-        seconds: 5,
-        once: `skill:${h.def.key}`,
-      });
+    if (h) this.ctx.events.emit('weapon:held', { key: h.def.key });
   }
 
   /** Another player's attack in the arena, drawn as if it were fired here: the streak of a
@@ -659,7 +645,7 @@ export class WeaponSlot implements Tool {
     if (!h) return { lines: ['还没有武器'], progress: null };
     const def = h.def;
     const ammo = def.magazine ? ` ${h.mag} / ${def.magazine}` : '';
-    // what it is and what is left; how to use it is a lesson on first equip (see onEquip)
+    // The HUD teaches the controls once per weapon when it is drawn.
     const cooling = h.skillT > 0 ? `${def.skill.name} ${Math.ceil(h.skillT)} 秒` : '';
     const reloadWord = def.key === 'launcher' ? ' 装填中…' : ' 上箭中…';
     return {

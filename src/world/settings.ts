@@ -18,7 +18,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   sensitivity: 1,
-  fov: 78,
+  fov: 72,
   quality: 'high',
   volume: 0.8,
   music: 0.6,

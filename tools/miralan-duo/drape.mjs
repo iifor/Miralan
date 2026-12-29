@@ -213,6 +213,11 @@ export function drapePose(nodes, tracks, phases, f, attachFeet, clip) {
       );
       if (f && clip === 'Swim') {
         record('Comb' + lr, ...swimComb(s));
+      } else if (f && (clip === 'Idle' || clip === 'Hover')) {
+        // The bow sits to the rear of the temple. On a resting head keep
+        // the shoulder clear at the root and let the length hang with gravity.
+        const sway = Math.sin(2 * Math.PI * phases[j] - 0.74 + s * 0.18);
+        record('Comb' + lr, 0.128 - down.z * 0.58, 0, s * 0.078 + down.x * 0.56 + 0.025 * sway);
       } else if (f && clip === 'Walk') {
         // At walking speed the wrists are below the locks. Let the roots
         // follow head tilt and keep the existing wind animation at the tips.

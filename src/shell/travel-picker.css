@@ -10,6 +10,7 @@
   max-height: 82vh;
 }
 .travel-picker h2 { text-align: center; }
+.travel-picker input { accent-color: #145b58; }
 .travel-filters,
 .travel-picker footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .travel-filters input[type=search] {
@@ -36,19 +37,30 @@
   box-sizing: border-box;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  text-align: left;
+  gap: 12px;
   padding: 9px 10px;
   border: 1px solid var(--wood);
   border-radius: 5px;
   background: var(--paper);
   cursor: pointer;
 }
-.travel-option:has(:checked) {
+.menu-body label.travel-option[hidden] { display: none; }
+.menu-body label.travel-option:has(:checked) {
   background: #e4eee6;
   outline: 2px solid #145b58;
   outline-offset: -2px;
 }
-.travel-option:has(:disabled) { opacity: .75; cursor: default; }
-.travel-option small { display: block; color: var(--ink-soft); }
+.menu-body label.travel-option:has(:disabled) { opacity: .75; cursor: default; }
+.travel-option small { display: block; color: var(--ink-soft); margin-top: 3px; }
+.travel-option.outside small { color: #8b4627; }
 .travel-option-status { font-size: .82em; text-align: right; }
 .travel-picker .travel-selection { min-height: 1.4em; margin: 0; }
 .travel-picker footer button { flex: 1; }
+@media (max-height: 620px) {
+  #overlay .menu-body:has(.travel-picker) { padding: 14px 20px; }
+  .travel-picker { max-height: 88vh; gap: 8px; }
+  .travel-picker h2 { margin: 0; }
+  .menu-body label.travel-option { padding: 6px 10px; }
+}

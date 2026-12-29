@@ -1,5 +1,5 @@
 import type { Rig } from './player-rig';
-import { Mesh, Vector3, type Object3D } from 'three';
+import { MathUtils, Mesh, Vector3, type Object3D } from 'three';
 import { TUNING } from '@/content/tuning';
 import type { GameContext } from '@/game/types';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
@@ -26,6 +26,8 @@ export class SwimRig {
   private head?: Object3D;
   private raised = 0;
   private lastTime?: number;
+  private entryAt = 0;
+  private entryLift = 0;
   private drive = 0;
   private readonly hidden: Mesh[] = [];
 
@@ -53,19 +55,31 @@ export class SwimRig {
 
   align(root: Object3D, hipY: number, time: number, moving: boolean, stroke?: ReturnType<typeof strokeEmitter>): void {
     if (!this.head) return;
-    const surface = hipY + HIP_DEPTH;
+    // On the first stroke the collision body is still walking on the bed.
+    // Keep the neck clear while the walk blends into the crawl, independent of
+    // the slower buoyancy spring. A high impact can start directly at rest depth.
+    const predicted = hipY + HIP_DEPTH;
+    const surface = Math.max(WATER_LEVEL, predicted);
+    const neck = this.head.getWorldPosition(this.at).y;
+    if (this.lastTime === undefined) {
+      this.entryAt = time;
+      // The walking clip still measures from the feet, not the swim pivot.
+      const walkingNeck = neck - (TUNING.player.swimBodyDepth - HIP_DEPTH);
+      this.entryLift = Math.min(surface - predicted, Math.max(0, walkingNeck - surface - 0.025));
+    }
+    const lift = this.entryLift * (1 - MathUtils.smoothstep(time - this.entryAt, 0, 0.25));
     const dt = this.lastTime === undefined ? Infinity : Math.max(0, time - this.lastTime);
     this.lastTime = time;
     this.drive += (Number(moving) - this.drive) * -Math.expm1(-14 * dt);
     const idle = 0.055 + 0.027 * Math.sin(time * 3.5);
     const crawl = 0.015 + 0.016 * Math.sin(time * 10);
-    root.position.y += surface + idle + (crawl - idle) * this.drive - this.head.getWorldPosition(this.at).y;
+    root.position.y += surface + lift + idle + (crawl - idle) * this.drive - neck;
     if (!moving || !stroke) { this.raised = 0; return; }
     for (let i = 0; i < this.hands.length; i++) {
       const bit = 1 << i;
       const p = this.hands[i]!.getWorldPosition(this.at);
-      if (p.y > surface + 0.035) this.raised |= bit;
-      else if ((this.raised & bit) && p.y <= surface) {
+      if (p.y > WATER_LEVEL + 0.035) this.raised |= bit;
+      else if ((this.raised & bit) && p.y <= WATER_LEVEL) {
         this.raised &= ~bit;
         stroke(p.x, p.z);
       }

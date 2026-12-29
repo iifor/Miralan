@@ -6,7 +6,8 @@ import { sceneKey, type GameContext, type System } from '@/game/types';
 import type { SceneRef } from '@/world/state';
 import type { Chamber } from './chamber';
 import { isDeepWell, type RealmSite } from '@/world/wilderness/realm-sites';
-import { saveRealmProgress } from '@/shell/hints';
+import { knownRelics, loadRealmProgress, saveRealmProgress } from '@/shell/hints';
+import { knowsRealm } from '@/world/journey';
 import { GATE_REACH, RealmTrail } from './trail';
 
 export const REALMS = [
@@ -46,6 +47,7 @@ async function generateOffThread(variant: number, seed: number, signal: AbortSig
 type Visit = {
   variant: number;
   origin: THREE.Vector3;
+  mask: number;
   instance?: Chamber;
   ready: boolean;
 };
@@ -70,7 +72,9 @@ export class Dungeons implements System {
   private readonly buds: NodeListOf<HTMLElement>;
   private readonly map: HTMLCanvasElement;
   private readonly counter: HTMLElement;
+  private readonly change: HTMLElement;
   private lastMap = '';
+  guided = true;
   private previousHidden = false;
   private disposed = false;
 
@@ -105,7 +109,7 @@ export class Dungeons implements System {
           <div class="realm-name"><small>墨境</small><strong></strong></div>
           <div class="realm-track"><span></span><i></i><i></i><i></i><b></b></div>
         </div>
-        <div class="realm-back"><kbd>F</kbd> 返回入口</div>
+        <div class="realm-back"><span class="realm-choose"><kbd>Q</kbd> 换路　</span><kbd>H</kbd><span class="realm-guidance"></span>　<kbd>F</kbd> 返回入口</div>
         <aside class="realm-map"><canvas width="216" height="244" aria-label="墨境路线图"></canvas><div></div></aside>
         <div class="realm-tip" aria-live="polite"></div>
         <footer><kbd>WASD</kbd> 移动　 <kbd>Shift</kbd> 奔跑　 <kbd>空格</kbd> 跳跃　 <kbd>E</kbd> 交互</footer>
@@ -118,6 +122,7 @@ export class Dungeons implements System {
     this.heading = this.panel.querySelector('.realm-track b')!;
     this.map = this.panel.querySelector('.realm-map canvas')!;
     this.counter = this.panel.querySelector('.realm-map div')!;
+    this.change = this.panel.querySelector('.realm-choose')!;
     this.title = this.panel.querySelector('strong')!;
     hud.after(this.panel);
     this.trail = new RealmTrail(ctx, REALMS, hud);
@@ -334,6 +339,8 @@ export class Dungeons implements System {
     const { input, player } = this.ctx;
     const visit: Visit = {
       variant,
+      mask: knowsRealm(this.ctx.state, variant) ? 7
+        : knownRelics(loadRealmProgress(`${this.ctx.state.id}:${this.ctx.state.seed}`)[variant]),
       origin: player.position.clone(),
       ready: false,
     };
@@ -353,7 +360,11 @@ export class Dungeons implements System {
       const chamber = await this.preload(variant, seed);
       if (this.visit !== visit) return;
       visit.instance = chamber;
+      chamber.guided = this.guided;
       chamber.reset();
+      this.ctx.events.emit('realm:heard', { variant });
+      // Revisits keep their souvenirs. The three lamps still belong to this crossing.
+      chamber.echoes.forEach((e, i) => { if (visit.mask & (1 << i)) e.collect(-1); });
       this.lastMap = '';
       this.progress.value = 4;
       input.clear();
@@ -368,10 +379,18 @@ export class Dungeons implements System {
   }
 
   private describe(chamber: Chamber) {
-    this.drawMap(chamber);
-    const { goal, hint, heading, progress } = chamber;
+    if (this.panel.dataset.guide !== String(this.guided)) {
+      this.panel.dataset.guide = String(this.guided);
+      this.panel.querySelector('.realm-guidance')!.textContent = this.guided ? '收起引路' : '循光引路';
+    }
+    const hide=!this.guided || !chamber.canSwitch;
+    if (this.change.hidden!==hide)this.change.hidden=hide;
+    if (this.guided) this.drawMap(chamber);
+    const { hint, progress } = chamber;
+    const goal = this.guided ? chamber.goal : chamber.open ? '穿过归门' : '唤醒三盏境灯';
+    const heading = this.guided ? chamber.heading : '';
     if (this.heading.textContent !== heading) this.heading.textContent = heading;
-    if (this.objective.dataset.count !== String(progress)) {
+    if (this.objective.dataset.count !== String(progress) || this.objective.textContent !== goal) {
       this.objective.dataset.count = String(progress);
       this.objective.setAttribute('aria-label', goal + '，已点亮' + progress + '盏');
       this.buds.forEach((el, i) => el.classList.toggle('lit', chamber.lamps[i]!.lit));
@@ -390,6 +409,7 @@ export class Dungeons implements System {
       found,
       room.progress,
       room.destination,
+      room.sighted,
     ].join('/');
     if (key === this.lastMap) return;
     this.lastMap = key;
@@ -405,7 +425,7 @@ export class Dungeons implements System {
     g.save();
     g.lineWidth = 1.15;
     g.lineJoin = 'round';
-    g.strokeStyle = room.open ? '#91ffdc' : '#ffda87';
+    g.strokeStyle = room.destination>=3 ? '#ddadff' : room.open ? '#91ffdc' : '#ffda87';
     g.setLineDash([2.3, 1.35]);
     g.beginPath();
     g.moveTo(p.x, p.z);
@@ -424,7 +444,9 @@ export class Dungeons implements System {
         g.fillRect(tile.x - 3, tile.z - 1.1, 6, 2.2);
       }
     }
-    for (const e of room.echoes) {
+    for (const [i,e] of room.echoes.entries()) {
+      if (!e.found && !(room.sighted & (1 << i))) continue;
+      if (room.destination===i+3) dot(e.at.x, e.at.z, 4.8, '#deabff7e');
       g.save();
       g.translate(e.at.x, e.at.z);
       g.rotate(Math.PI / 4);
@@ -473,8 +495,16 @@ export class Dungeons implements System {
       return;
     }
     if (!v.ready || !v.instance) return;
+    if (input.pressed('dismissTrail')) this.guided = v.instance.guided = !this.guided;
+    if (input.pressed('prevWeapon')) v.instance.switchGoal();
     const result = v.instance.step(input, dt);
-    if (result === 'complete') this.leave('三灯齐明 · ' + REALMS[v.variant]!.name + ' 已通关', true);
+    const mask = v.instance.echoes.reduce((m, e, i) => e.found ? m | (1 << i) : m, 0);
+    if (mask !== v.mask) {
+      v.mask = mask;
+      saveRealmProgress(`${this.ctx.state.id}:${this.ctx.state.seed}`, v.variant, false, 0, mask);
+      this.ctx.events.emit('realm:memory', { variant: v.variant });
+    }
+    if (result === 'complete') this.leave(undefined, true);
     else if (result === 'return') this.leave('已返回入口');
     else this.describe(v.instance);
   }
@@ -494,15 +524,18 @@ export class Dungeons implements System {
     const found = v.instance?.echoes.filter((e) => e.found).length ?? 0;
     const worldKey = `${this.ctx.state.id}:${this.ctx.state.seed}`;
     if (complete || found > 0) {
-      const record = saveRealmProgress(worldKey, v.variant, complete, found);
+      const record = saveRealmProgress(worldKey, v.variant, complete, found, v.mask);
       let rewardText = '';
-      if (complete && record.relics >= 3 && (v.variant === 0 || v.variant === 1 || v.variant === 2)) {
+      if (complete && record.relics >= 3 && !knowsRealm(this.ctx.state, v.variant)
+        && (v.variant === 0 || v.variant === 1 || v.variant === 2)) {
         if (this.ctx.apply({ kind: 'claimRealm', variant: v.variant }).ok) {
           rewardText = ' · 属性点 +2 / 墨 +30';
+          text = '在村井边翻开「井中回声」，能留下一道水痕。　L 手记';
+          this.ctx.events.emit('realm:memory', { variant: v.variant });
         }
       }
       if (complete) {
-        const rewarded = this.ctx.state.growth.milestones.includes(`realm:${v.variant}:relics`);
+        const rewarded = knowsRealm(this.ctx.state, v.variant);
         const baseSub =
           found === 3
             ? '三灯齐明 · 残忆集齐'

@@ -277,11 +277,24 @@ function verifyPaws(scene, mesh, clips, label) {
       mixer.update(0);
       scene.updateMatrixWorld(true);
       for (const [k, samples] of feet.entries()) {
-        const phase = (t + (k < 2 ? 0 : run ? 0.41 : 0.735) + (k % 2 ? (run ? 0.138 : 0.5) : 0)) % 1;
-        if (name !== 'Idle' && phase >= (run ? 0.385 : 0.593)) continue;
+        // At a gallop the rear feet are gathered a quarter-cycle after
+        // the forefeet clear the ground. Check both flight and stance.
+        const phase = (t + (k < 2 ? 0 : run ? 0.246 : 0.735) + (k % 2 ? (run ? 0.138 : 0.5) : 0)) % 1;
+        const stance = run ? .385 : .593;
         let low = Infinity;
         for (const j of samples)
           low = Math.min(low, mesh.getVertexPosition(j, v).applyMatrix4(mesh.matrixWorld).y);
+        if (name !== 'Idle' && phase >= stance) {
+          assert(low > -.002, label+' '+name+' pad scuffed on return at '+t);
+          continue;
+        }
+        if (name !== 'Idle') {
+          const joint = (k<2?'Fore':'Hind')+(k%2?'L':'R')+'Paw';
+          const anchor = k<2 ? (run?.638:.597) : (run?-.749:-.709);
+          const z = anchor + (run?.955:.566) * (.5-phase/stance);
+          const observed = scene.getObjectByName(joint).getWorldPosition(v).z;
+          assert(Math.abs(observed-z)<.003,label+' '+name+' '+joint+' slip at '+t+': '+(observed-z));
+        }
         assert(low > -0.002 && low < 0.004, label + ' ' + name + ' pad ' + k + ' at ' + t + ' height ' + low);
         contacts++;
         peak = Math.max(peak, Math.abs(low));

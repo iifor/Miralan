@@ -180,7 +180,7 @@ float foamThreads(vec2 p, float age) {
  * of something seen in the water's mirror, and sunWeb, the web of light on a shallow bed. */
 export const mirrorGLSL = /* glsl */ `
 vec3 naturalWaterTint(float clear, float sediment) {
-  vec3 clean = mix(vec3(0.22, 0.52, 0.53), vec3(0.62, 0.86, 0.75), clear);
+  vec3 clean = mix(vec3(0.105, 0.42, 0.49), vec3(0.54, 0.84, 0.72), clear);
   vec3 ochre = mix(vec3(0.50, 0.49, 0.36), vec3(0.72, 0.65, 0.46), clear);
   return mix(clean, ochre, sediment * 0.54);
 }
@@ -188,7 +188,7 @@ vec3 naturalWaterTint(float clear, float sediment) {
 vec3 naturalWaterSky(vec3 sky) {
   float blueCast = smoothstep(0.0, 0.24, sky.b - sky.r);
   float gray = dot(sky, vec3(0.2126, 0.7152, 0.0722));
-  return mix(sky, vec3(gray) * vec3(0.90, 1.04, 0.99), blueCast * 0.5);
+  return mix(sky, vec3(gray) * vec3(0.90, 1.04, 0.99), blueCast * 0.27);
 }
 /** The loading picture's wash of grey teal, at the brightness the light and ripples gave it:
  * deep jade in the troughs, celadon across the open water, cream where it catches the sky. */
@@ -209,18 +209,31 @@ vec3 bankPaint(vec4 sampleData, vec3 at) {
   if (code >= ${MAX_COLORS}.0) code = mod(floor(code), ${MAX_COLORS}.0) + 0.9;
   int i = indexOf(code);
   vec3 pigment = seasonal(authored ? authoredAlbedo(sampleData) : uColors[i], uSeasonKind[i], at.xz);
-  float inSun = smoothstep(0.0, 0.15, g.r * 2.0 - 1.0);
+  // Mirror the broad penumbra used by the canopy in the main paint
+  // pass. A two-tone threshold makes the same tree neon in the river.
+  bool tree = abs(g.b) <= 1.0 && g.a < -2.5;
+  bool bank = tree || g.g < 0.0 || i == uGrass;
+  float turned = g.r * 2.0 - 1.0;
+  float inSun = bank ? smoothstep(-0.38, 0.56, turned) : smoothstep(-0.08, 0.29, turned);
   vec3 c = pigment * mix(uShade * vec3(0.8, 0.8, 0.95), uSunColor, inSun);
+  if (bank) {
+    float value = dot(c, vec3(0.27, 0.61, 0.12));
+    c = mix(c, value * vec3(0.83, 1.02, 1.07), 0.31);
+    c *= mix(vec3(0.76, 0.82, 0.93), vec3(1.04, 0.99, 0.92), inSun);
+  }
   return mix(domainWash(c), c, prop || g.g < 0.0 ? domainInfluence(at) * uDomainMix : domainOf(code));
 }
 /** The sun's light gathered by the ripples into a moving web on what lies under shallow water:
  * two webs sliding across each other, brightest where their threads cross. */
-float sunWeb(vec2 p) {
-  vec2 a = p * 3.1 + vec2(uTime * 0.21, uTime * 0.13);
-  vec2 b = p * 2.3 + vec2(-uTime * 0.17, uTime * 0.23) + 9.3;
-  float wa = 1.0 - smoothstep(0.0, 0.07, abs(vnoise(a + (vnoise(b * 0.7) - 0.5) * 0.8) - 0.5));
-  float wb = 1.0 - smoothstep(0.0, 0.07, abs(vnoise(b) - 0.5));
-  return max(wa, wb) * 0.6 + wa * wb * 0.9;
+float sunWeb(vec2 p, float footprint) {
+  // Align all three noise fields with waterCoord's wrap. Broaden and
+  // attenuate the thin filaments when viewing the bed at a shallow angle.
+  vec2 a = p * 3.125 + vec2(uTime * 0.21, uTime * 0.13);
+  vec2 b = p * 2.25 + vec2(-uTime * 0.17, uTime * 0.23) + 9.3;
+  float width = 0.062 + min(0.10, footprint * 1.2);
+  float wa = 1.0 - smoothstep(0.0, width, abs(vnoise(a + (vnoise(b * 0.75) - 0.5) * 0.8) - 0.5));
+  float wb = 1.0 - smoothstep(0.0, width, abs(vnoise(b) - 0.5));
+  return (max(wa, wb) * 0.6 + wa * wb * 0.9) * (0.062 / width);
 }`;
 
 export const wakeGLSL = /* glsl */ `
@@ -473,6 +486,13 @@ export const waterGLSL = /* glsl */ `
         rip += (ridge - 0.5) * 0.21 * detailRange;
       }
       vec3 wakes = (submerged || springPool) ? wakeAt(lrp) : vec3(0.0);
+      // Break a stamp into small crests in the water's coordinate system.
+      // The low-resolution field only carries energy and travel direction.
+      if (max(wakes.x, wakes.y) > 0.01) {
+        float broken = vnoise(wp * 6.625 - flow.xy * sin(0.6 * uTime) + 0.35 * uTime);
+        float fine = 1.0 - smoothstep(0.05, 0.17, pixel);
+        wakes.xy *= mix(0.72, 0.42 + 0.65 * smoothstep(0.24, 0.76, broken), fine);
+      }
       float treadAge = uTime - uTread.z;
       vec2 offsetTread = lrp - uTread.xy;
       if (submerged && eye.y > surfaceY && treadAge < 0.6 && dot(offsetTread, offsetTread) < 2.25) {
@@ -543,6 +563,7 @@ export const waterGLSL = /* glsl */ `
         float gone = 0.0;
         for (int k = 0; k < 10; k++) {
           if (uCheapPaint && k == 7) break;
+          float before = gone;
           gone += stride;
           stride *= uCheapPaint ? 1.86 : 1.72;
           vec3 clip = startClip + deltaClip * gone;
@@ -555,10 +576,32 @@ export const waterGLSL = /* glsl */ `
           if (d2 > clip.z - 0.05 || d2 < clip.z - (1.5 + 0.6 * gone)) continue;
           vec3 at2 = eye + (toSurface + rdir * gone) * (d2 / clip.z);
           if (at2.y < surfaceY + 0.05) continue;
+          // The long final strides can otherwise project a tree crown
+          // onto a solid horizontal strip. Bracket the first crossing
+          // and refine only a confirmed hit, leaving misses cheap.
+          if (!uCheapPaint) {
+            for (int j = 0; j < 2; j++) {
+              float guess = (d2 - startClip.z) / max(0.05, deltaClip.z);
+              float mid = clamp(guess, mix(before, gone, 0.23), mix(before, gone, 0.77));
+              vec3 probe = startClip + deltaClip * mid;
+              vec2 uv = probe.xy / probe.z * 0.5 + 0.5;
+              float rawProbe = textureLod(tDepth, uv, 0.0).x;
+              float depth = linDepth(rawProbe);
+              vec3 point = eye + (toSurface + rdir * mid) * (depth / probe.z);
+              if (depth > probe.z + 0.04 || depth < probe.z - (1.5 + 0.6 * mid) || point.y < surfaceY + 0.035) {
+                before = mid;
+              } else {
+                gone = mid;
+                at2 = point;
+                suv = uv;
+                d2 = depth;
+              }
+            }
+          }
           vec2 rim = min(suv, 1.0 - suv);
           bank = bankPaint(textureLod(tScene, suv, 0.0), at2);
           // paler with distance, like everything far off
-          bank = mix(bank, reflectedHaze, 1.0 - exp(-(d + gone) * 0.00065));
+          bank = mix(bank, reflectedHaze, 1.0 - exp(-(distanceToWater + gone) * 0.0026));
           bankWeight = smoothstep(0.0, 0.055, min(rim.x, rim.y)) * mirrorRange;
           break;
         }
@@ -566,7 +609,7 @@ export const waterGLSL = /* glsl */ `
       // Only misses and feathered edges need sky shading.
       vec3 reflected = bank;
       if (bankWeight < 1.0) {
-        vec3 skyLight = uCheapPaint ? mix(reflectedHaze, uZenith, smoothstep(0.0, 0.72, rdir.y)) : skyPaint(rdir, reflectedHaze);
+        vec3 skyLight = uCheapPaint ? mix(reflectedHaze, uZenith, smoothstep(0.0, 0.72, rdir.y)) : skyPaint(rdir, reflectedHaze, true);
         if (!uCheapPaint && rdir.y < 0.16 && seaward < 1.0) {
           vec4 hills = farRanges(rdir, reflectedHaze);
           skyLight = mix(skyLight, hills.rgb, hills.a * (1.0 - seaward) * (1.0 - 0.5 * uNight));
@@ -602,7 +645,7 @@ export const waterGLSL = /* glsl */ `
         water += vec3(0.56, 0.92, 0.94) * crestLight * 0.11 * (0.5 + 0.5 * lit) * (1.0 - uNight) * (1.0 - uOvercast);
         float sunFacing = max(0.0, dot(rdir, uSun));
         float glint = mix(pow(sunFacing, 120.0) * smoothstep(0.52, 0.75, rip),
-                          pow(sunFacing, 380.0) * 0.75, pond);
+                          pow(sunFacing, 380.0) * 0.21, pond);
         float silver = smoothstep(0.84, 0.99, capillary) * smoothstep(0.58, 0.78, rip) * gust * riverWaves;
         water += uSunColor * (glint * mix(0.42, 0.86, rapids) + silver * 0.42) * daylight * directSun;
         float rippleShade = clamp(dot(rainRipples.xy, vec2(0.09, -0.07)), -0.1, 0.1);
@@ -654,7 +697,37 @@ export const waterGLSL = /* glsl */ `
                         * (1.0 - smoothstep(0.24, 0.62, waterDepth + 0.14 * (bloom - 0.5)));
           water *= 1.0 + (0.34 * (bloom - 0.5) - 0.13 * settled * (1.0 - tide)) * (1.0 - 0.6 * bankWeight);
           float washed = daylight * (1.0 - 0.62 * bankWeight) * (1.0 - 0.35 * marine) * (1.0 - 0.6 * sediment);
-          water = mix(water, tealWash(water) * 1.07, washed * 0.80);
+          water = mix(water, tealWash(water) * 1.03, washed * 0.58);
+          // A low sun catches a long train of short, uneven facets. The
+          // reflection follows the light in azimuth and the actual water
+          // normal. The two capillary scales drift in world space.
+          float offAxis = abs(dot(rdir.xz, vec2(-vSunPhase.y, vSunPhase.x)));
+          float lane = (1.0 - smoothstep(0.005, 0.117, offAxis)) * smoothstep(0.89, 0.998, sunFacing);
+          lane *= (1.0 - smoothstep(0.34, 0.72, uSun.y)) * exposure * (1.0 - marine);
+          if (lane > 0.0 && pixel < 0.85) {
+            float fine = 1.0 - smoothstep(0.06, 0.23, pixel);
+            float patches = vnoise(wp * vec2(1.625, 0.875) + vec2(0.45, 0.28) * uTime + still);
+            float facets = vnoise(wp * vec2(6.0, 2.75) + vec2(1.15, -0.57) * uTime + patches * 1.2);
+            float crest = mix(patches, facets, 0.7 * fine) + 0.076 * capillary * fine;
+            float width = 0.075 + 0.27 * min(pixel, 0.6);
+            // Resolve gaps along each bright ridge, down to the projected
+            // footprint of a pixel. Leave a few glints outside the main path.
+            float chips = vnoise(wp * vec2(9.25, 7.625) + vec2(-0.61, 0.52) * uTime + 1.45 * facets);
+            float resolved = 1.0 - smoothstep(0.037, 0.155, pixel);
+            float flashAt = 0.76 - 0.22 * lane;
+            float fleck = smoothstep(flashAt - width, flashAt + width, crest + (chips - 0.5) * 0.29 * resolved);
+            fleck *= mix(0.82, smoothstep(0.19, 0.56, chips), resolved);
+            fleck += 0.63 * resolved * smoothstep(0.74, 0.94, chips) * smoothstep(0.26, 0.57, crest);
+            // Interrupt even the wider ridges with the dark troughs between
+            // neighbouring waves. Average them out before they become subpixel.
+            float gaps = vnoise(wp * vec2(2.25, 3.125) + vec2(-0.32, 0.24) * uTime + 0.57 * facets);
+            float facetsVisible = 1.0 - smoothstep(0.14, 0.38, pixel);
+            fleck *= mix(0.77, 0.08 + 1.14 * smoothstep(0.32, 0.67, gaps), facetsVisible);
+            float sun = daylight * directSun * (1.0 - smoothstep(0.12, 0.51, uNight));
+            float moon = smoothstep(0.92, 1.0, uNight) * (1.0 - uOvercast);
+            vec3 gleam = sun * vec3(1.0, 0.675, 0.32) + moon * vec3(0.28, 0.42, 0.53);
+            water += gleam * lane * (0.031 + 1.07 * fleck) * (1.0 - smoothstep(0.26, 0.85, pixel));
+          }
         }
         // A thin sheet still reads as water when seen from above, even over sand.
         float wash = bankRange * (1.0 - smoothstep(0.18, 0.45, abs(meanDepth)));
@@ -674,14 +747,20 @@ export const waterGLSL = /* glsl */ `
       opacity += (1.0 - opacity) * sediment * smoothstep(0.08, 0.85, waterDepth) * 0.19;
       // the sun's web of light on the bed, where the water is shallow enough to see it
       if (submerged && !fish) {
+        // Through clear shallows the red light fades first. Keep cloudy
+        // streams warm and avoid a second absorption pass on ocean water.
+        if (ground && eye.y > surfaceY) {
+          float path = min(2.5, waterDepth / max(0.40, -rd.y));
+          col *= exp(-vec3(0.48, 0.135, 0.065) * path * (1.0 - sediment) * (1.0 - marine) * sat);
+        }
         float shallow = smoothstep(0.03, 0.25, waterDepth) * (1.0 - smoothstep(0.7, 2.2, waterDepth));
         // (a close thing: from across the river the web is finer than a brush could draw)
         shallow *= (1.0 - smoothstep(7.0, 24.0, d)) * (1.0 - 0.45 * sediment);
         if (shallow > 0.0 && lit > 0.0 && uNight < 1.0)
-          col += col * uSunColor * sunWeb(lpos.xz) * shallow * lit * 0.48 * (1.0 - uNight) * (1.0 - uOvercast);
+          col += col * uSunColor * sunWeb(waterCoord(lpos.xz), pixel) * shallow * lit * 0.48 * (1.0 - uNight) * (1.0 - uOvercast);
       }
       if (!fish || eye.y > ${WATER_LEVEL})
-        water += (vec3(0.45, 0.58, 0.5) * wakes.x - vec3(0.12, 0.16, 0.15) * wakes.y) * mix(0.4, 1.0, lit);
+        water += (vec3(0.28, 0.36, 0.34) * wakes.x - vec3(0.09, 0.12, 0.11) * wakes.y) * mix(0.4, 1.0, lit);
       col = mix(col, mix(domainWash(water), water, sat), opacity);
       // At ankle depth the clear water lets almost all of the bed show
       // through. Keep a broken sunlit crest visible above that transparent layer.
@@ -690,7 +769,7 @@ export const waterGLSL = /* glsl */ `
         float coverage = springPool ? 1.0 : smoothstep(0.0, 0.055, waterDepth);
         float shoulder = smoothstep(0.09, 0.48, wakes.x - wakes.y * 0.41);
         float hollow = smoothstep(0.06, 0.43, wakes.y - 0.60 * wakes.x);
-        float clearBed = springPool ? 0.27 : mix(0.61, 0.22, opacity);
+        float clearBed = springPool ? 0.27 : mix(0.41, 0.13, opacity);
         contactRing = vec3(shoulder * coverage * clearBed * (0.70 + 0.30 * lit),
                            hollow * coverage * (springPool ? 0.055 : 0.16), sat);
       }
@@ -715,9 +794,11 @@ export const waterGLSL = /* glsl */ `
       }
       if (submerged && eye.y > surfaceY && wakes.z > 0.01) {
         float coverage = smoothstep(0.0, 0.09, waterDepth);
-        float lace = vnoise(lrp * 13.0 - flow.xy * sin(uTime) * 0.6 + uTime * 0.85);
-        float froth = smoothstep(0.06, 0.86, wakes.z + 0.32 * (lace - 0.5)) * coverage;
-        froth *= 0.3 + 0.48 * smoothstep(0.27, 0.65, lace);
+        float lace = vnoise(wp * 13.0 - flow.xy * sin(uTime) * 0.6 + uTime * 0.85);
+        float beads = vnoise(wp * 24.0 + lace * 1.6 - uTime * 0.38);
+        lace = mix(lace, beads, 0.48 * (1.0 - smoothstep(0.02, 0.06, pixel)));
+        float froth = smoothstep(0.045, 0.75, wakes.z + 0.44 * (lace - 0.5)) * coverage;
+        froth *= 0.17 + 0.66 * smoothstep(0.36, 0.73, lace);
         vec3 foam = vec3(0.82, 0.94, 0.93) * (0.72 + 0.28 * lit) * (1.0 - uNight * 0.53);
         col = mix(col, mix(domainWash(foam), foam, sat), froth);
       }

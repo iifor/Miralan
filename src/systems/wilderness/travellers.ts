@@ -242,6 +242,7 @@ export class WildTravellers {
           j,
           ctx.interactions.add({
             requiresHuman: true,
+            availableToObserver: true,
             get scene() {
               return sceneKey(ctx.scenes.active.ref);
             },

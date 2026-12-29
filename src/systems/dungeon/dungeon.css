@@ -217,6 +217,10 @@
   right: 3.2%;
   font-size: 14px;
   color: #ffefd7;
+  padding: 5px 9px 5px 19px;
+  margin: -5px -9px 0 0;
+  background: linear-gradient(90deg, transparent, #07151e9e 9% 96%, transparent);
+  text-shadow: 0 1px 3px #031322, 0 0 6px #08131d;
   gap: 9px;
   letter-spacing: 0.12em;
 }
@@ -289,6 +293,8 @@
   }
   .realm-back {
     font-size: 12px;
+    gap: 4px;
+    letter-spacing: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -313,6 +319,10 @@
   display: block;
   width: clamp(114px, 15vh, 172px);
   height: auto;
+}
+.realm[data-guide='false'] .realm-map,
+.realm[data-guide='false'] .realm-track b {
+  display: none;
 }
 .realm-map div {
   color: #dfcbff;

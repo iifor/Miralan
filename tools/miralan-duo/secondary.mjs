@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { hinge } from './silk-and-jade.mjs';
 
 // One local chain for every freely moving section. The first control lives in
 // bind-space axes even when the donor's parent frame is rotated.
@@ -29,6 +30,7 @@ export function bindSecondary(g, female) {
         [0.317, 3.146, -0.257],
         [0.298, 2.832, -0.35],
       ]);
+      chain('Drop', s, 'Head', [hinge]);
       chain('Pendant', s, 'Head', [[0.282, 3.504, 0.159]]);
       chain('Bow', s, 'Torso', [[0.013, 2.634, 0.284]]);
     }
@@ -36,12 +38,14 @@ export function bindSecondary(g, female) {
   if (!female) {
     chain('Crest', 0, 'Head', [[-0.075, 3.68, -0.091]]);
     chain('Silk', 0, 'Torso', [
-      [0.332, 2.783, -0.14],
-      [0.609, 2.639, -0.205],
+      [0.17, 2.83, -0.32],
+      [0.289, 2.761, -0.55],
+      [0.359, 2.49, -0.708],
     ]);
     chain('Streamer', 0, 'Torso', [
-      [0.33, 2.794, -0.155],
-      [0.615, 2.78, -0.333],
+      [0.054, 2.735, -0.332],
+      [0.074, 2.71, -0.534],
+      [0.169, 2.519, -0.608],
     ]);
   }
   chain('Skirt', 0, 'Hips', [[0, 1.85, 0]]);
@@ -99,11 +103,14 @@ export function bindSecondary(g, female) {
         if (!female) bind(i, 'Crest', 0, Math.hypot(x + 0.073, y - 3.68, z + 0.096) * 5.7 - 0.41);
         break;
       case 'Ornaments':
-        if (female && y > 3.197 && Math.abs(x) > 0.258) bind(i, 'Pendant', side, (3.494 - y) / 0.127);
+        if (g.drops?.has(i)) bind(i, 'Drop', side, (hinge[1] + 0.004 - y) / 0.018);
+        else if (female && y > 3.197 && Math.abs(x) > 0.258) bind(i, 'Pendant', side, (3.494 - y) / 0.127);
         break;
       case 'Mantle':
-        if (!female && z < -0.09 && x > 0.37)
-          bind(i, g.wash[i] === 'gold' ? 'Streamer' : 'Silk', 0, (x - 0.37) / 0.238);
+        if (g.tails?.has(i)) {
+          const [role, distance] = g.tails.get(i);
+          bind(i, role, 0, distance);
+        }
         if (female && g.wash[i] === 'jade') bind(i, 'Bow', side, (2.628 - y) / 0.172);
         break;
       case 'Coattails':

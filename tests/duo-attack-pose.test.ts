@@ -47,6 +47,28 @@ it.each(PLAYER_MODEL_ROSTER.human)('$name keeps the same footing and release tim
         actors.end();
         return palms();
       };
+      // Starting an attack used to move the lead boot by 28 cm in a single
+      // frame. Test the actual class clock and both sides of the transition.
+      const joints = [...feet, 'Head', 'Fist_L', 'Fist_R'].map(name => body.model.getObjectByName(name)!);
+      const capture = (p: Partial<PlayerPose>) => { sample(p); return joints.map(point); };
+      // Settle the preceding profession's interrupted clip before measuring idle.
+      sample({ t: -0.2 });
+      sample({ t: -0.1 });
+      sample({ t: 0 });
+      const beforeEntry = capture({ t: 0.1 });
+      const entry = capture({ t: 0.1, action: { kind: 'attack', t: 0 } });
+      for (let i = 0; i < joints.length; i++)
+        expect(beforeEntry[i]!.distanceTo(entry[i]!), profession + joints[i]!.name).toBeLessThan(0.002);
+      const duration = roleMove(key)!.interval;
+      let previousStep = entry;
+      for (let i = 1; i < duration * 60; i++) {
+        const frame = capture({ t: 0.1 + i / 60, action: { kind: 'attack', t: i / (60 * duration) } });
+        for (const foot of [0, 1]) expect(frame[foot]!.distanceTo(previousStep[foot]!)).toBeLessThan(0.125);
+        previousStep = frame;
+      }
+      const rest = capture({ t: 0.1 + duration });
+      for (let i = 0; i < joints.length; i++)
+        expect(rest[i]!.distanceTo(previousStep[i]!)).toBeLessThan(0.022);
       const charged = sample({ prep: { variant: 'heavy', fraction: 1 } });
       const start = sample({ action: { kind: 'attack', variant: 'heavy', t: 0 } });
       for (let i = 0; i < 2; i++) expect(charged[i]!.distanceTo(start[i]!)).toBeLessThan(1e-5);

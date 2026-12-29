@@ -7,6 +7,7 @@ dist/
 world-data/
 # Local renders, captures, profiling traces and other generated output.
 /artifacts/
+/output/playwright/
 # Quaternius courier model backups.
 art/models/quaternius/*.blend1
 # Local development worktrees, machine-specific launch paths and Python bytecode.

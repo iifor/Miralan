@@ -7,6 +7,7 @@ const frequencies = {
   Nape: 18,
   Lock: 12,
   Pendant: 15,
+  Drop: 22,
   Crest: 15,
   Silk: 14,
   Streamer: 17,
@@ -40,10 +41,15 @@ export function flow(spring, phase, step, clip, lateral, wet = 0, inertia = 0, p
       return [0.164 * lift, 0.192 * sideForce, -0.214 * flap + 0.14 * wet];
     case 'Lock':
       return [
-        0.113 * drag + 0.054 * flap - 0.026 * wet + (/Death/.test(clip) ? 0.108 : 0),
+        0.113 * drag + 0.047 * flap - 0.021 * wet + (/Death/.test(clip) ? 0.108 : 0)
+          - (/Idle|Hover|Walk/.test(clip) ? [0, 0.09, 0.177][l] : 0),
         0.022 * sideForce,
         0.069 * sideForce + 0.029 * s * flap,
       ];
+    case 'Drop': {
+      const beat = sin(step - 0.72 + 0.12 * s);
+      return [0.19 * pace * beat + 0.09 * drag, 0.041 * sweep, 0.119 * sideForce + 0.063 * s * pace * beat];
+    }
     case 'Pendant':
       return [-0.043 * abs(wind), 0.026 * flap, 0.217 * sideForce];
     case 'Bow':
@@ -55,11 +61,12 @@ export function flow(spring, phase, step, clip, lateral, wet = 0, inertia = 0, p
     case 'Silk':
     case 'Streamer': {
       const high = role === 'Streamer';
+      const flex = [0.08, 0.46, 1][l];
       const wave = flap + 0.41 * sin(2 * p + (high ? 1.45 : 0)) * abs(lateral) * strength;
       return [
-        0.12 * wave,
-        0.254 * drag - 0.169 * wind + 0.076 * wave + (water ? 0.64 / (1 + l) : 0),
-        0.23 * wave + 0.11 * (abs(wind) + pace) - (high ? 0.24 : 0.157) * wet,
+        flex * (0.282 * lift + 0.109 * wave + (water ? 0.24 : 0) - (/Idle|Hover|Walk/.test(clip) ? (high ? 0.116 : 0.191) : 0)),
+        flex * (0.13 * drag - 0.097 * wind + 0.065 * wave),
+        flex * (0.158 * wave + 0.186 * wind + 0.052 * pace - (high ? 0.063 : 0.046) * wet),
       ];
     }
     case 'Panel':
@@ -133,6 +140,8 @@ export function surface(kind) {
       return [0, 0.73, 0, 1];
     case 'spiritEye':
       return [0, 0.46, 0, 0.86];
+    case 'lashes':
+      return [0, 0.65, 0, 0.72];
     case 'liner':
       return [0, 0.65, 0, 0.68];
     case 'skin':
@@ -140,17 +149,28 @@ export function surface(kind) {
     case 'muscle':
     case 'portrait':
       return [0.109, 0.436, 0.58, 0.66];
+    case 'petal':
     case 'gilt':
     case 'anklet':
     case 'claw':
     case 'crystal':
     case 'lacquer':
+    case 'rhinarium':
       return [0.053, 0.21, 0.85, 0.57];
     case 'hair':
       return [0.421, 0.31, 0.98, 0.34];
     case 'paw':
     case 'pelt':
+    case 'spiritCoat':
     case 'plume':
+    case 'plumage':
+    case 'vane':
+    case 'cowl':
+    case 'mane':
+    case 'quill':
+    case 'down':
+    case 'auricle':
+    case 'innerEar':
     case 'ink':
     case 'muzzle':
       return [0.33, 0.328, 0.83, 0.3];
@@ -158,6 +178,8 @@ export function surface(kind) {
       return [0.431, 0.313, 0.75, 0.249];
     case 'silk':
     case 'sash':
+    case 'ribbon':
+    case 'breakers':
     case 'brocade':
       return [0.562, 0.414, 0.56, 0.128];
     default:

@@ -2,13 +2,14 @@
 // the other. Standing under it, E goes into the arena's own scene (arena-system.ts); coming out
 // again ends up back here.
 import * as THREE from 'three';
-import { color, LANTERN_BASE } from '@/content/palette';
+import { color } from '@/content/palette';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import type { GameContext } from '@/game/types';
 import { GATE_HALF, GATE_POST, gatePosts, type ArenaGateSite } from '@/world/city/arena-gate';
 import { roof, rounded, soffit } from './arena-build';
+import { buildLantern } from '../city/settlement-lights';
 
 /** The posts' height, and how far their feet reach down, for sloping squares. */
 const POST = 4.3;
@@ -17,6 +18,7 @@ const FOOT = 1.2;
 /** Local frame: x across the opening, +z towards the square. */
 export function buildArenaGate(): THREE.BufferGeometry {
   const g = new GeometryBuilder();
+  const lantern = buildLantern(true);
   const m = new THREE.Matrix4();
   const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, c: number): void =>
     g.meshSmooth(geo, m.makeTranslation(x, y, z), c, ALWAYS_COLOR);
@@ -31,9 +33,7 @@ export function buildArenaGate(): THREE.BufferGeometry {
       put(rounded(0.5, 0.08, 0.06), x, 1.24, face * 0.19, color('cream'));
     }
     // a lantern under the beam, inside each post
-    put(rounded(0.04, 0.3, 0.04), side * 1.3, 3.1, 0, color('charcoal'));
-    put(new THREE.SphereGeometry(0.21, 14, 10).scale(1, 1.15, 1), side * 1.3, 2.78, 0, LANTERN_BASE + color('orange') + 0.25);
-    put(rounded(0.18, 0.07, 0.18), side * 1.3, 3.02, 0, color('charcoal'));
+    g.append(lantern, m.makeTranslation(side * 1.3, 3.22, 0));
   }
   // two beams with a plaque between them
   put(rounded(GATE_HALF * 2 + 1.1, 0.26, 0.34), 0, 3.35, 0, color('brown'));

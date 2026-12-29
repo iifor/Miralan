@@ -12,6 +12,8 @@ export interface Part {
   readonly node: THREE.Object3D;
   readonly shape: Shape;
   readonly paint: string;
+  /** Midpoint offset in units of the stroke's depth, ending flush at both tips. */
+  readonly bow?: number;
 }
 
 export class RigBuilder {
@@ -52,6 +54,7 @@ export class RigBuilder {
     depth: number,
     paint: string,
     face: 'x' | 'y' | 'z' = 'z',
+    bend = 0,
   ): THREE.Object3D {
     const n = this.joint(parent, ...start);
     const axis = new THREE.Vector3(...end).sub(n.position);
@@ -64,7 +67,7 @@ export class RigBuilder {
     normal.crossVectors(across, axis);
     n.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, axis, normal));
     n.scale.set(width, length, depth);
-    this.parts.push({ node: n, shape: 'stroke', paint });
+    this.parts.push({ node: n, shape: 'stroke', paint, bow: bend / depth });
     return n;
   }
 
@@ -91,8 +94,15 @@ export class RigBuilder {
 
 // A single continuous profile from the shoulder of an ink drop to its pointed tip.
 const strokeProfile = [
-  [0, 0], [0.48, 0.038], [0.83, 0.125], [1, 0.26], [0.95, 0.415],
-  [0.73, 0.6], [0.41, 0.765], [0.13, 0.91], [0, 1],
+  [0, 0],
+  [0.48, 0.038],
+  [0.83, 0.125],
+  [1, 0.26],
+  [0.95, 0.415],
+  [0.73, 0.6],
+  [0.41, 0.765],
+  [0.13, 0.91],
+  [0, 1],
 ].map(([r, y]) => new THREE.Vector2(r, y));
 
 /** Highest point in the rig's own space. Include plumes even when they lie obliquely. */
@@ -101,12 +111,16 @@ export function rigTop(root: THREE.Object3D, parts: readonly Part[]): number {
   const inv = root.matrixWorld.clone().invert();
   const matrix = new THREE.Matrix4();
   let top = 0;
-  for (const { node, shape } of parts) {
+  for (const { node, shape, bow = 0 } of parts) {
     if (shape === 'limb') continue;
     const m = matrix.multiplyMatrices(inv, node.matrixWorld).elements;
     const radial = Math.hypot(m[1], m[9]);
     if (shape === 'blob') top = Math.max(top, m[13] + Math.hypot(radial, m[5]));
-    else for (const p of strokeProfile) top = Math.max(top, m[13] + m[5] * p.y + radial * p.x);
+    else
+      for (const p of strokeProfile) {
+        const offset = m[9] * bow * 4 * p.y * (1 - p.y);
+        top = Math.max(top, m[13] + m[5] * p.y + radial * p.x + offset);
+      }
   }
   return top;
 }
@@ -115,9 +129,14 @@ export function unitGeometry(shape: Shape, instanced = false): THREE.BufferGeome
   const g = new GeometryBuilder();
   const ink = color('ink');
   if (shape === 'blob')
-    g.meshSmooth(new THREE.SphereGeometry(1, instanced ? 12 : 16, instanced ? 8 : 12), new THREE.Matrix4(), ink, ALWAYS_COLOR);
+    g.meshSmooth(
+      new THREE.SphereGeometry(1, 16, instanced ? 10 : 12),
+      new THREE.Matrix4(),
+      ink,
+      ALWAYS_COLOR,
+    );
   else if (shape === 'stroke')
-    g.meshSmooth(new THREE.LatheGeometry(strokeProfile, 10), new THREE.Matrix4(), ink, ALWAYS_COLOR);
+    g.meshSmooth(new THREE.LatheGeometry(strokeProfile, 12), new THREE.Matrix4(), ink, ALWAYS_COLOR);
   else {
     // a soft tapered stroke hanging from its joint (y 0 to -1), rounded at both ends
     const profile = [
@@ -151,6 +170,7 @@ export class FigureRenderer {
 
   private make(shape: Shape, capacity: number, geometry = unitGeometry(shape, true)): THREE.InstancedMesh {
     const m = new THREE.InstancedMesh(geometry, this.material, capacity);
+    m.userData.characterFigure = true;
     m.frustumCulled = false;
     m.count = 0;
     // instance colours carry the palette index of each part
@@ -193,7 +213,10 @@ export class FigureRenderer {
       matrix.elements[13] -= m.position.y;
       matrix.elements[14] -= m.position.z;
       m.setMatrixAt(i, matrix);
-      m.setColorAt(i, this.c.setRGB(paint(part), surface?.(part) ?? 0, 0));
+      // G >= 32 identifies a bent stroke in the shared depth pass. Its B
+      // channel carries the same quadratic offset as the colour pass.
+      const bow = part.bow ?? 0;
+      m.setColorAt(i, this.c.setRGB(paint(part), (surface?.(part) ?? 0) + (bow ? 32 : 0), bow));
     }
   }
 

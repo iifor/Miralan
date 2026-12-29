@@ -18,6 +18,7 @@ import { npcBattles } from './npc-combat';
 const C = TUNING.combat;
 const F = C.feel;
 const DEATH_PAUSE = 1.2;
+const RAPID_DEFEAT = 30;
 
 export class CombatSystem implements System, CombatApi {
   readonly id = 'combat';
@@ -29,6 +30,17 @@ export class CombatSystem implements System, CombatApi {
   private wasObserving: boolean;
   private deadFor = 0;
   private readonly fellAt = new THREE.Vector3();
+  private fallenIn?: string;
+  private leaving = false;
+  private recentlyRaised = 0;
+  awaitingRise = false;
+  get retreat() {
+    const { scenes, net, arena } = this.ctx;
+    if (!this.fallenIn || this.byServer || net || arena?.inside || (this.alive && this.grace <= 0)) return;
+    const place = scenes.active.ref;
+    if (place.kind === 'city' && place.id === this.fallenIn)
+      return this.leaving ? 'chosen' as const : 'available' as const;
+  }
   shieldLeft = 0;
   private shieldT = 0;
   /** In the arena: health is the server's (see serverHealth). */
@@ -88,6 +100,9 @@ export class CombatSystem implements System, CombatApi {
   serverHealth(on: boolean): void {
     if (on === this.byServer) return;
     this.byServer = on;
+    this.awaitingRise = this.leaving = false;
+    this.fallenIn = undefined;
+    this.recentlyRaised = 0;
     this.appliedInkHealth = this.inkHealth;
     // in or out, full health and on their feet
     this.hp = this.maxHp;
@@ -300,13 +315,22 @@ export class CombatSystem implements System, CombatApi {
       melee,
       fall: opts.fall,
     });
-    if (this.hp <= 0) this.die(opts.fall, opts.inkMonster, opts.inkBlow);
+    if (this.hp <= 0) this.die(opts.fall, opts.inkMonster, opts.inkBlow, melee);
     return lost;
   }
 
-  private die(fall = false, inkMonster = false, inkBlow?: number): void {
+  private die(fall = false, inkMonster = false, inkBlow?: number, melee = false): void {
     this.alive = false;
     this.deadFor = 0;
+    const ref = this.ctx.scenes.active.ref;
+    const solo = !this.ctx.net && !this.ctx.arena?.inside && !this.ctx.dungeons?.active && ref.kind !== 'arena';
+    this.fallenIn = ref.kind === 'city' && solo ? ref.id : undefined;
+    const town = this.fallenIn && this.ctx.state.cities.get(this.fallenIn);
+    const hostile = !!town && (town.peaceful || town.completed) === this.infected;
+    // A hostile town or a quick repeat death costs exactly one defeat until the
+    // player chooses. A background tab must not spend the rest of a level.
+    this.awaitingRise = solo && (hostile || (!fall && (inkMonster || melee)) || this.recentlyRaised > 0);
+    this.leaving = false;
     const p = this.ctx.player.position;
     this.fellAt.copy(p);
     const before = this.ctx.state.inventory.ink;
@@ -341,6 +365,7 @@ export class CombatSystem implements System, CombatApi {
     this.hp = this.maxHp;
     this.alive = true;
     this.grace = C.respawnGrace;
+    this.recentlyRaised = RAPID_DEFEAT;
     this.sinceHurt = Infinity;
   }
 
@@ -350,10 +375,29 @@ export class CombatSystem implements System, CombatApi {
     this.syncTraveller();
     this.shieldT -= dt;
     if (this.shieldT <= 0) this.shieldLeft = 0;
+    this.recentlyRaised = Math.max(0, this.recentlyRaised - dt);
+    const input = this.ctx.input;
+    if (this.fallenIn) {
+      if (!this.retreat) this.fallenIn = undefined;
+      else if (!input.suspended && input.consume('withdraw')) {
+        this.leaving = true;
+        this.awaitingRise = false;
+      }
+    }
     if (!this.alive) {
       // in the arena the server says when to get up (rise)
       this.deadFor += dt;
-      if (this.deadFor >= DEATH_PAUSE && !this.byServer) this.respawn();
+      if (this.awaitingRise && !input.suspended && this.deadFor > dt && input.consume('rise')) this.awaitingRise = false;
+      if (this.deadFor >= DEATH_PAUSE && !this.byServer && !this.awaitingRise) this.respawn();
+      if (!this.alive) return;
+    }
+    // The ordinary death (losses and dropped ink) was already settled at the
+    // point of defeat. Leaving never extends grace, restores HP again or wins a fight.
+    if (this.leaving && this.retreat === 'chosen') {
+      this.fallenIn = undefined;
+      this.leaving = false;
+      this.ctx.scenes.enterWild();
+      this.ctx.events.emit('toast', { text: '已退到村门外。原来的路还记在手记里。', seconds: 3 });
       return;
     }
     this.sinceHurt += dt;

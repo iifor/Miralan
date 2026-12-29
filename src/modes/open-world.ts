@@ -13,6 +13,8 @@ import { worldRef } from '@/game/types';
 import { Hud } from '@/shell/hud';
 import { ObjectiveSystem } from '@/shell/objectives';
 import { CharacterPanel } from '@/shell/character-panel';
+import { JournalSystem } from '@/shell/journal/journal';
+import { JourneySigns } from '@/systems/journey-signs';
 import { AtmosphereSystem } from '@/systems/atmosphere/atmosphere';
 import { AudioSystem } from '@/systems/audio/audio-system';
 import { EffectsSystem } from '@/systems/effects/effects';
@@ -100,6 +102,8 @@ export async function startOpenWorld(opts: {
   spectate?: boolean;
   /** Includes external AI clients that can also accept local input. */
   aiPlayer?: boolean;
+  /** An opaque menu or independent portrait canvas owns the whole viewport. */
+  worldCovered?: () => boolean;
   onError: (e: unknown) => void;
   loading: LoadingProgress;
   onHeroReady: (source: GLTF | undefined) => void;
@@ -185,7 +189,9 @@ export async function startOpenWorld(opts: {
       for (const key of ctx.state.inventory.weapons.slice(weaponsBefore))
         ctx.events.emit('weapon:unlocked', { key });
       if (g.points > pointsBefore)
-        ctx.events.emit('growth:points', { gained: g.points - pointsBefore, total: g.points });
+        ctx.events.emit('growth:points', {
+          gained: g.points - pointsBefore, total: g.points, source: patch.kind === 'claimRealm' ? 'realm' : undefined,
+        });
     } else ctx.events.emit('patch:rejected', { patch, reason: result.reason });
     return result;
   };
@@ -215,8 +221,12 @@ export async function startOpenWorld(opts: {
   const inkDrop = new InkDropSystem(ctx);
   const save = new SaveSystem(ctx, opts.store);
   const clock = new ClockSystem(ctx);
-  const objectives = new ObjectiveSystem(ctx, scenes);
   const panel = new CharacterPanel(ctx, opts.hudRoot.parentElement ?? opts.hudRoot);
+  const journal: JournalSystem | undefined = opts.aiPlayer || opts.spectate ? undefined :
+    new JournalSystem(ctx, opts.kv ?? null, panel, opts.canvas, on => {
+      if (!opts.net) loop.setPaused(on);
+    });
+  const objectives = new ObjectiveSystem(ctx, scenes, journal?.field);
   const audio = new AudioSystem(ctx);
   const effects = new EffectsSystem(ctx);
   const atmosphere = new AtmosphereSystem(ctx);
@@ -294,6 +304,7 @@ export async function startOpenWorld(opts: {
     scenes,
     battles,
     { id: 'npc-outings', update: () => battles.paths.updateOutings() },
+    ...(journal ? [journal] : []),
     panel,
     new InfectionSystem(ctx, () => player.currentLook, true, () => inkModel),
     ...(remote ? [remote] : []),
@@ -303,6 +314,7 @@ export async function startOpenWorld(opts: {
     followView,
     inkDrop,
     objectives,
+    ...(journal ? [new JourneySigns(ctx, journal.field, objectives)] : []),
     hud,
     audio,
     effects,
@@ -361,7 +373,7 @@ export async function startOpenWorld(opts: {
   const local = ctx.dungeons;
   const instanceSystems = local && (net ? [net, local] : [local]);
   // In the arena the open world stands still: nothing of it may read coordinates that are not its.
-  const worldOnly = new Set(['npc-battles', 'npc-outings', 'ink-drop', 'objectives', 'save']);
+  const worldOnly = new Set(['npc-battles', 'npc-outings', 'ink-drop', 'journal', 'journey-signs', 'objectives', 'save']);
   const arenaSystems = systems.filter((s) => !worldOnly.has(s.id));
   const loop = new Loop(
     systems,
@@ -373,6 +385,10 @@ export async function startOpenWorld(opts: {
         local?.updateOverworld();
     },
     () => {
+      if (opts.worldCovered?.()) {
+        streaming.frame();
+        return;
+      }
       if (local?.active) {
         local.render();
         return;
