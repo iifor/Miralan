@@ -5,6 +5,7 @@
 import type { BuiltCity, CityCollider } from '@/game/types';
 import { packCityColliders, type PackedCityColliders } from './city-colliders';
 import { type CityLayout, townLayout } from '@/world/city/layout';
+import { travelAltar, type AltarSite } from '@/world/city/travel-altar';
 import { type Entrance, type Wilderness, createWilderness } from '@/world/wilderness/generator';
 import { type GeometryBuilder, type GeometryData, geometryData } from '@/engine/render/geometry-builder';
 import { buildAerialTown, buildCity } from './build-city';
@@ -37,7 +38,7 @@ const recent = new Map<string, { layout: CityLayout; area?: Neighbourhood }>();
 
 /** Layout is sent once, before geometry, and is not cloned again with the finished city. */
 export type CityResult =
-  | { readonly cityId: string; readonly name: string; readonly layout?: never; readonly built?: never }
+  | { readonly cityId: string; readonly name: string; readonly altar?: AltarSite | null; readonly layout?: never; readonly built?: never }
   | { readonly cityId: string; readonly aerial: GeometryData; readonly layout?: never; readonly built?: never }
   | { readonly cityId: string; readonly batch: number; readonly outings: Outing[]; readonly layout?: never; readonly built?: never }
   | { readonly cityId: string; readonly layout: CityLayout; readonly built?: never }
@@ -75,8 +76,8 @@ self.addEventListener('message', (event: MessageEvent<CityJob | OutingBatch>) =>
     wilderness = createWilderness(worldSeed, legacyTowns, terrainVersion, circumference);
   }
   if (event.data.nameOnly) {
-    const { name } = recent.get(town.cityId)?.layout ?? townLayout(town, wilderness);
-    (self as unknown as Worker).postMessage({ cityId: town.cityId, name } satisfies CityResult);
+    const l = recent.get(town.cityId)?.layout ?? townLayout(town, wilderness);
+    (self as unknown as Worker).postMessage({ cityId: town.cityId, name:l.name, altar:travelAltar(l) } satisfies CityResult);
     return;
   }
   if (event.data.aerial) {

@@ -1,7 +1,7 @@
 import type { TravelDestination } from '@/systems/scenes/scene-manager';
 import './travel-picker.css';
 
-const labels = { gate: '跨洲大传送阵', altar: '村镇祭坛', ink: '墨泉', mark: '墨迹标记', waypoint: '野外传送点' };
+const labels = { gate: '跨洲大传送阵', altar: '村镇祭坛', ink: '村镇墨池', mark: '墨迹标记', waypoint: '野外传送点' };
 const available = (d: TravelDestination) => !d.here && !d.lockedReason;
 const distance = (m: number) => m >= 1000 ? `${(m / 1000).toFixed(1)} 公里` : `${Math.round(m)} 米`;
 
@@ -35,6 +35,9 @@ export function mountTravelPicker(
   let options = destinations();
 
   const names = new Map<string, string>();
+  const measured = new Map<string, number>();
+  const howFar = (d:TravelDestination) => (d.approximate && !measured.has(d.id) ? '约 ' : '') +
+    distance(measured.get(d.id) ?? d.distance);
   const title = (d: TravelDestination) => names.get(d.id) ?? d.name;
   const empty = document.createElement('p');
   let rows: { d: TravelDestination; row: HTMLLabelElement; radio: HTMLInputElement; name: HTMLElement }[] = [];
@@ -43,7 +46,7 @@ export function mountTravelPicker(
     confirm.disabled = !selected;
     summary.textContent = !selected ? '请选择目的地' :
       selected.outside ? title(selected) + '有守卫。在城外渡灯落脚，灯边可换乘。' :
-      '前往 ' + title(selected) + ' · ' + distance(selected.distance);
+      '前往 ' + title(selected) + ' · 直线 ' + howFar(selected);
   }
 
   function filterRows(): void {
@@ -91,7 +94,7 @@ export function mountTravelPicker(
       place.append(name, details);
       const status = document.createElement('span');
       status.className = 'travel-option-status';
-      status.textContent = d.here ? '当前所在' : d.lockedReason ?? distance(d.distance);
+      status.textContent = d.here ? '当前所在' : d.lockedReason ?? howFar(d);
       row.append(radio, place, status);
       list.append(row);
       return { d, row, radio, name };
@@ -105,7 +108,7 @@ export function mountTravelPicker(
   function fillNames(attempt = 0): void {
     if (!list.isConnected) return;
     let changed = false, pending = false;
-    for (const { d, name } of rows) {
+    for (const { d, name, row } of rows) {
       if (!d.readName || names.has(d.id)) continue;
       const resolved = d.readName();
       if (!resolved) {
@@ -113,6 +116,11 @@ export function mountTravelPicker(
         break;
       }
       names.set(d.id, resolved);
+      const metres = d.readDistance?.();
+      if (metres !== undefined && available(d)) {
+        measured.set(d.id,metres);
+        row.querySelector('.travel-option-status')!.textContent=howFar(d);
+      }
       name.textContent = resolved;
       changed = true;
     }

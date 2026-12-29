@@ -41,7 +41,8 @@ export function bridgeEntry(l:CityLayout,index:number,height:Height,from:Point){
 /** A defeat need not carry someone across the town. Prefer the nearest
  * unobstructed approach. If every road ends in water use the original pier. */
 export function outsideGate(l:CityLayout,from:Point,height:Height,
-  open:(x:number,y:number,z:number)=>boolean) {
+  open:(x:number,y:number,z:number)=>boolean,
+  quiet?:(p: Point)=>boolean) {
   const exits=l.gates.map((g,i)=>{
     const {x,z}=gateMouth(l,i);
     return {x,z,main:g.main,dx:DX[g.dir]!,dz:DZ[g.dir]!,d:Math.hypot(from.x-x,from.z-z)};
@@ -50,9 +51,18 @@ export function outsideGate(l:CityLayout,from:Point,height:Height,
     const x=g.x-g.dx*span,z=g.z-g.dz*span;
     return {x,z,y:height(x,z),yaw:Math.atan2(-g.dx,-g.dz)};
   };
-  for(const g of exits) for(let span=10;span<=34;span+=2){
-    const q=point(g,span);
-    if(q.y>=WET && open(q.x,q.y,q.z))return q;
+  let nearest: ReturnType<typeof point>|undefined;
+  for(const g of exits){
+    for(let span=10;span<=(quiet?74:34);span+=span<34?2:5){
+      const q=point(g,span);
+      if(q.y<WET || !Number.isFinite(q.y))continue;
+      const safe=!quiet||quiet(q);
+      if(!safe && nearest)continue;
+      if(!open(q.x,q.y,q.z))continue;
+      if(safe)return q;
+      nearest??=q;
+    }
   }
-  return point(exits.find(g=>g.main)??exits[0]!,10);
+  // A busy but walkable road is still preferable to an obstructed pier.
+  return nearest??point(exits.find(g=>g.main)??exits[0]!,10);
 }

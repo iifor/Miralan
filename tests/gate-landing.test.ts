@@ -47,6 +47,11 @@ describe('a journey to a contested grand gate',()=>{
      const stop=atDesert.find(d=>d.id===small.cityId)!;
      expect(stop.name).not.toContain(small.cityId);
      expect(nameOf).not.toHaveBeenCalled();
+     expect(stop.approximate).toBe(true);
+     const x=small.x+19,z=small.z-21;
+     Object.assign(ctx.cities,{altarOf:()=>({x,z})});
+     expect(stop.readDistance?.()).toBeCloseTo(Math.hypot(19,21),1);
+     expect(manager.travelDestinations(id).find(d=>d.id===small.cityId)?.distance).toBeCloseTo(stop.readDistance!()!);
      expect(stop.readName?.()).toBe(layout.name);
      const action=manager.travelAction(id,'E');
      expect(action.label()).toContain('跨洲');

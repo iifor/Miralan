@@ -165,6 +165,8 @@ export interface CityApi {
   prefetch(entrance: Entrance): void;
   /** The city's name if known. Otherwise request a name without building town meshes. */
   nameOf(entrance: Entrance): string | null;
+  /** A cached landing point from a name lookup. This does not load a town. */
+  altarOf?(id: string): { readonly x: number; readonly z: number } | null | undefined;
   /** Whether the city's prebuilt geometry and colliders are waiting to be taken. */
   ready(id: string): boolean;
   /** Whether a worker is still preparing this city; normal streaming can wait for it. */

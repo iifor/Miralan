@@ -46,7 +46,8 @@ it('looks up one distant name at a time without evicting geometry or queuing beh
   expect(registry.nameOf(b)).toBeNull();
   expect(worker.postMessage).toHaveBeenCalledTimes(2);
   expect(worker.postMessage).toHaveBeenLastCalledWith(expect.objectContaining({ nameOnly: true, town: a }));
-  worker.result({ cityId: a.cityId, name: '梅溪镇' });
+  worker.result({ cityId: a.cityId, name: '梅溪镇', altar:{x:12,y:6,z:9,yaw:0} });
+  expect(registry.altarOf(a.cityId)).toMatchObject({x:12,z:9});
   expect(registry.nameOf(a)).toBe('梅溪镇');
   expect(registry.byId(a.cityId)).toBeUndefined();
   expect(registry.nameOf(b)).toBeNull();

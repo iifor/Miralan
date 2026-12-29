@@ -41,6 +41,9 @@ export interface TravelDestination {
   readonly continent: string;
   readonly kind: 'gate' | 'altar' | 'ink' | 'mark' | 'waypoint';
   readonly distance: number;
+  /** The unbuilt stop is still measured to its town, or its outdoor landing varies. */
+  readonly approximate?: boolean;
+  readonly readDistance?: () => number | undefined;
   readonly here: boolean;
   /** Non-empty when this destination cannot be reached from the player's current spot. */
   readonly lockedReason?: string;
@@ -403,7 +406,6 @@ export class SceneManager implements SceneApi, System {
     const listed = new Set<string>();
     // 1. Fixed Continent Grand Hub Cities (linked from game start; cross-continent jump requires a large city's gate).
     for (const gate of continentGatesOf(w)) {
-      const distance = distanceTo(gate);
       const here = gate.id === currentId;
       const visited = this.ctx.state.cities.has(gate.id);
       const sameContinent = gate.continent === myContinent;
@@ -412,6 +414,8 @@ export class SceneManager implements SceneApi, System {
           ? '需在大城传送阵跨洲'
           : undefined;
       const layout = this.ctx.cities.byId(gate.id);
+      const outside = opposingGate(this.ctx.state,gate.id);
+      const plinth = !outside && (layout ? travelAltar(layout) : this.ctx.cities.altarOf?.(gate.id));
       out.push({
         id: gate.id,
         name: layout ? `${gate.name} · ${layout.name}` : gate.name,
@@ -421,9 +425,10 @@ export class SceneManager implements SceneApi, System {
         } } : {}),
         continent: gate.continent,
         kind: 'gate',
-        distance,
+        distance: distanceTo(plinth || gate),
         here,
-        ...(opposingGate(this.ctx.state,gate.id) ? {outside:true as const}:{}),
+        ...(!plinth ? { approximate:true } : {}),
+        ...(outside ? {outside:true as const}:{}),
         ...(lockedReason ? { lockedReason } : {}),
       });
       listed.add(gate.id);
@@ -436,8 +441,10 @@ export class SceneManager implements SceneApi, System {
       const entrance = this.ctx.cities.entranceOf(id);
       if (!entrance) continue;
       const layout = this.ctx.cities.byId(id);
-      if (layout && !travelAltar(layout)) continue;
-      const delta = w.planet?.offset(p, entrance) ?? { x: entrance.x - p.x, z: entrance.z - p.z };
+      const plinth = layout ? travelAltar(layout) : this.ctx.cities.altarOf?.(id);
+      if (plinth === null) continue;
+      const target = plinth ?? entrance;
+      const delta = w.planet?.offset(p, target) ?? { x: target.x - p.x, z: target.z - p.z };
       const side = ['北','东北','东','东南','南','西南','西','西北'][(Math.round(Math.atan2(delta.x, -delta.z) * 4 / Math.PI) + 8) % 8]!;
       const name = layout?.name ?? side + '边的' + (entrance.chunks >= 4 ? '大城' : '村镇');
       const continent = w.planet?.region(entrance.x, entrance.z)?.name ?? '弥澜';
@@ -445,7 +452,12 @@ export class SceneManager implements SceneApi, System {
       out.push({
         id,
         name,
-        ...(!layout ? { readName: () => this.ctx.cities.nameOf(entrance) } : {}),
+        ...(!layout ? { readName: () => this.ctx.cities.nameOf(entrance),
+          approximate: !plinth,
+          readDistance: () => {
+            const point = this.ctx.cities.altarOf?.(id);
+            return point ? distanceTo(point) : undefined;
+          } } : {}),
         continent,
         kind: recovered ? 'altar' : 'ink',
         distance,
@@ -802,7 +814,8 @@ export class SceneManager implements SceneApi, System {
     this.ctx.events.emit('scene:entered', { ref: this.wild.ref, name: this.wild.name });
   }
 
-  /** Outside on the nearest clear approach, facing back into town. */
+  /** A retreat should leave room to turn around. Check the actual defenders
+   * and prowling creatures on the shared town/wilderness physics world. */
   private outsideOf(l: CityLayout): { pos: THREE.Vector3; yaw: number } {
     const { player, wilderness } = this.ctx;
     const r = player.walkingRadius ?? TUNING.player.halfWidth;
@@ -810,7 +823,8 @@ export class SceneManager implements SceneApi, System {
     const point = outsideGate(l, player.position, wilderness.heightAt, (x,y,z) =>
       !wilderness.townAt(x,z) && !physics.query(
         { x:x-r, y:y+.05, z:z-r }, { x:x+r, y:y+TUNING.player.height, z:z+r },
-      ).some(box => box.data.tag !== 'walk-surface'));
+      ).some(box => box.data.tag !== 'walk-surface'),
+      q=>openRoad(this.ctx,physics,q));
     return { pos: groundedArrival(physics, new THREE.Vector3(point.x, point.y, point.z)), yaw:point.yaw };
   }
 

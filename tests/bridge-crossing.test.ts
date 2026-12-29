@@ -62,3 +62,17 @@ it('can walk to the west gate of Wuyuan and back without jumping the bridge lip'
     }
   }
 });
+
+it('retreats past the patrol that ambushed the previous arrival outside Qingyuan',()=>{
+  const wild=createWilderness(84392,[],11,4_000_000);
+  const town=layoutCache(wild)('c-199_1875')!;
+  const patrol={x:-25294,z:239978};
+  const open=(x:number,_y:number,z:number)=>!wild.townAt(x,z);
+  const clear=(p:{x:number,z:number})=>Math.hypot(p.x-patrol.x,p.z-patrol.z)>=44;
+  const before=outsideGate(town,patrol,wild.heightAt,open);
+  expect(clear(before)).toBe(false);
+  const after=outsideGate(town,patrol,wild.heightAt,open,clear);
+  expect(clear(after)).toBe(true);
+  expect(wild.townAt(after.x,after.z)).toBeNull();
+  expect(outsideGate(town,patrol,wild.heightAt,open,()=>false)).toEqual(before);
+});
