@@ -287,6 +287,7 @@ export function springBank(p:Point,well:Point):Point|null{
 }
 export function chosenObjective(f:FieldNotes, s:Situation, fallback: Objective):Objective {
   const {book:b,focus} = f;
+  if(f.wind?.flight)return {text:f.wind.heading,target:null};
   const c=s.city;
   // A real threat or a dropped purse can interrupt a walk without erasing the player's pin.
   if ((s.drop?.ink && (focus==='auto' || distance(f.ctx.player.position,s.drop)<24)) || c?.escaping || (c?.threat?.count && !s.traveller && villageControl(c).owner===s.faction) ||

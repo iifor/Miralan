@@ -8,6 +8,7 @@ import { CONTINENTS } from './planet/geography';
 import type { Wilderness } from './wilderness/generator';
 import { ruinInCell, type Ruin } from './wilderness/ruins';
 import type { Point } from './objectives';
+import { readWinds, type WindBook } from './wind-line';
 
 export type Thread = 'tide' | 'light' | 'fish' | 'stone' | 'echo' | 'front' | 'spring';
 export type Focus = 'auto' | 'roam' | Thread;
@@ -58,7 +59,7 @@ export type Errand = Witness & {
   reply?: 'witness' | 'neighbour' | 'water';
   answeredBy?:string;
 };
-export interface Journal {
+export interface Journal extends WindBook {
   focus: Focus;
   rubbings: Rubbing[];
   well?: string;
@@ -97,7 +98,8 @@ function items(v: unknown): unknown[] { return Array.isArray(v) ? v : []; }
 export function readJournal(raw?: unknown): Journal {
   const r = record(raw);
   const focus = [...THREADS, 'auto', 'roam'].find(f => f === r.focus) as Focus | undefined;
-  const book: Journal = { focus: focus ?? 'auto', rubbings: [], solved: false, fish: [], stones: [], realms: [],entries:[],marks:[],springs:[] };
+  const book: Journal = { focus: focus ?? 'auto', rubbings: [], solved: false, fish: [], stones: [], realms: [],entries:[],marks:[],springs:[],
+    ...readWinds(r.winds,r.ribbon) };
   const stream=record(r.stream);
   if(focus==='spring' && (stream.as==='traveller'||stream.as==='ink'||stream.as==='villager')){
     book.stream={as:stream.as};

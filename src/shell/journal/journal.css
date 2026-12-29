@@ -272,3 +272,19 @@
 #hud .hud-hurt.dead ~ .hud-prompt.tj-prompt { background-color:var(--paper); }
 #hud.dusk .hud-hurt.dead ~ .hud-prompt.tj-prompt { background-color:#16302f; }
 #hud:has(.hud-hurt.dead) .tj-access { visibility:hidden; }
+.hud-prompt.tj-wind {
+  min-width: min(320px,60vw);
+  text-align: center;
+  padding-bottom: 23px;
+}
+.hud-prompt.tj-wind::after {
+  content: "";
+  position: absolute;
+  inset: auto 18px 10px;
+  height: 6px;
+  border-radius: 1px;
+  background:
+    linear-gradient(to right, transparent 23.5%, #fcf2d3 23.5% 24.5%, transparent 24.5% 77.5%, #fcf2d3 77.5% 78.5%, transparent 78.5%),
+    linear-gradient(to right, #a58859 24%, #34857b 24% 78%, #c45339 78%) left / var(--tj-pull,0%) 100% no-repeat,
+    linear-gradient(to right,#b8935e4d 24%,#3c837c63 24% 78%,#b1352769 78%);
+}

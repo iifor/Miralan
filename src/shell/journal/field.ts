@@ -25,6 +25,7 @@ import {
 } from '@/world/journey';
 import { loadRealmProgress, loadTravellerSights } from '../hints';
 import { SpringWalk } from './springs';
+import { WindWalk } from './wind';
 
 export function gatePoint(l: CityLayout, i: number) {
   const g = l.gates[i] ?? l.gates[0]!;
@@ -42,6 +43,7 @@ export class FieldNotes {
   readonly key: string;
   readonly book: Journal;
   readonly spring=new SpringWalk(this);
+  readonly wind=new WindWalk(this);
   // The next opening follows the discovery once. It never retargets the walk.
   fresh?: Thread;
   lastEcho?: number;
@@ -205,6 +207,11 @@ export class FieldNotes {
       this.lastEcho=variant;
       this.fresh='echo';
     }));
+    this.release.push(
+      ctx.events.on('player:hurt',()=>this.wind.stop(false)),
+      ctx.events.on('player:attack',()=>this.wind.stop(false)),
+      ctx.events.on('ink:attack',({remote})=>{if(!remote)this.wind.stop(false);}),
+    );
     this.release.push(ctx.events.on('gate:arrived',()=>{
       // A different grand gate is still a successful crossing. Never send
       // the player across hundreds of kilometres to the old approach.
@@ -214,6 +221,7 @@ export class FieldNotes {
       }
     }));
     this.release.push(ctx.events.on('scene:entered',({ref})=>{
+      this.wind.stop(false);
       const city=ref.kind==='city'?ref.id:undefined;
       if(this.heldMoment?.city!==city)this.heldMoment=undefined;
       let changed=false;
@@ -700,11 +708,18 @@ export class FieldNotes {
     }
     this.lastSchool=undefined;
     this.still=0;
+    const lamp=this.ctx.scenes.ferry;
+    if(lamp && this.standing() && this.ctx.player.position.distanceTo(lamp.pos)<=4)
+      return {label:'T · 看灯边的鱼鸢',do:()=>{
+        this.wind.reading=true;
+        this.open('fish');
+      }};
   }
 
   update(dt:number) {
     const { input,combat,player,scenes,interactions } = this.ctx;
     if (input.suspended || !combat.alive || player.flying || player.gliding || this.ctx.dungeons?.active || this.ctx.arena?.inside) {
+      this.wind.stop(false);
       this.prompt='';
       this.lastSchool=undefined;
       this.watching=undefined;
@@ -712,6 +727,14 @@ export class FieldNotes {
     }
     this.survey();
     this.spring.update();
+    if(this.wind.flight){
+      if(this.wind.update(dt)==='open'){
+        this.wind.reading=true;
+        this.open('fish');
+      }
+      this.prompt=this.wind.prompt;
+      return;
+    }
     this.sampleIn-=dt;
     if(this.sampleIn<=0)this.checkJourney();
     const press = input.pressed('talk');

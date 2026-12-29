@@ -511,7 +511,11 @@ export class Hud implements System {
       const talk = focused.talk?.label();
       if (talk) promptText = promptText ? `${promptText}\n${talk}` : talk;
     }
-    const aside = !arena && !focused?.talk?.label() && this.objectives.field?.prompt;
+    const flight = this.objectives.field?.wind?.flight;
+    if (flight) promptText = '';
+    const aside = !arena && (flight || !focused?.talk?.label()) && this.objectives.field?.prompt;
+    this.el.prompt.classList.toggle('tj-wind', !!flight && !flight.reel.flying);
+    if (flight) this.el.prompt.style.setProperty('--tj-pull', (flight.reel.draw * 100).toFixed(1) + '%');
     const { retreat, awaitingRise } = this.ctx.combat;
     this.el.prompt.classList.toggle('tj-prompt', !!awaitingRise || !!retreat || (!!aside && !promptText));
     if (aside) promptText = promptText ? `${promptText}\n${aside}` : aside;
