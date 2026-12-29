@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { Craft, tau } from './craft';
+import { castBell } from './bronze-bell';
 import type { Light } from './light';
 import type { Plan } from './routes';
 import type { Rng } from '@/world/math/rng';
@@ -202,46 +203,10 @@ export class Motion {
     chain.rod(0x57412d, [x, y, z], [x, 12, z], 0.065);
     chain.mount(this.rig, this.fx.stone);
     const bell = this.actor('bronze-bell', x, y, z, (o, t) => {
-      o.rotation.z = 0.22 * Math.sin(t * 1.64);
-      tongue.rotation.z = 0.41 * Math.sin(t * 1.64 - 0.8);
+      o.rotation.z = .081 * Math.sin(t * 1.64);
+      o.rotation.x = .033 * Math.sin(t * 1.21);
     });
-    const tongue = new T.Group();
-    bell.add(tongue);
-    const m = new Craft();
-    m.lathe(
-      0x987238,
-      0,
-      0,
-      0,
-      [
-        [1.14, -2.37],
-        [1.17, -2.26],
-        [0.87, -1.93],
-        [0.75, -0.67],
-        [0.47, -0.37],
-        [0.14, -0.32],
-        [0.1, 0],
-      ],
-      24,
-    );
-    for (const h of [-0.71, -1.92, -2.31]) {
-      const r = h < -2 ? 1.15 : h < -1 ? 0.89 : 0.76;
-      m.shape(new T.TorusGeometry(r, 0.056, 5, 32), 0xffcc73, 0, h, 0, Math.PI / 2);
-    }
-    for (let i = 0; i < 12; i++) {
-      const a = (i * tau) / 12;
-      m.shape(
-        new T.OctahedronGeometry(0.164).scale(1, 2.1, 1),
-        0xb0d3a8,
-        Math.sin(a) * 0.813,
-        -1.33,
-        Math.cos(a) * 0.813,
-      );
-    }
-    m.mount(bell, this.fx.stone);
-    m.rod(0x815223, [0, -1, 0], [0, -2.49, 0], 0.077);
-    m.shape(new T.SphereGeometry(0.21, 12, 8), 0xffb34c, 0, -2.6, 0);
-    m.mount(tongue, this.fx.stone);
+    castBell(bell,this.fx);
   }
   // Each turning plane carries a sun bead. Their rotation quickens as the
   // guardian lights are awakened.

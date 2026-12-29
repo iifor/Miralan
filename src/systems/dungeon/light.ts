@@ -1,4 +1,5 @@
 import { GroundLight } from './ground-light';
+import { REFLECTED_LAYER, WATER_TOP } from './observation';
 import { end } from './routes';
 import * as T from 'three';
 import { Rng } from '@/world/math/rng';
@@ -238,7 +239,7 @@ export class Light {
   constructor(
     readonly scene: T.Scene,
     variant: number,
-    camera: T.PerspectiveCamera,
+    readonly camera: T.PerspectiveCamera,
     noise?: Uint8Array,
   ) {
     this.noise = grain(noise);
@@ -306,7 +307,7 @@ export class Light {
       }),
     );
     this.water.rotation.x = -Math.PI / 2;
-    this.water.position.set(0, -0.48, -38);
+    this.water.position.set(0, WATER_TOP, -38);
     scene.add(sky, this.water);
     const pass = (fragmentShader: string) =>
       new T.Mesh(
@@ -444,6 +445,7 @@ export class Light {
     try {
       const c = this.reflected;
       c.copy(camera);
+      c.layers.enable(REFLECTED_LAYER);
       c.position.y = 2 * this.water.position.y - camera.position.y;
       c.rotation.set(-camera.rotation.x, camera.rotation.y, 0, 'YXZ');
       this.water.visible = false;

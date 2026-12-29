@@ -28,6 +28,12 @@ it('uses the SFX bus, damps repeated input and releases every listener', () => {
   expect(tone.mock.calls.length).toBe(hit.length + 2);
   events.emit('kite:line', { phase: 'draw', tension: 0.4 });
   events.emit('water:touch', { at });
+  for (const variant of [0, 1, 2]) {
+    const before = noise.mock.calls.length;
+    events.emit('realm:sight', { variant });
+    expect(noise.mock.calls.length).toBeGreaterThan(before);
+    expect(noise.mock.calls.slice(before).every(([o]) => !o.pos)).toBe(true);
+  }
   for (const [o] of [...noise.mock.calls, ...tone.mock.calls]) {
     expect(o.bus ?? 'sfx').toBe('sfx');
     expect(o.dur).toBeLessThan(2);
@@ -35,6 +41,7 @@ it('uses the SFX bus, damps repeated input and releases every listener', () => {
   }
   const before = noise.mock.calls.length;
   off.forEach((dispose) => dispose());
+  events.emit('realm:sight', { variant: 0 });
   events.emit('water:touch', { at });
   events.emit('kite:line', { phase: 'lift', tension: 1 });
   expect(noise.mock.calls).toHaveLength(before);

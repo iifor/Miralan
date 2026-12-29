@@ -13,6 +13,7 @@ export interface GameEvents {
   'kite:line': { readonly phase: 'draw' | 'lift' | 'gather'; readonly tension: number };
   'water:touch': { readonly at: Point3 };
   'realm:memory': { readonly variant: number };
+  'realm:sight': { readonly variant: number };
   'role:arc': { from: Point3; to: Point3 };
   'role:stroke': { variant?: import('@/content/role-combat').MoveVariant; model: import('@/content/role-combat').ModelKey; stage: 'ready' | 'charged' | 'release' | 'impact'; at: Point3; local?: boolean; muzzle?: Point3; missedField?: boolean; direction: Point3; end: Point3 };
   'monster:trail': { from: Point3; to: Point3; width: number; tint: number };

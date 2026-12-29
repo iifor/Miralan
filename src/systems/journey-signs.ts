@@ -20,6 +20,7 @@ import type { InkWell } from '@/world/wilderness/ink-wells';
 import { CityScene } from './city/city-scene';
 import { WildScene } from './wilderness/wild-scene';
 import { WindKite, Streamer } from './wind-kite';
+import { EchoWell } from './echo-well';
 import type { WindFlight } from '@/shell/journal/wind';
 
 const TAU = Math.PI*2;
@@ -326,6 +327,7 @@ export class JourneySigns implements System {
   private replyKind:FishKind='carp';
   private replyAspect=1;
   private nick=this.mesh('water-datum',waterline());
+  private memory: EchoWell;
   private seals=[0,1,2].map(i=>this.mesh('seal-'+i,wellSeal(i),this.nick));
   private reflection=this.mesh('lamp-reflection',glints());
   private base=this.mesh('rubbing',stone());
@@ -344,6 +346,7 @@ export class JourneySigns implements System {
   private altitude=0;
   private lastBearing=0;
   constructor(private ctx:GameContext,private notes:Notes,private guide:GuideState) {
+    this.memory=new EchoWell(this.nick,ctx);
     this.root.name='journey:signs';
     this.tail.position.x=-.35;
     this.fin.position.x=-.35;
@@ -371,6 +374,8 @@ export class JourneySigns implements System {
       this.nick.visible=true;
       const mark=this.notes.book.marks.find(m=>m.city===city.id && knowsRealm(this.ctx.state,m.realm));
       for(const [i,seal] of this.seals.entries()) seal.visible=mark?.realm===i;
+      const reflected=mark && this.notes.book.sights?.includes(mark.realm) && Math.hypot(x-p.x,z-p.z)<14;
+      this.memory.show(reflected?mark.realm:undefined,this.t,this.notes.night);
       const atHome=lamp?.city===city.id && this.notes.canAnchor;
       const answered=e?.city===city.id && (e.at==='well' || e.reply==='water');
       if(atHome || answered) {
@@ -662,6 +667,7 @@ export class JourneySigns implements System {
     this.showWind();
   }
   dispose() {
+    this.memory.dispose();
     this.kite?.dispose();
     this.tassels?.forEach(trim=>trim.dispose());
     this.root.removeFromParent();

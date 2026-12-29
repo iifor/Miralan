@@ -366,6 +366,15 @@ export class JournalSystem implements System {
     selected?.focus({preventScroll:true});
     this.el.querySelector('[aria-current="page"]')?.scrollIntoView({block:'nearest'});
     this.fillNames();
+    if(this.page==='echo'&&f.unreadSight!==undefined){
+      const passage=this.el.querySelector('details[open] .tj-sight');
+      const leaf=this.el.querySelector('.tj-leaf');
+      if(passage && leaf){
+        if(passage.getBoundingClientRect().bottom>leaf.getBoundingClientRect().bottom-28)
+          passage.closest('details')?.scrollIntoView({block:'start'});
+        f.unreadSight=undefined;
+      }
+    }
     this.checkEdge();
   }
   private show(page?:Thread) {

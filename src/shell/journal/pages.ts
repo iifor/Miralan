@@ -1,5 +1,6 @@
 import { FISH_SPECIES, type FishKind } from '@/content/fish';
 import { SEASONS } from '@/content/seasons';
+import { SIGHTS } from '@/content/realm-sights';
 import { rubbingFor } from '@/content/rubbings';
 import { RUINS } from '@/content/templates';
 import { chartPrint } from './atlas';
@@ -245,7 +246,7 @@ function echoes(f:FieldNotes) {
   const known=REALMS.map((_,i)=>i).filter(i=>records[i] || f.book.realms.includes(i));
   const here=marks.find(m=>m.city===well?.id);
   const coda=marks.length===3;
-  const open=coda?undefined:here?.realm ?? f.lastEcho ?? known.find(i=>!knowsRealm(state,i)) ?? known[0];
+  const open=f.unreadSight ?? (coda?undefined:here?.realm ?? f.lastEcho ?? known.find(i=>!knowsRealm(state,i)) ?? known[0]);
   const entries=known.map(i=>{
     const r=REALMS[i]!, rec=records[i], mask=knownRelics(rec);
     const notes=stories[i]!.map((s,j)=>mask & (1<<j)?
@@ -267,10 +268,13 @@ function echoes(f:FieldNotes) {
       if(well && !here) buttons+=action('etch-'+i,mark?'将水痕移来此井':'在此井留痕');
     }
     const count=rec?.relics??0;
+    const scene=f.book.sights?.includes(i)?SIGHTS[i]:undefined;
+    if(scene&&mark) details+=scene.water;
     const line=mark?escapeText(mark.village):rec?.cleared?'三灯已明':'';
     return `<details name="tj-realms" data-realm="${i}"${open===i?' open':''}>
       <summary><strong>${r.name}</strong><small>${line?line+' · ':''}${count} / 3</small></summary>
-      ${notes}${details?'<div class="tj-date">'+details+'</div>':''}
+      ${scene?'<blockquote class="tj-sight"><b>'+scene.name+'</b>　'+scene.line+'</blockquote>':''}${notes}
+      ${details?'<div class="tj-date">'+details+'</div>':''}
       ${buttons?'<div class="tj-echo-buttons">'+buttons+'</div>':''}</details>`;
   }).join('');
   let end='';

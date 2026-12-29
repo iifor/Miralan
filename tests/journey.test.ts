@@ -13,6 +13,7 @@ import { FieldNotes } from '@/shell/journal/field';
 import { leaves, pageFor } from '@/shell/journal/pages';
 import { names } from '@/systems/dungeon/relic';
 import { REALMS } from '@/systems/dungeon/dungeons';
+import { SIGHTS } from '@/content/realm-sights';
 import { headless } from './support/headless';
 
 const village=(completed=false, peaceful=false):CitySave=>({
@@ -121,6 +122,31 @@ describe('field journal',()=>{
     const other=headless().ctx;
     Object.assign(other.state,{seed:2});
     expect(new FieldNotes(other,kv,()=>{}).book).toMatchObject({focus:'auto',realms:[]});
+  });
+  it('only exposes a personal observation after the matching event, with no effect on progression',()=>{
+    const {ctx}=headless();
+    const kv=new MemoryKeyValue();
+    const f=new FieldNotes(ctx,kv,()=>{});
+    const page=()=>JSON.stringify(pageFor(f,'echo',[0,0]));
+    const before=JSON.stringify(ctx.state.growth);
+    ctx.events.emit('realm:sight',{variant:2});
+    expect(f.book.sights).toBeUndefined();
+    ctx.events.emit('realm:heard',{variant:0});
+    for(const s of SIGHTS)expect(page()).not.toContain(s.line);
+    ctx.events.emit('realm:sight',{variant:0});
+    ctx.events.emit('realm:sight',{variant:0});
+    expect(f.book.sights).toEqual([0]);
+    expect(f.unreadSight).toBe(0);
+    expect(page()).toContain(SIGHTS[0].line);
+    expect(page()).not.toContain(SIGHTS[0].water);
+    expect(page()).not.toContain(SIGHTS[1].line);
+    expect(JSON.stringify(ctx.state.growth)).toBe(before);
+    expect(readJournal({realms:[0],sights:[1,2,'0',-1,0,0]}).sights).toEqual([0]);
+    f.dispose();
+    const restored=new FieldNotes(ctx,kv,()=>{});
+    expect(restored.book.sights).toEqual([0]);
+    expect(restored.unreadSight).toBeUndefined();
+    restored.dispose();
   });
   it('does not name unheard realms or unsighted relics, even when a legacy save has totals',()=>{
     const {ctx}=headless();

@@ -86,6 +86,10 @@ export const stories = [
   ],
 ] as const;
 export type Tile = { x: number; z: number; y: number; mark: string; row: number; col: number };
+/** A lamp leaves the centre of its tile free for the path. */
+export function lampSite(t: Tile): Tile {
+  return { ...t, x: t.x + (t.x > 0 ? 1.45 : -1.45) };
+}
 export const size = 6;
 const width = 15,
   height = 17;

@@ -85,6 +85,8 @@ export interface Journal extends WindBook {
   stones: { id: string; light: 'sun' | 'moon' | 'both' }[];
   stoneAim?: string;
   realms: number[];
+  /** Things seen in person. Never award relics or an altar for observing them. */
+  sights?: number[];
 }
 export const SIGHT_RADIUS = 12;
 export const WELL_REACH = 4.2;
@@ -204,6 +206,8 @@ export function readJournal(raw?: unknown): Journal {
     book.letter=letter;
   }
   book.realms = [0,1,2].filter(i => items(r.realms).includes(i));
+  const sights = book.realms.filter(i=>items(r.sights).includes(i));
+  if (sights.length) book.sights=sights;
   for(const raw of items(r.marks).slice(-3)){
     const {realm,city,village,season,night,who}=record(raw);
     if((realm===0||realm===1||realm===2) && CITY.test(short(city)) && short(village) &&

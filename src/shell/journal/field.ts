@@ -49,6 +49,7 @@ export class FieldNotes {
   // The next opening follows the discovery once. It never retargets the walk.
   fresh?: Thread;
   lastEcho?: number;
+  unreadSight?: number;
   reading?:string;
   readingReport?:string;
   private heldMoment?:{city:string;until:number};
@@ -205,6 +206,13 @@ export class FieldNotes {
       if (b.realms.includes(variant)) return;
       b.realms.push(variant);
       this.fresh='echo';
+      this.save();
+    }));
+    this.release.push(ctx.events.on('realm:sight', ({variant})=>{
+      if(!b.realms.includes(variant)||b.sights?.includes(variant))return;
+      this.fresh='echo';
+      this.unreadSight=this.lastEcho=variant;
+      (b.sights??=[]).push(variant);
       this.save();
     }));
     this.release.push(ctx.events.on('realm:memory', ({variant})=>{

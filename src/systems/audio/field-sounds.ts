@@ -8,7 +8,7 @@ export function fieldSounds(ctx: Pick<GameContext, 'events'>, s: Pick<Synth, 'no
   const on = ctx.events.on.bind(ctx.events);
   let leaf = -Infinity,
     bell = -Infinity;
-  const ripple = (pos: Point3, delay: number) => {
+  const ripple = (pos: Point3 | undefined, delay: number) => {
     s.noise({ pos, delay, freq: 730, freqEnd: 1680, type: 'bandpass', gain: 0.11, dur: 0.34, q: 0.65 });
     s.tone({ pos, delay, freq: 485, freqEnd: 1360, gain: 0.071, type: 'sine', dur: 0.094 });
     s.noise({
@@ -23,6 +23,42 @@ export function fieldSounds(ctx: Pick<GameContext, 'events'>, s: Pick<Synth, 'no
     });
   };
   return [
+    // The listener remains in world coordinates while a realm has its own
+    // camera. Play these nearby, without feeding local points into world audio.
+    on('realm:sight', ({ variant }) => {
+      if (variant === 0) {
+        s.noise({ type: 'lowpass', freq: 358, freqEnd: 96, q: 0.81, gain: 0.26, attack: 0.025, dur: 0.86 });
+        for (const [freq, gain, dur] of [
+          [96, 0.109, 1.65],
+          [102, 0.051, 1.27],
+          [239, 0.033, 0.68],
+        ] as const)
+          s.tone({ type: 'sine', freq, gain, dur, attack: 0.042 });
+      } else if (variant === 1) {
+        s.noise({
+          type: 'bandpass',
+          freq: 1740,
+          freqEnd: 3420,
+          gain: 0.122,
+          q: 0.9,
+          dur: 0.37,
+          attack: 0.066,
+        });
+        s.noise({ type: 'highpass', freq: 2350, freqEnd: 780, gain: 0.064, delay: 0.3, dur: 0.11 });
+      } else if (variant === 2) {
+        s.noise({ type: 'bandpass', freq: 840, freqEnd: 1710, gain: 0.08, attack: 0.09, dur: 0.37, q: 0.74 });
+        ripple(undefined, 0.21);
+        s.noise({
+          type: 'bandpass',
+          freq: 2720,
+          freqEnd: 1140,
+          gain: 0.044,
+          delay: 0.56,
+          dur: 0.48,
+          q: 1.33,
+        });
+      }
+    }),
     on('water:touch', ({ at }) => ripple(at, 0)),
     on('well:listen', ({ at, chime }) => {
       const now = performance.now();

@@ -6,8 +6,11 @@ import { disposeTree } from '@/engine/resources';
 import { Light } from './light';
 import { Garden, type GardenPacket } from './garden';
 import { Craft, tau } from './craft';
+import { SIGHTS } from '@/content/realm-sights';
+import { Observation } from './observation';
+import { observationArt } from './observation-art';
 
-import { Plan, Trails, start, end, destinations, stories, type Tile } from './routes';
+import { Plan, Trails, start, end, destinations, stories, lampSite, type Tile } from './routes';
 const brass = 0xf3bd64,
   bronze = 0x926035;
 
@@ -48,6 +51,8 @@ export class Chamber {
   private readonly litColor = new T.Color();
   private readonly wheel = new T.Group();
   readonly plan: Plan;
+  readonly observation: Observation;
+  private showObservation?: ReturnType<typeof observationArt>;
   private trails!: Trails;
   readonly echoes: Relic[] = [];
   private readonly checkpoint = start.clone();
@@ -90,6 +95,8 @@ export class Chamber {
     this.fx = new Light(this.scene, variant, this.camera, noise);
     this.litColor.setHex(this.fx.theme.light);
     this.plan = new Plan(variant, seed);
+    const last = this.plan.lamps[2]!;
+    this.observation = new Observation(variant, variant===1 ? lampSite(last) : last);
     this.garden = new Garden(this.fx, variant, seed, this.plan, this.glow, this.physics);
     if (variant === 0) this.body.pos.x = -0.81;
     if (variant === 1) this.pitch = 0.015;
@@ -125,8 +132,8 @@ export class Chamber {
       }
     this.physics.addBox('threshold', { x: -3, y: -1, z: end.z - 0.22 }, { x: 3, y: 4.2, z: end.z + 0.02 });
   }
-  private makeLamp({ x: cx, y, z }: Tile) {
-    const x = cx + (cx > 0 ? 1.45 : -1.45);
+  private makeLamp(tile: Tile) {
+    const {x,y,z} = lampSite(tile);
     const { rock: m, glow: g, t } = this.garden;
     const at = new T.Vector3(x, y, z);
     this.physics.addBox('lamp', { x: x - 0.46, y, z: z - 0.46 }, { x: x + 0.46, y: y + 1.1, z: z + 0.46 });
@@ -409,6 +416,8 @@ export class Chamber {
     if (packet) yield* this.garden.restore(packet);
     else yield* this.garden.build();
     yield* this.garden.playEffects();
+    this.showObservation = observationArt(this.fx,this.observation);
+    yield;
     for (const tile of this.plan.lamps) {
       this.makeLamp(tile);
       yield;
@@ -435,6 +444,7 @@ export class Chamber {
   }
 
   reset() {
+    this.observation.reset();
     this.sighted = 0;
     this.requested = undefined;
     Object.assign(this.body, makeBody(start, 0.32, 1.7, 0.36));
@@ -572,9 +582,9 @@ export class Chamber {
             : '归门尚未开启'
           : p.z > start.z + 1
             ? 'E　返回入口'
-            : this.time < this.until
+            : this.time < this.until && !this.observation.charge
               ? this.message
-              : '';
+              : this.observation.hint;
   }
   step(input: Control, dt: number): 'return' | 'complete' | undefined {
     const look = input.takeLook();
@@ -618,6 +628,14 @@ export class Chamber {
       } else if (this.open && pos.distanceTo(end) < 2.7) return 'complete';
       else if (pos.z > start.z + 1) return 'return';
     }
+    if(this.observation.step(Math.min(dt,.1),{
+      p:pos, yaw:this.yaw, pitch:this.pitch, grounded:this.body.onGround,
+      moving:!!(forward||right), lit:this.lamps[2]!.lit, guided:this.guided,
+      press:input.pressed('talk'),held:input.held('talk'),
+    })){
+      this.notify(SIGHTS[this.variant]!.line);
+      this.until=this.time+6.5;
+    }
     this.animate(dt);
     this.describe();
   }
@@ -636,6 +654,7 @@ export class Chamber {
     this.door.position.y = f * 4.3;
     this.door.visible = f < 1;
     this.garden.update(t, this.camera.position);
+    this.showObservation?.(t,this.lamps[2]!.lit);
     for (const e of this.echoes) e.update(t);
     this.lamps.forEach((l, i) => {
       const a = t * 2.7 + i,

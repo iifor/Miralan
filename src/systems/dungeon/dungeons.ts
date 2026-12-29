@@ -522,7 +522,10 @@ export class Dungeons implements System {
     if (!v.ready || !v.instance) return;
     if (input.pressed('dismissTrail')) this.guided = v.instance.guided = !this.guided;
     if (input.pressed('prevWeapon')) v.instance.switchGoal();
+    const seen = v.instance.observation.active;
     const result = v.instance.step(input, dt);
+    if(!seen && v.instance.observation.active)
+      this.ctx.events.emit('realm:sight',{variant:v.variant});
     const mask = v.instance.echoes.reduce((m, e, i) => (e.found ? m | (1 << i) : m), 0);
     if (mask !== v.mask) {
       v.mask = mask;
