@@ -578,8 +578,11 @@ it('checks old reports at the actual altar without overwriting a former victory'
   const {ctx,notes:f,saved,pages,key,move}=village();
   ctx.state.observing=false;
   Object.assign(ctx.cities,{
+    // Match CityRegistry's nonblocking lookups. Only the visited town is
+    // loaded here; asking for a route must not build every nearby layout.
+    byId:(id:string)=>id===town.id?town:undefined,
     entranceOf:(id:string)=>id===town.id?entrance:undefined,
-    nameOf:(e:typeof entrance)=>getLayout(e.cityId)?.name,
+    nameOf:(e:typeof entrance)=>e.cityId===town.id?town.name:null,
     progress:()=>Number(saved.peaceful||saved.completed)
   });
   const altar=travelAltar(town)!;

@@ -1,3 +1,4 @@
+import { notesKey } from '@/game/personal-notes';
 import * as THREE from 'three';
 import { gateway } from './gateways';
 import { WellVane, turnWell } from './well-chime';
@@ -363,7 +364,7 @@ export class Dungeons implements System {
       variant,
       mask: knowsRealm(this.ctx.state, variant)
         ? 7
-        : knownRelics(loadRealmProgress(`${this.ctx.state.id}:${this.ctx.state.seed}`)[variant]),
+        : knownRelics(loadRealmProgress(notesKey(this.ctx))[variant]),
       origin: player.position.clone(),
       ready: false,
     };
@@ -529,7 +530,7 @@ export class Dungeons implements System {
     const mask = v.instance.echoes.reduce((m, e, i) => (e.found ? m | (1 << i) : m), 0);
     if (mask !== v.mask) {
       v.mask = mask;
-      saveRealmProgress(`${this.ctx.state.id}:${this.ctx.state.seed}`, v.variant, false, 0, mask);
+      saveRealmProgress(notesKey(this.ctx), v.variant, false, 0, mask);
       this.ctx.events.emit('realm:memory', { variant: v.variant });
     }
     if (result === 'complete') this.leave(undefined, true);
@@ -550,7 +551,7 @@ export class Dungeons implements System {
     this.hud.hidden = this.previousHidden;
     this.ctx.input.clear();
     const found = v.instance?.echoes.filter((e) => e.found).length ?? 0;
-    const worldKey = `${this.ctx.state.id}:${this.ctx.state.seed}`;
+    const worldKey = notesKey(this.ctx);
     if (complete || found > 0) {
       const record = saveRealmProgress(worldKey, v.variant, complete, found, v.mask);
       let rewardText = '';

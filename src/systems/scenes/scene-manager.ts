@@ -6,6 +6,7 @@
 //
 // An instance (the arena) is the exception: a scene apart, with coordinates of its own. While
 // the player is in one the open world is hidden and not updated, and nothing streams.
+import { notesKey } from '@/game/personal-notes';
 import * as THREE from 'three';
 import type { PhysicsWorld } from '@/engine/physics/world';
 import type { GameContext, GameScene, InteractionAction, SceneApi, System } from '@/game/types';
@@ -665,7 +666,7 @@ export class SceneManager implements SceneApi, System {
   }
 
   private get ferryKey() {
-    return 'miralan:ferry:' + this.ctx.state.id + ':' + this.ctx.state.seed;
+    return 'miralan:ferry:' + notesKey(this.ctx);
   }
 
   private recallFerry(): void {

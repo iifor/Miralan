@@ -1,3 +1,4 @@
+import { notesKey } from '@/game/personal-notes';
 import { Vector3 } from 'three';
 import { readingAltar } from '@/systems/combat/ink-front';
 import type { GameContext } from '@/game/types';
@@ -191,7 +192,7 @@ export class FieldNotes {
   get canAnchor() { return hasLamp(this.book,'home',this.fullRealm); }
 
   constructor(readonly ctx: GameContext, private kv: KeyValue|null, private open:(page:Thread)=>void) {
-    this.key = ctx.state.id+':'+ctx.state.seed;
+    this.key = notesKey(ctx);
     let raw: unknown;
     try { raw = JSON.parse(kv?.getItem(KEY+this.key) ?? 'null'); } catch { /* Recover from an invalid personal notebook. */ }
     const b = this.book = readJournal(raw);

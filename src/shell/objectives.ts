@@ -1,6 +1,7 @@
 // The objective line: gathers the facts the rules need a few times a second and keeps the
 // current text for the HUD. Lives in shell/ because it only reads the game; the rules
 // themselves are in world/objectives.ts.
+import { notesKey } from '@/game/personal-notes';
 import { type GameContext, type System, sceneKey } from '@/game/types';
 import { CityScene } from '@/systems/city/city-scene';
 import type { SceneManager } from '@/systems/scenes/scene-manager';
@@ -81,7 +82,7 @@ export class ObjectiveSystem implements System {
     private readonly scenes: SceneManager,
     readonly field?: FieldNotes,
   ) {
-    const worldKey = `${ctx.state.id}:${ctx.state.seed}`;
+    const worldKey = notesKey(ctx);
     this.firstInkVillage = loadInkOnboardingDone(worldKey) || loadInkCaptures(worldKey).length > 0;
     this.notedFirstBattle = wonBattle(ctx.state);
     this.notedFirstInkKill = triedInkCombat(ctx.state);
@@ -92,7 +93,7 @@ export class ObjectiveSystem implements System {
         this.t = 0;
       }),
       ctx.events.on('city:completed', ({ city, owner, outcome }) => {
-        const key = `${this.ctx.state.id}:${this.ctx.state.seed}`;
+        const key = notesKey(this.ctx);
         if (owner === 'ink' && outcome === 'victory') {
           this.firstInkVillage = true;
           saveInkOnboardingDone(key);
@@ -188,7 +189,7 @@ export class ObjectiveSystem implements System {
         ? { x: state.drop.x, z: state.drop.z, ink: state.drop.ink }
         : null;
     const scene = this.scenes.active;
-    const sightsKey = `${state.id}:${state.seed}`;
+    const sightsKey = notesKey(this.ctx);
     let traveller: { altar: boolean; ink: boolean } | undefined;
     if (state.observing) {
       traveller = this.look(scene, sightsKey);

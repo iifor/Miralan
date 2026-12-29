@@ -1,3 +1,4 @@
+import { notesKey } from '@/game/personal-notes';
 import { heroCombatKey, humanPlayerModel } from '@/content/player-model-roster';
 import { ROLE_ATTACKS, heroProfession, roleControlEntries, roleMove } from '@/content/role-combat';
 // Tab opens the character panel: level, experience, and attribute points to spend with 1–4.
@@ -26,7 +27,7 @@ export function journeySections(ctx: GameContext): string {
   const ink = !!state.infectedAt;
   const planet = wilderness.planet;
   const currentRegion = planet?.region(player.position.x, player.position.z)?.name;
-  const worldKey = `${state.id}:${state.seed}`;
+  const worldKey = notesKey(ctx);
   const counts = continentCounts(state,planet,loadInkCaptures(worldKey));
   const contRows = CONTINENTS.map((c) => {
     const owned = counts.get(c.name) ?? 0;

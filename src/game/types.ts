@@ -273,6 +273,8 @@ export interface CombatApi {
 }
 
 export interface GameContext {
+  /** Stable local scope of this traveller's notes. Never sent with the world. */
+  readonly personalNotes?: string;
   readonly dungeons?: import('@/systems/dungeon/dungeons').Dungeons;
   readonly renderer: InkRenderer;
   readonly input: Input;

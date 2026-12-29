@@ -58,6 +58,7 @@ import { levelOf } from '@/world/progression';
 import type { WorldState } from '@/world/state';
 import type { KeyValue, WorldStore } from '@/world/store';
 import { Homecomings } from '@/world/city/homecoming';
+import { onlineNotesKey } from '@/game/personal-notes';
 import { createWilderness } from '@/world/wilderness/generator';
 import { LoadingProgress, loadingFrame } from '@/game/loading';
 import { characterModel, type Look } from '@/content/characters';
@@ -142,6 +143,7 @@ export async function startOpenWorld(opts: {
   const lifetime = new AbortController();
   const ctx = {} as Mutable<GameContext>;
   ctx.state = opts.state;
+  if (opts.net) ctx.personalNotes = await onlineNotesKey(opts.state, opts.spawnSeed, opts.kv, !opts.aiPlayer);
   ctx.events = new EventBus<GameEvents>();
   ctx.renderer = new InkRenderer(opts.canvas, loading.track('textures'), opts.limitBuffers);
   ctx.renderer.setQuality(opts.quality);
