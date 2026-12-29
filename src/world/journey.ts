@@ -93,6 +93,9 @@ export interface Journal extends WindBook {
   springs: SpringRecord[];
   stream?: { city?: string; well?: string; avoid?: string; as: Identity };
   marks: Watermark[];
+  /** First impressions in the order they were made. Only needed once
+   * somebody moves a mark. These are memories, never travel targets. */
+  firstMarks?: Watermark[];
   // A pair of day/night impressions must come from the SAME ruin.
   stones: { id: string; light: 'sun' | 'moon' | 'both' }[];
   stoneAim?: string;
@@ -126,6 +129,19 @@ function short(v: unknown): string {
 }
 function items(v: unknown): unknown[] {
   return Array.isArray(v) ? v : [];
+}
+
+function readMark(raw: unknown): Watermark | undefined {
+  const { realm, city, village, season, night, who } = record(raw);
+  if (
+    (realm === 0 || realm === 1 || realm === 2) &&
+    CITY.test(short(city)) &&
+    short(village) &&
+    (season === 0 || season === 1 || season === 2 || season === 3) &&
+    typeof night === 'boolean' &&
+    (who === 'traveller' || who === 'villager' || who === 'ink')
+  )
+    return { realm, city: short(city), village: short(village), season, night, who };
 }
 
 export function readJournal(raw?: unknown): Journal {
@@ -391,18 +407,22 @@ export function readJournal(raw?: unknown): Journal {
   const sights = book.realms.filter((i) => items(r.sights).includes(i));
   if (sights.length) book.sights = sights;
   for (const raw of items(r.marks).slice(-3)) {
-    const { realm, city, village, season, night, who } = record(raw);
-    if (
-      (realm === 0 || realm === 1 || realm === 2) &&
-      CITY.test(short(city)) &&
-      short(village) &&
-      (season === 0 || season === 1 || season === 2 || season === 3) &&
-      typeof night === 'boolean' &&
-      (who === 'traveller' || who === 'villager' || who === 'ink') &&
-      !book.marks.some((m) => m.realm === realm || m.city === city)
-    )
-      book.marks.push({ realm, city: short(city), village: short(village), season, night, who });
+    const mark = readMark(raw);
+    if (mark && !book.marks.some((m) => m.realm === mark.realm || m.city === mark.city))
+      book.marks.push(mark);
   }
+  // A different seal may later use the vacated well. Only the active
+  // destinations are required to be distinct. Old saves know those alone.
+  const first = items(r.firstMarks)
+    .slice(0, 3)
+    .map(readMark)
+    .filter((m): m is Watermark => !!m);
+  if (
+    first.length &&
+    first.length === book.marks.length &&
+    book.marks.every((live) => first.some((m) => m.realm === live.realm))
+  )
+    book.firstMarks = first;
   return book;
 }
 
@@ -422,8 +442,14 @@ export function keepWatermark(book: Journal, state: Pick<WorldState, 'growth' | 
     book.marks.some((m) => m.city === mark.city)
   )
     return false;
-  book.marks = book.marks.filter((m) => m.realm !== mark.realm);
-  book.marks.push(mark);
+  const at = book.marks.findIndex((m) => m.realm === mark.realm);
+  if (at >= 0) {
+    book.firstMarks ??= book.marks.slice();
+    book.marks[at] = mark;
+  } else {
+    book.marks.push(mark);
+    book.firstMarks?.push(mark);
+  }
   return true;
 }
 

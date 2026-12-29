@@ -14,7 +14,7 @@ import { layoutCache } from '@/world/net/patch-context';
 import { groundAt } from '@/world/city/layout';
 import { travelAltar } from '@/world/city/travel-altar';
 import { cityStates } from '@/world/state';
-import { alignFish, type Thread, witnessTide } from '@/world/journey';
+import { alignFish, type Thread, witnessTide, keepWatermark, readJournal } from '@/world/journey';
 import { calendarClock } from '@/world/climate/calendar';
 import { headless } from './support/headless';
 
@@ -253,6 +253,25 @@ describe('hands-on field interactions', () => {
       expect(page.controls?.match(/data-act="sail-/g)).toHaveLength(2);
       expect(page.controls).not.toContain('sail-' + first);
       expect(page.actions).toContain('see-tide');
+      const far = getLayout(
+        land.entrancesNear(town.ox, town.oz, 7).find((e) => !towns.some((t) => t.id === e.cityId))!.cityId,
+      )!;
+      cityStates(ctx.state, far.id, far);
+      expect(
+        keepWatermark(f.book, ctx.state, {
+          realm: first,
+          city: far.id,
+          village: far.name,
+          season: 3,
+          night: true,
+          who: 'ink',
+        }),
+      ).toBe(true);
+      Object.assign(f.book, readJournal(JSON.parse(JSON.stringify(f.book))));
+      expect(book().text).toEqual(page.text);
+      expect(book().controls).toContain('最初，这道水痕在' + town.name);
+      expect(book().controls).toContain('sail-' + first);
+      expect(f.marks.some((m) => m.city === town.id)).toBe(false);
       ctx.state.growth.milestones.length = 2;
       expect(book().title).not.toContain('同一条河');
     },

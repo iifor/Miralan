@@ -90,6 +90,9 @@ describe('field journal', () => {
     expect(keepWatermark(b, state, d)).toBe(true);
     expect(keepWatermark(b, state, { ...a, realm: 2 })).toBe(true);
     expect(readJournal(JSON.parse(JSON.stringify(b))).marks).toEqual([d, { ...a, realm: 2 }]);
+    expect(readJournal(b).firstMarks).toEqual([a, { ...a, realm: 2 }]);
+    expect(readJournal({ marks: [d], firstMarks: [{ ...a, realm: 2 }] }).firstMarks).toBeUndefined();
+    expect(readJournal({ marks: [d], firstMarks: [{ ...a, season: 9 }] }).firstMarks).toBeUndefined();
     expect(readJournal({ marks: [{ ...a, season: 8 }, d, { ...a, realm: 1 }] }).marks).toEqual([d]);
     expect(readJournal({ marks: [null, {}, 'x'] }).marks).toEqual([]);
   });

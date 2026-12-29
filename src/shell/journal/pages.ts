@@ -542,6 +542,9 @@ function echoes(f: FieldNotes) {
         if (mark) {
           const role = { traveller: '旅人', villager: '明澜', ink: '玄墨' }[mark.who];
           details = `${SEASONS[mark.season]!.name}${mark.night ? '夜' : '昼'}，以${role}之身在${escapeText(mark.village)}留下的水痕。`;
+          const first = f.book.firstMarks?.find((m) => m.realm === i);
+          if (first && first.city !== mark.city && state.cities.has(first.city))
+            details += '最初，这道水痕在' + escapeText(first.village) + '。';
           if (well && well.id !== mark.city && f.canAnchor && !canReturn(state, well.id, mark.city))
             details += '有一处村井已不在同伴手中。';
         } else
@@ -561,8 +564,10 @@ function echoes(f: FieldNotes) {
     .join('');
   let end = '';
   if (coda) {
-    const first = marks[0]!,
-      last = marks[2]!;
+    const trace = f.book.firstMarks;
+    const original = trace?.length === 3 && trace.every((m) => state.cities.has(m.city)) ? trace : marks;
+    const first = original[0]!,
+      last = original[2]!;
     const image = [
       '水下传来一声铃响。洞里那只铜铃，明明连铃舌也没有。',
       '日轮上没刻完的那一刀，竟在水里接上了。',
