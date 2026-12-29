@@ -57,6 +57,7 @@ export class ObjectiveSystem implements System {
   /** The lesson to add to the current objective, decided once when it appears. */
   private teach = '';
   private lessonId?: string;
+  private firstSteps?: Point;
   private lastScene = '';
   /** What this traveller has stood beside, remembered per world across reloads until they choose. */
   private sights?: { altar: boolean; ink: boolean };
@@ -136,7 +137,17 @@ export class ObjectiveSystem implements System {
     // Progress counters can change several times during a single lesson.
     if (o.teach?.id !== this.lessonId) {
       this.lessonId = o.teach?.id;
-      this.teach = o.teach && lesson(`goal:${o.teach.id}`, LESSON_TIMES) ? o.teach.text : '';
+      const walking=this.lessonId==='traveller-walk';
+      this.teach = o.teach && lesson(`goal:${o.teach.id}`, walking?1:LESSON_TIMES) ? o.teach.text : '';
+      const p=this.ctx.player.position;
+      this.firstSteps=walking&&this.teach?{x:p.x,z:p.z}:undefined;
+    }
+    if(this.firstSteps){
+      const p=this.ctx.player.position;
+      if(Math.hypot(p.x-this.firstSteps.x,p.z-this.firstSteps.z)>15){
+        this.teach='';
+        this.firstSteps=undefined;
+      }
     }
     const line = this.teach ? `${o.text}（${this.teach}）` : o.text;
     if (!o.target) {

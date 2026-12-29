@@ -55,6 +55,17 @@ function pick<T>(list: readonly T[], h: number): T {
   return list[h % list.length]!;
 }
 
+/** Keep the cell and its prefix. Try the next local ending only if two
+ * name fragments echo each other (浅草草野, 听雪雪岭, 青崖崖). */
+function landscape(prefixes: readonly string[], endings: readonly string[], h: number): string {
+  const prefix = pick(prefixes, h);
+  for (let i = 0; i < endings.length; i++) {
+    const ending = pick(endings, (h >>> 5) + i);
+    if (![...ending].some(letter => prefix.includes(letter))) return prefix + ending;
+  }
+  return prefix;
+}
+
 /** A peaceful origin takes precedence over an old save's completion flag. */
 export function settlementKind(peaceful: boolean, completed: boolean) {
   return peaceful ? 'home' : completed ? 'returned' : 'ink';
@@ -116,28 +127,28 @@ export function wildernessPlaceAt(w: Wilderness, x: number, z: number): Wilderne
   let local: string;
   if (shore <= 110) {
     kind = 'coast';
-    local = `${pick(COAST_PREFIX, h)}${pick(COAST_SUFFIX, h >>> 5)}`;
+    local = landscape(COAST_PREFIX, COAST_SUFFIX, h);
   } else if (arid >= 0.45) {
     kind = 'desert';
-    local = `${pick(DESERT_PREFIX, h)}${pick(DESERT_SUFFIX, h >>> 5)}`;
+    local = landscape(DESERT_PREFIX, DESERT_SUFFIX, h);
   } else if ((w.planet?.dryClimate(x, z) ?? 0) > 0.5) {
     // green, watered ground in dry country: the river's oasis
     kind = 'oasis';
-    local = `${pick(OASIS_PREFIX, h)}${pick(OASIS_SUFFIX, h >>> 5)}`;
+    local = landscape(OASIS_PREFIX, OASIS_SUFFIX, h);
   } else if (y > snowLine - 6) {
     kind = 'snow';
-    local = `${pick(SNOW_PREFIX, h)}${pick(SNOW_SUFFIX, h >>> 5)}`;
+    local = landscape(SNOW_PREFIX, SNOW_SUFFIX, h);
   } else {
     const biome = BIOMES[w.biomeAt(x, z)]?.key;
     if (biome === 'mountain') {
       kind = 'mountain';
-      local = `${pick(MOUNTAIN_PREFIX, h)}${pick(MOUNTAIN_SUFFIX, h >>> 5)}`;
+      local = landscape(MOUNTAIN_PREFIX, MOUNTAIN_SUFFIX, h);
     } else if (biome === 'forest') {
       kind = 'forest';
-      local = `${pick(FOREST_PREFIX, h)}${pick(FOREST_SUFFIX, h >>> 5)}`;
+      local = landscape(FOREST_PREFIX, FOREST_SUFFIX, h);
     } else {
       kind = 'plain';
-      local = `${pick(PLAIN_PREFIX, h)}${pick(PLAIN_SUFFIX, h >>> 5)}`;
+      local = landscape(PLAIN_PREFIX, PLAIN_SUFFIX, h);
     }
   }
 

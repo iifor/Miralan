@@ -129,7 +129,7 @@ function tide(f:FieldNotes, offsets:readonly number[],help:boolean) {
 function paperLight(f:FieldNotes) {
   const e=f.book.errand, w=f.well;
   const ink=f.who==='ink';
-  const art=riverPrint(e?.at===undefined?'land':e.at==='well'?'light':'gate');
+  const art=riverPrint(!e?(ink?'pool':'voices'):e.at===undefined?'lantern':e.at==='well'?'light':'gate');
   if(!e) return {art,title:ink?'墨池里有动静':'檐下有人',
     text:ink?'一缕细流在石头下打转，像在等着什么。':'田里的活计一收，街上就热闹起来。有人赶路，也有人肯停一停。',
     hint:ink?'在墨池旁站稳，按 T 听一听。':'在有炊烟的村子，靠近空闲的居民按 T 搭话。夜里人少，白天更好找。'};

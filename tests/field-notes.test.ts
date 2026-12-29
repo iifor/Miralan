@@ -14,7 +14,7 @@ import { layoutCache } from '@/world/net/patch-context';
 import { groundAt } from '@/world/city/layout';
 import { travelAltar } from '@/world/city/travel-altar';
 import { cityStates } from '@/world/state';
-import { alignFish, type Thread } from '@/world/journey';
+import { alignFish, type Thread, witnessTide } from '@/world/journey';
 import { calendarClock } from '@/world/climate/calendar';
 import { headless } from './support/headless';
 
@@ -51,6 +51,40 @@ function village(){
 }
 
 describe('hands-on field interactions',()=>{
+  it('only shows the paper lamp after the second interaction, then illustrates the actual choice',()=>{
+    const {notes:f,greet,move}=village();
+    expect(pageFor(f,'tide',[0,0]).art).toContain('河湾边的村子');
+    const image=()=>pageFor(f,'light',[0,0]).art;
+    expect(image()).toContain('檐下说话的街坊');
+    expect(image()).not.toContain('纸灯');
+    greet();
+    expect(image()).toContain('双穗');
+    move(town.square);
+    expect(f.hang('well')).toBe(true);
+    expect(image()).toContain('井畔纸灯');
+  });
+  it('makes the well an option after two impressions, while preserving a walk without guidance',()=>{
+    const {ctx,notes:f,move}=village();
+    Object.assign(ctx.cities,{progress:()=>1});
+    const facts={scene:'city' as const,drop:null,nextCity:null,visitedCity:true,traveller:{altar:true,ink:true}};
+    const fallback={text:'保持原路',target:null};
+    const next=()=>chosenObjective(f,facts,fallback);
+    move(town.spawn);
+    witnessTide(f.book,'spring','');
+    expect(next()).toBe(fallback);
+    witnessTide(f.book,'sun',town.name);
+    expect(next().target).toBe(town.square);
+    f.select('roam');
+    expect(next().target).toBeNull();
+    f.select('auto');
+    move(town.square);
+    expect(f.focus).toBe('tide');
+    expect(next()).toEqual({text:'',target:null});
+    f.book.solved=true;
+    f.choose('home');
+    move(town.spawn);
+    expect(next()).toBe(fallback);
+  });
   it('flies twice from the same ground without swapping an active investigation, and puts the line away before a fight',()=>{
     const {h,ctx,move,notes:f,store}=village();
     f.select('tide');

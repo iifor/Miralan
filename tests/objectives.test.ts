@@ -43,21 +43,23 @@ describe('objectives', () => {
   ])('names the entrance to %s without repeating the settlement type', (name, entrance) => {
     const nextCity = { ...base.nextCity!, name };
     const first = objective({ ...base, nextCity, traveller: { altar: false, ink: false } });
-    expect(first.text).toBe('沿路走到' + entrance);
+    expect(first.text).toBe('去' + entrance + '看看');
     expect(first.target).toBe(nextCity);
   });
 
   it('walks a traveller past both sides before asking them to choose', () => {
     const fresh = { altar: false, ink: false };
     const first = objective({ ...base, traveller: fresh });
-    expect(first.text).toBe('沿路走到青湾村口');
+    expect(first.text).toBe('去青湾村口看看');
     expect(first.target).toEqual(base.nextCity);
-    expect(first.teach?.text).toContain('J');
+    expect(first.teach?.text).toContain('WASD');
+    expect(first.teach?.text).not.toContain('J');
 
     const altar = { x: 8, z: 3 };
     const minglan = { ...city, peaceful: true, altar };
     const inside = objective({ ...base, scene: 'city', traveller: fresh, city: minglan });
     expect(inside.text).toContain('祭坛');
+    expect(inside.teach?.text).toContain('T');
     expect(inside.target).toEqual(altar);
 
     const seenAltar = { altar: true, ink: false };
@@ -66,6 +68,7 @@ describe('objectives', () => {
       target: city.gate,
     });
     expect(objective({ ...base, traveller: seenAltar }).text).toBe('前往青湾，那里的地面是黑的');
+    expect(objective({ ...base, traveller: seenAltar }).teach?.text).toContain('J');
     expect(objective({ ...base, nextCity: null, traveller: seenAltar }).target).toBeNull();
     const pool = objective({ ...base, scene: 'city', traveller: seenAltar, city: { ...city, altar } });
     expect(pool.text).toContain('墨池');
@@ -73,12 +76,12 @@ describe('objectives', () => {
 
     const done = objective({ ...base, traveller: { altar: true, ink: true } });
     expect(done.text).toContain('按 J');
-    expect(done.text).toContain('墨池');
+    expect(done.text).toContain('继续做旅人');
     expect(done.target).toBeNull();
 
     // Before a village's background layout finishes, its name is omitted cleanly.
     const unnamed = { ...base.nextCity!, name: '' };
-    expect(objective({ ...base, nextCity: unnamed, traveller: fresh }).text).toBe('沿路走到前面的村口');
+    expect(objective({ ...base, nextCity: unnamed, traveller: fresh }).text).toBe('去前面的村口看看');
     expect(objective({ ...base, nextCity: unnamed, traveller: seenAltar }).text).toBe('前往那座村子，那里的地面是黑的');
   });
 

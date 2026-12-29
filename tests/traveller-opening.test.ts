@@ -56,10 +56,17 @@ afterEach(() => {
 });
 
 it('starts with the place name and somewhere to walk, and never binds identity to a tool slot', () => {
+  const time=vi.spyOn(performance,'now').mockReturnValue(1000);
   const { step, choose, text, ctx } = opening();
   step();
   expect(text('titleText')).toBeTruthy();
-  expect(text('goal')).toMatch(/^沿路/);
+  expect(text('goal')).toMatch(/看看|四处走走/);
+  expect(text('goal')).not.toContain('选一边');
+  expect(text('goal')).toContain('WASD');
+  ctx.player.position.x+=17;
+  time.mockReturnValue(1280);
+  step();
+  expect(text('goal')).not.toContain('WASD');
   expect(text('goal')).not.toMatch(/明澜|玄墨/);
   step('forward', 'slot1');
   step('slot2');

@@ -72,13 +72,15 @@ export function twinPrint(sun:boolean, dark:boolean, a:number, b:number, lit:boo
     lit?'两尾鱼共同衔着一盏灯':sun&&dark?'两尾鱼的眼睛与红缺口之间隔着刻度':sun?'白鱼拓印':dark?'深色鱼纹':'井沿上的刻度');
 }
 
-export function riverPrint(kind:'land'|'light'|'stone'|'echo'|'front'|'gate'|'post'|'paired') {
-  if(kind==='gate'||kind==='post'||kind==='paired'){
-    const [row,label]=({gate:[0,'门边的纸灯'],post:[1,'案上一封未拆的信'],paired:[2,'两尾纸鱼并肩游过水面']} as const)[kind];
-    return `<div role="img" class="tj-landscape tj-mail-art" style="--band:${row*50}%" aria-label="${label}"></div>`;
-  }
-  const row = kind==='stone' ? 2 : kind==='echo'||kind==='light' ? 1 : 0;
-  return `<div role="img" class="tj-landscape" style="--band:${row*50}%" aria-label="${['水乡村落','井畔纸灯','野外碑林'][row]}"></div>`;
+const plates={
+  land:['river',0,'河湾边的村子'],front:['river',0,'河湾边的村子'],
+  light:['river',1,'井畔纸灯'],echo:['river',1,'井畔纸灯'],stone:['river',2,'野外碑林'],
+  voices:['village',0,'檐下说话的街坊'],pool:['village',1,'墨池里的一圈涟漪'],lantern:['village',2,'一盏垂着双穗的纸灯'],
+  gate:['mail',0,'门边的纸灯'],post:['mail',1,'案上一封未拆的信'],paired:['mail',2,'两尾纸鱼并肩游过水面']
+} as const;
+export function riverPrint(kind:keyof typeof plates) {
+  const [sheet,row,label]=plates[kind];
+  return `<div role="img" class="tj-landscape tj-${sheet}-art" style="--band:${row*50}%" aria-label="${label}"></div>`;
 }
 
 /** The same proportions and pigments used by the live shoal, redrawn as brush

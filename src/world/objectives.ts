@@ -110,12 +110,15 @@ export interface Objective {
   readonly teach?: { readonly id: string; readonly text: string };
 }
 
-const CHOOSE = { id: 'traveller-choose', text: '随时可按 J 选一边' } as const;
+const WALK = { id: 'traveller-walk', text: 'WASD 移动 · Shift 奔跑' } as const;
+const SPEAK = { id: 'traveller-talk', text: '遇见村民可按 T 搭话' } as const;
+const CHOOSE = { id: 'traveller-choose', text: '按 J 看看两边' } as const;
 
 /** A traveller is only shown the way to things worth seeing, in words for what can be seen. */
 function travellerObjective(s: Situation, sights: Sights): Objective {
   const unseen = unseenSide(sights);
-  if (!unseen) return { text: '两边都见过了 · 按 J 选一种活法，也可以站上祭坛、墨池或走进泉心', target: null };
+  if (!unseen) return { text: '两边都见过了 · 按 J 选择身份，或继续做旅人', target: null };
+  const teach = sights.ink || sights.altar ? CHOOSE : WALK;
   const elsewhere = unseen === 'ink' ? '去看看地面发黑的地方' : '去看看有炊烟的村子';
   if (s.scene === 'city' && s.city) {
     const c = s.city;
@@ -124,16 +127,17 @@ function travellerObjective(s: Situation, sights: Sights): Objective {
     // suggesting the road back to the village at the starting gate.
     if (!c.altar || (here==='ink' ? sights.ink : sights.altar)) return { text: `出村，${elsewhere}`, target: c.gate };
     return {
-      text: here === 'ink' ? '往村子中间走，那里有一口墨池' : '往村子中间走，看看祭坛和村里的人',
+      text: here === 'ink' ? '村中央有一口墨池 · 走近按 T' : '去村中央看看祭坛',
+      teach: here==='ink'? undefined : SPEAK,
       target: c.altar,
     };
   }
-  if (!s.nextCity) return { text: `沿路走走，${elsewhere}`, target: null, teach: CHOOSE };
+  if (!s.nextCity) return { text: `四处走走，${elsewhere}`, target: null, teach };
   const name = s.nextCity.name;
   if (unseen === 'ink')
-    return { text: `前往${name || '那座村子'}，那里的地面是黑的`, target: s.nextCity, teach: CHOOSE };
+    return { text: `前往${name || '那座村子'}，那里的地面是黑的`, target: s.nextCity, teach };
   const gate = name.endsWith('城') ? '门口' : /[村镇]$/.test(name) ? '口' : '村口';
-  return { text: `沿路走到${name || '前面的'}${gate}`, target: s.nextCity, teach: CHOOSE };
+  return { text: `去${name || '前面的'}${gate}看看`, target: s.nextCity, teach };
 }
 
 export function objective(s: Situation): Objective {
