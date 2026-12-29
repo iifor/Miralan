@@ -9,6 +9,7 @@ import type { GameContext, System } from '@/game/types';
 import { BEDS, SOUNDS, type SoundKey } from '@/content/sounds';
 import { WEAPONS } from '@/content/weapons';
 import { Ambience } from './ambience';
+import { fieldSounds } from './field-sounds';
 import { groundUnder, sandScuff, stepLayers, stepRecording, surfaceNoise } from './footsteps';
 import { Music } from './music';
 import { NpcVoices } from './npc-voices';
@@ -48,6 +49,7 @@ export class AudioSystem implements System {
     const on = ctx.events.on.bind(ctx.events);
     const s = this.synth;
     const alarmCues = new AlarmCues(ctx, s);
+    this.release.push(...fieldSounds(ctx,s));
     this.release.push(
       on('role:stroke', ({model, at, stage, variant}) => {
         if (Math.hypot(at.x - ctx.player.position.x, at.z - ctx.player.position.z) > 42) return;

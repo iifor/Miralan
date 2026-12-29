@@ -104,7 +104,9 @@ export class JournalSystem implements System {
       ctx.events.on('scene:entered',()=>this.close(false)));
   }
   private move(n:number) {
-    this.offsets[this.fish]=Math.max(-3,Math.min(3,n));
+    const next=Math.max(-3,Math.min(3,n));
+    if(next!==this.offsets[this.fish])this.ctx.events.emit('journal:paper',{touch:'slide'});
+    this.offsets[this.fish]=next;
     this.el.dataset.fish=String(this.fish);
     for(const [i,name] of ['白鱼','墨纹'].entries()){
       const offset=this.offsets[i]!;
@@ -144,6 +146,7 @@ export class JournalSystem implements System {
     if(key.startsWith('ribbon-')){
       const id=Number(key.slice(7));
       if(!f.wind.wear(id))return;
+      this.ctx.events.emit('journal:paper',{touch:'knot'});
       const top=this.el.querySelector('.tj-leaf')?.scrollTop??0;
       this.render('main');
       this.el.querySelector('.tj-leaf')?.scrollTo({top});
@@ -262,6 +265,7 @@ export class JournalSystem implements System {
         this.message(!f.well?'要在井边站稳。':'看两端的朱红缺口，让两只鱼眼和缺口一样高。');
         return;
       }
+      this.ctx.events.emit('journal:paper',{touch:'seal'});
       f.save();
       this.render('main');
       return;
@@ -304,6 +308,7 @@ export class JournalSystem implements System {
     if(leaf)leaf.classList.toggle('tj-more',leaf.scrollHeight>leaf.scrollTop+leaf.clientHeight+2);
   }
   private render(focus:'main'|'nav') {
+    if(focus==='nav')this.ctx.events.emit('journal:paper',{touch:'turn'});
     window.clearTimeout(this.nameTimer);
     const f=this.field;
     const list=leaves(f);
@@ -365,10 +370,12 @@ export class JournalSystem implements System {
     if(stone && this.field.book.stones.some(m=>m.id===stone.id))this.field.reading=stone.id;
     this.field.fresh=undefined;
     this.el.showModal();
+    this.ctx.events.emit('journal:paper',{touch:'turn'});
     this.render('main');
   }
   private close(relock=true) {
     if(!this.el.open) return;
+    if(relock)this.ctx.events.emit('journal:paper',{touch:'fold'});
     window.clearTimeout(this.nameTimer);
     this.field.readingReport=undefined;
     this.field.wind.reading=false;

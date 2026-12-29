@@ -397,6 +397,7 @@ export class FieldNotes {
           (this.focus==='auto'||this.focus==='front') && !b.crossing) {
         return {label:story.vigil?'T · 碰一碰池边的金漆':'T · 听一听刚接上的墨脉',do:()=>{
           story.listened=true;
+          this.ctx.events.emit('water:touch',{at:altar});
           this.heldMoment=undefined;
           this.save();
           this.say(story.vigil?'一、二……指尖碰到第八点，墨莲才晃了晃。停一会儿，八点金漆又依次亮了。':

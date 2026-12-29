@@ -116,6 +116,16 @@ export class RealmTrail {
   private sameWell(pos: Vector3) {
     return this.origin?.equals(pos);
   }
+  /** Only the well the player consulted can point to their chosen trail. */
+  bearingAt(pos: Vector3) {
+    if (!this.sameWell(pos)) return;
+    const site = this.destination;
+    if (!site) return;
+    const offset = this.ctx.wilderness.planet?.offset(pos, site);
+    const dx = offset?.x ?? site.x - pos.x;
+    const dz = offset?.z ?? site.z - pos.z;
+    if (dx || dz) return Math.atan2(-dz, dx);
+  }
   label(pos: Vector3, key: 'E' | 'F' = 'E') {
     if (!this.sameWell(pos)) return key + ' · 听井寻境';
     if (this.search) return '正在聆听井中回声…';
@@ -123,6 +133,8 @@ export class RealmTrail {
   }
   ask(pos: Vector3, key: 'E' | 'F' = 'E', reroute = false, requested?: number) {
     this.askKey = key;
+    if (!reroute && !(this.search && this.sameWell(pos) && requested === undefined))
+      this.ctx.events.emit('well:listen', { at: pos, chime: key === 'E' });
     if (this.sameWell(pos) && requested === undefined) {
       if (this.search) return;
       this.options = this.options.filter((s) => !this.blocked.has(s.id));
@@ -136,8 +148,8 @@ export class RealmTrail {
     this.requested = requested;
     this.origin = pos.clone();
     this.search = this.atlas.clues(pos.x, pos.z, this.blocked);
-    this.ctx.events.emit('toast', {
-      text: reroute ? '原入口已被阻挡，正在寻找其他入口…' : '井中传来远处的回声…',
+    if (reroute) this.ctx.events.emit('toast', {
+      text: '原入口已被阻挡，正在寻找其他入口…',
       seconds: 1.35,
     });
   }
@@ -152,6 +164,9 @@ export class RealmTrail {
     this.bar.hidden = false;
     this.ctx.events.emit('toast', {
       text: missed ? '这口井听不到想找的回声，罗盘指向了另一处。按 H 收起。'
+        : this.askKey === 'E'
+          ? this.options.length > 1 ? '鱼嘴指向回声，罗盘带你穿过街巷。井旁按 E 可以换一处。'
+            : '铜鱼指向了唯一的回声。跟着罗盘穿过街巷，找一圈光。'
         : this.options.length > 1
           ? '跟随罗盘寻找光环，井旁再按 ' + this.askKey + ' 可更换线索'
           : '附近只听到一处回声，跟随罗盘寻找光环',

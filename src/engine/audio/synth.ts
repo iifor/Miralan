@@ -130,7 +130,7 @@ export class Synth {
     this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    this.applyVolumes();
+    this.applyVolumes(true);
   }
 
   /** A reverb tail: stereo noise fading out over `seconds`, no recording needed. */
@@ -165,14 +165,20 @@ export class Synth {
     return this.volumes.master * this.volumes.sfx;
   }
 
-  private applyVolumes(): void {
+  private applyVolumes(initial = false): void {
     if (!this.ctx || !this.master) return;
     const t = this.ctx.currentTime;
-    this.master.gain.setTargetAtTime(this.volumes.master, t, 0.05);
+    // A new GainNode starts at unity. Ramping *from* unity at startup lets
+    // the first tap leak into a muted bus. Only ease live slider changes.
+    const set = (node: GainNode, value: number) => {
+      if (initial) node.gain.value = value;
+      else node.gain.setTargetAtTime(value, t, 0.05);
+    };
+    set(this.master, this.volumes.master);
     // effects and ambience sit a little back, so the whole game sounds calm
-    this.buses.get('sfx')!.gain.setTargetAtTime(this.volumes.sfx * 0.75, t, 0.05);
-    this.buses.get('ambience')!.gain.setTargetAtTime(this.volumes.sfx * 0.8, t, 0.05);
-    this.buses.get('music')!.gain.setTargetAtTime(this.volumes.music * 0.5, t, 0.05);
+    set(this.buses.get('sfx')!, this.volumes.sfx * 0.75);
+    set(this.buses.get('ambience')!, this.volumes.sfx * 0.8);
+    set(this.buses.get('music')!, this.volumes.music * 0.5);
   }
 
   setListener(pos: Vec3, right: Vec3): void {

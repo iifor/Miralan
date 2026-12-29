@@ -1,10 +1,16 @@
 import * as THREE from 'three';
+import { wellChime } from './well-chime';
 import { color, type ColorKey } from '@/content/palette';
 import { ALWAYS_COLOR, GeometryBuilder } from '@/engine/render/geometry-builder';
 
 // Build in local space so ornaments stay aligned far from the world origin.
 // Only the moving parts get a separate draw, shared across all nearby gates.
-export function gateway(well: boolean, variant: number, tint: ColorKey) {
+export function gateway(well: boolean, variant: number, tint: ColorKey): {
+  frame: THREE.BufferGeometry;
+  seal: THREE.BufferGeometry;
+  y: number;
+  foam?: THREE.BufferGeometry;
+} {
   let g = new GeometryBuilder();
   function put(shape: THREE.BufferGeometry, x: number, y: number, z: number, c: ColorKey, theta = 0) {
     g.mesh(shape, new THREE.Matrix4().makeRotationZ(theta).setPosition(x, y, z), color(c), ALWAYS_COLOR);
@@ -18,23 +24,7 @@ export function gateway(well: boolean, variant: number, tint: ColorKey) {
     put(new THREE.BoxGeometry(w, h, d), x, y, z, c, a);
   const post = (x: number, y: number, z: number, r: number, b: number, h: number, c: ColorKey, a = 0) =>
     put(new THREE.CylinderGeometry(r, b, h, 10), x, y, z, c, a);
-  if (variant === -1) {
-    put(new THREE.TorusGeometry(0.29, 0.023, 6, 32), 0, 1.66, 0, 'yellow');
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
-      gem(
-        0.163 * Math.sin(a),
-        1.66 + 0.163 * Math.cos(a),
-        0,
-        0.047,
-        i % 2 ? 0.065 : 0.155,
-        i % 2 ? 'cream' : 'yellow',
-        -a,
-      );
-    }
-    gem(0, 1.66, 0, 0.09, 0.09, 'teal');
-    return { frame: g.build() };
-  }
+  if (variant === -1) return wellChime();
   const r = well ? 0.48 : 1.38,
     y = well ? 1.54 : 1.66;
   function grotto() {

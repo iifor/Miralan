@@ -130,6 +130,7 @@ export class WindWalk {
   stop(restore=true){
     const f=this.flight;
     if(!f)return;
+    if(restore && f.reel.draw>0)this.notes.ctx.events.emit('kite:line',{phase:'gather',tension:f.reel.draw});
     this.flight=undefined;
     kiteGrips.delete(this.notes.ctx);
     const {player}=this.notes.ctx;
@@ -156,8 +157,14 @@ export class WindWalk {
       this.stop();
       return 'open';
     }
-    const had=f.reel.flying;
+    const had=f.reel.flying,was=f.reel.draw;
     f.reel.step(dt,held,f.air.speed);
-    if(!had && f.reel.flying)this.mark(f);
+    const tension=f.reel.draw;
+    if(!had && f.reel.flying){
+      this.notes.ctx.events.emit('kite:line',{phase:'lift',tension});
+      this.mark(f);
+    } else if(tension>was && Math.floor(tension*9)>Math.floor(was*9)) {
+      this.notes.ctx.events.emit('kite:line',{phase:'draw',tension});
+    }
   }
 }

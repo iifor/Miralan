@@ -8,6 +8,10 @@ export interface GameEvents {
   'interaction:activated': { readonly key: 'interact' | 'secondary' | 'talk' };
   'traveller:reply': { readonly words: string };
   'realm:heard': { readonly variant: number };
+  'well:listen': { readonly at: Point3; readonly chime: boolean };
+  'journal:paper': { readonly touch: 'turn' | 'slide' | 'seal' | 'knot' | 'fold' };
+  'kite:line': { readonly phase: 'draw' | 'lift' | 'gather'; readonly tension: number };
+  'water:touch': { readonly at: Point3 };
   'realm:memory': { readonly variant: number };
   'role:arc': { from: Point3; to: Point3 };
   'role:stroke': { variant?: import('@/content/role-combat').MoveVariant; model: import('@/content/role-combat').ModelKey; stage: 'ready' | 'charged' | 'release' | 'impact'; at: Point3; local?: boolean; muzzle?: Point3; missedField?: boolean; direction: Point3; end: Point3 };

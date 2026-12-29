@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { gateway } from './gateways';
+import { WellVane } from './well-chime';
+import { createWeather, type WeatherAt } from '@/world/climate/weather';
+import { calendarClock } from '@/world/climate/calendar';
 import { makeInkMaterial } from '@/engine/render/ink-material';
 import { loadingFrame } from '@/game/loading';
 import { sceneKey, type GameContext, type System } from '@/game/types';
@@ -61,6 +64,7 @@ export class Dungeons implements System {
   private readonly gates = new Map<number, ReturnType<typeof gateway>>();
   private readonly animated = new Set<(t: number) => void>();
   private readonly paint = makeInkMaterial({ shadeBias: 0.24 });
+  private weather?: WeatherAt;
   private readonly off: () => void;
   private readonly panel = document.createElement('section');
   private readonly progress: HTMLProgressElement;
@@ -182,31 +186,42 @@ export class Dungeons implements System {
     const gate = new THREE.Mesh(template.frame, this.paint);
     gate.name = clue ? 'realm-clue' : 'realm-gate';
     gate.position.copy(pos);
-    if (well) gate.rotation.y = Math.PI / 4;
+    if (well && !clue) gate.rotation.y = Math.PI / 4;
     parent.add(gate);
     const { seal, foam, y } = template;
-    const dial = seal ? new THREE.Mesh(seal, this.paint) : undefined;
+    const dial = new THREE.Mesh(seal, this.paint);
     const spray = foam ? new THREE.Mesh(foam, this.paint) : undefined;
-    if (dial) {
-      dial.position.y = y!;
-      gate.add(dial);
-    }
+    dial.position.y = y;
+    gate.add(dial);
     if (spray) gate.add(spray);
+    const vane = clue ? new WellVane() : undefined;
+    let wind: readonly [number, number] = [1, 0], sampled = -Infinity;
+    const unlisten = vane && this.ctx.events.on('well:listen', ({at}) => {
+      if (at.x === pos.x && at.z === pos.z) vane.ring(this.ctx.state.clock);
+    });
     const tick = (clock: number) => {
       const distance = this.ctx.player.position.distanceToSquared(pos);
       if (!clue && distance < (this.nearest?.distance ?? 48 ** 2)) this.nearest = { variant, seed, distance };
       const nearby = distance < 85 * 85;
+      if (clue) gate.visible = nearby;
       if (spray) spray.visible = nearby;
       if (!nearby) return;
+      if (vane) {
+        if (Math.abs(sampled - clock) > 0.7) {
+          sampled = clock;
+          this.weather ??= createWeather(this.ctx.wilderness);
+          wind = this.weather(calendarClock(this.ctx.state, !!this.ctx.net),pos.x,pos.z).wind;
+        }
+        vane.update(dial, clock, wind, this.trail.bearingAt(pos));
+        return;
+      }
       const t = clock + (seed % 103) * 0.37;
       if (well) {
         gate.position.y = pos.y + 0.066 * Math.sin(t * 2.1);
         gate.rotation.y = Math.PI / 4 + 0.46 * Math.sin(t * 1.2);
       }
-      if (dial) {
-        dial.rotation.z = t * 0.32;
-        dial.position.y = y! + 0.036 * Math.sin(t * 1.85);
-      }
+      dial.rotation.z = t * 0.32;
+      dial.position.y = y + 0.036 * Math.sin(t * 1.85);
       if (spray) spray.position.y = -((t * 2.55) % 0.6);
     };
     this.animated.add(tick);
@@ -252,6 +267,7 @@ export class Dungeons implements System {
     return () => {
       remove();
       unregister?.();
+      unlisten?.();
       this.animated.delete(tick);
       gate.removeFromParent();
     };
@@ -563,7 +579,7 @@ export class Dungeons implements System {
     this.animated.clear();
     for (const g of this.gates.values()) {
       g.frame.dispose();
-      g.seal?.dispose();
+      g.seal.dispose();
       g.foam?.dispose();
     }
     this.gates.clear();
