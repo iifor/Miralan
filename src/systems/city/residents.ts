@@ -672,6 +672,16 @@ export class Residents {
       this.toPlan = [];
       const near: { spot: ResidentSpot; d: number }[] = [];
       for (const { spot, d: homeDistanceSq } of candidates) {
+        // A vacated or ink-bound home has no human outing. Both planners
+        // discard its reply, so queuing it again on every zero-time loading
+        // frame would keep the whole town pending forever. Only retain a
+        // body that is still visibly dissolving. A return clears npcInfected.
+        const id = residentId(spot);
+        if (npcInfected(this.ctx.state.infectedPeople, id)) {
+          if (this.actors.has(spot) && humanMelt(npcInk(this.ctx, id)) < 1)
+            near.push({ spot, d: homeDistanceSq });
+          continue;
+        }
         if (this.recovery(spot)) {
           const at = this.fighterFor(spot).position;
           const d = (at.x - player.x) ** 2 + (at.z - player.z) ** 2;
@@ -681,11 +691,10 @@ export class Residents {
         const time = this.schedule(spot);
         if (time.activity === 'sleep') {
           const fighter = this.fighters.get(spot);
-          if (quietNight && !fighter?.busy && !npcInfected(this.ctx.state.infectedPeople, residentId(spot))) continue;
+          if (quietNight && !fighter?.busy) continue;
           if (!fighter || Math.hypot(fighter.position.x - spot.x, fighter.position.z - spot.z) < 1.8) {
             this.sleepingSeeds.add(spot.seed);
-            if ((!fighter?.busy || npcBattles(this.ctx).alarms.waking(fighter)) &&
-                !npcInfected(this.ctx.state.infectedPeople, residentId(spot))) continue;
+            if (!fighter?.busy || npcBattles(this.ctx).alarms.waking(fighter)) continue;
           }
         }
         const route = this.routes.get(spot);

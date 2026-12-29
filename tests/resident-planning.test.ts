@@ -295,3 +295,37 @@ it('queues offscreen alarm listeners without synchronous searches and cancels st
     now.mockRestore();
   }
 });
+
+it.each(['vacant', 'ink-bound', 'lost'] as const)(
+  'does not keep a zero-time startup frame waiting for a %s resident, but plans again on return', reason => {
+    const h = headless();
+    const spots = [{ x: 1.5, z: 1.5, y: 0, angle: 0, seed: 3629571999, name: '邻人' }];
+    const home = { x: 1.5, z: 1.5, y: 0, scene: { kind: 'city', id: 'v' } as const };
+    const id = 'resident:' + spots[0]!.seed;
+    const sites = [{ x: 8.5, z: 1.5 }];
+    const area: Neighbourhood = {
+      grid: { cell: 1, walkable: () => true }, ground: () => 0, streets: sites,
+      sites: { guard: sites, woodcutter: sites, mage: sites, villager: sites },
+    };
+    h.ctx.player.position.set(2,0,2);
+    h.ctx.state.infectedPeople.set(id,{
+      ...home, ...(reason==='lost'?{defeated:true,lost:true}:reason==='vacant'?{fallenHuman:true}:{}),
+    });
+    const residents = new Residents(h.ctx, () => spots, new Group(), () => area, h.physics, {id:'v',altar:null});
+    vi.stubGlobal('window', {});
+    try {
+      for(let i=0;i<4;i++) {
+        residents.update(0);
+        expect(residents.startupReady).toBe(true);
+        expect(residents['wanted'].size).toBe(0);
+      }
+      h.ctx.state.infectedPeople.set(id,{...home,defeated:true,returnedAt:h.ctx.state.clock});
+      residents.update(0);
+      expect(residents['toPlan']).toEqual(spots);
+      expect(residents.startupReady).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      residents.dispose();
+    }
+  },
+);
