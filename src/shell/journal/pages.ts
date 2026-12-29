@@ -408,7 +408,11 @@ function frontier(f:FieldNotes) {
   const other=settled?'<div class="tj-cross">'+
     action('see-light',ink?'听听池底':'去巷里看看')+action('see-spring','去村外巡泉')+
     (f.book.well||f.book.realms.length||Object.keys(f.memories).length?action('see-echo','去井边听回声'):'')+'</div>':'';
-  const controls=other+(entries?'<div class="tj-roads">'+entries+'</div>':'')+windLink(f)+villageHistory(f);
+  const controls=other+(entries?'<div class="tj-roads" role="group" aria-label="选择去处">'+entries+'</div>':'')+windLink(f)+villageHistory(f);
+  // No generic pin here. Without a specific place a pin could silently
+  // fall through to the nearest unrelated suggestion (for example a well).
+  const actions=(entries?action('pick-road',pin?'换个去处':'选个去处',!pin):'')+
+    (f.focus==='front'?action('auto',pin?'收起路线':'随行指引'):!entries?action('close','收好洲图'):'');
   const visit=pin?.aim==='visit' && recent.find(row=>row.city===pin.city);
   const rest=settled?(ink?story.vigil?(story.listened?'石台沉下去，金漆却留了下来。下次路过，数数还在不在。':'池沿一圈金漆，按 T 碰一碰。'):
     story.listened?'脚步声散了。去看看附近的墨泉，或留在这里等一阵。':'在墨池边俯下身，听听水里有没有人应声。':
@@ -417,13 +421,14 @@ function frontier(f:FieldNotes) {
     pin?.aim==='gate'?(pin.city===here?'走上高柱围成的石台，长按 E 看看渡口。':'到高柱下的传送阵长按 E，自己选一处落脚。'):
     ferry?'渡灯还亮着，附近的'+(ink?'守卫':'墨怪')+'不会追你。灯边长按 E 换乘。出手或走远，灯就熄了。':
     progress||rest||(ink?inkStep:brightStep);
-  return {art:region?chartPrint(wilderness.planet!,player.position,counts,region.name):riverPrint('front'),
+  return {actions,art:region?chartPrint(wilderness.planet!,player.position,counts,region.name):riverPrint('front'),
     title:report?(report.after?.revisited?'再到':'此刻的')+escapeText(report.village):
       ferry?escapeText(ferry.name)+'外的渡灯':pin?.aim==='gate'?'高柱下的路通向远方':settled?
       escapeText(story.village)+(ink?'有了回应':'又亮了灯'):ink?'一条脉，要有回音':'让村里人有路回家',
     text:report?reportDate(report)+'，这里的'+(report.owner==='ink'?'祭坛沉进了墨池。':'祭坛重新亮了。')+returnLine(report):
       instruction,
-    hint:lesson+(region?(ink?'只记我见过接通、如今仍有回应的村庄。':'只记修好且仍亮着的祭坛。')+'每洲三处，易主后会变。'+(entries?'点选一处，纸鱼会带路。':''):'村庄易主，潮线也会跟着移。'),controls};
+    hint:lesson+(region?(ink?'只记我见过接通、如今仍有回应的村庄。':'只记修好且仍亮着的祭坛。')+'每洲三处，易主后会变。':'村庄易主，潮线也会跟着移。')+
+      (entries?'图上量到村界，纸鱼带你走的是街巷。':''),controls};
 }
 
 function springPage(f:FieldNotes) {

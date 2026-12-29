@@ -156,7 +156,9 @@ export function frontChoices(f:FieldNotes) {
     const large=hasGrandGate(wilderness,e.cityId,e.chunks);
     const name=cities.nameOf(e) ?? (direction+'边的'+(large?'大城':'村镇'));
     const near=e.cityId===home?.id;
-    return {city:e.cityId,name,aim,large,distance:near?'此地':direction+' · '+Math.round(townDistance(e,p.x,p.z))+' 米'};
+    const gap=Math.round(townDistance(e,p.x,p.z));
+    const distance=near?'此地':direction+' · '+(gap<1?'村界旁':'约 '+gap+' 米');
+    return {city:e.cityId,name,aim,large,distance};
   };
   // Keep a pinned target in view on the walk even if a nearer one appears.
   const aim=pinned?.aim==='contest' && pinned.as===f.who && cities.entranceOf(pinned.city);

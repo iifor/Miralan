@@ -66,6 +66,15 @@ export class JournalSystem implements System {
         return;
       }
       const vertical=e.code==='ArrowUp'||e.code==='ArrowDown';
+      const road=(e.target as Element).closest('.tj-roads button');
+      if(road && (horizontal || vertical)){
+        e.preventDefault();
+        const choices=Array.from(el.querySelectorAll<HTMLButtonElement>('.tj-roads button'));
+        const index=choices.indexOf(road as HTMLButtonElement);
+        const delta=e.code==='ArrowLeft'||e.code==='ArrowUp'?-1:1;
+        choices[(index+delta+choices.length)%choices.length]?.focus();
+        return;
+      }
       const nav=(e.target as Element).closest('nav');
       if(e.code==='Enter' && nav && (e.target as Element).closest('[aria-current="page"]')) {
         e.preventDefault();
@@ -203,6 +212,14 @@ export class JournalSystem implements System {
       if(f.revisit(key.slice(8)))return this.close();
       return this.message('这处旧址已经找不到了。');
     }
+    if(key==='pick-road'){
+      const group=this.el.querySelector<HTMLElement>('.tj-roads');
+      const current=group?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')??group?.querySelector('button');
+      if(!group || !current)return this.render('main');
+      group.scrollIntoView({block:'center'});
+      current.focus({preventScroll:true});
+      return;
+    }
     const place=/^go-(gate|contest|visit)-(c-?\d+_-?\d+)$/.exec(key);
     if(place){
       if(f.goTo(place[2]!,place[1]==='gate'?'gate':place[1]==='visit'?'visit':'contest'))return this.close();
@@ -339,7 +356,7 @@ export class JournalSystem implements System {
         <i class="tj-fall" aria-hidden="true"></i>
         <div class="tj-message" role="status"></div>
         <footer>
-          <small>${this.puzzle?'方向键 对齐':'方向键 翻页'}　·　L 合上${this.ctx.net?'　联机中，世界仍在继续':''}</small>
+          <small><span class="tj-keys">${this.puzzle?'方向键 对齐':'方向键 翻页'}　·　L 合上</span><span class="tj-direction">方向键 选去处　·　回车 出发</span>${this.ctx.net?'　联机中，世界仍在继续':''}</small>
           <div>${p.actions || (pinned?action('auto','收起这条线索'):action('pin',this.page==='stone' && f.canDrift?'随灯寻迹':'循此线索',true))}</div>
         </footer>
       </article>

@@ -8,7 +8,7 @@ export function makeCanopyBrush(): THREE.CanvasTexture {
   const size = 384;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d')!;
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
   const sheet = g.createImageData(size, size);
   let state = 0x997fac;
   const rand = () => {

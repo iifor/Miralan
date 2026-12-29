@@ -524,6 +524,10 @@ it('does not follow an old order into a friendly settlement or across a change o
   Object.assign(ctx.cities,{entranceOf:()=>e,nameOf:()=>target.name,progress:()=>bright?1:0});
   expect(f.goTo(e.cityId,'contest')).toBe(false);
   ctx.state.observing=false;
+  const leaf=pageFor(f,'front',[0,0]);
+  expect(leaf.actions).toContain('pick-road');
+  expect(leaf.actions).not.toContain('循此线索');
+  expect(f.book.crossing).toBeUndefined();
   expect(f.goTo(e.cityId,'contest')).toBe(true);
   const route=()=>chosenObjective(f,{scene:'city',drop:null,nextCity:null,visitedCity:true},{text:'fallback',target:null});
   expect(route().text).toContain(target.name);

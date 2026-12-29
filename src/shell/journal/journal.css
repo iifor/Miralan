@@ -202,6 +202,9 @@
 .tj-roads button small {display:block;font:13px/1.6 system-ui,sans-serif;color:#745734;}
 .tj-roads button b {font-size:18px;letter-spacing:.08em;}
 .tj-roads button[aria-pressed=true] {border-bottom-color:currentColor;color:var(--red);}
+.tide-journal .tj-roads button:focus {outline:2px solid #a44c30;outline-offset:1px;background:#b94f1c0b;}
+.tj-bind footer .tj-direction,.tj-bind:has(.tj-roads:focus-within) .tj-keys {display:none;}
+.tj-bind:has(.tj-roads:focus-within) footer .tj-direction {display:inline;}
 .tj-record { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; font:16px/1.6 var(--serif); border-top:1px dotted var(--rule);}
 .tj-record strong {color:var(--wood-dark); font-size:18px;}
 .tj-record > section {flex:1;}
