@@ -1,6 +1,6 @@
 // Nine stamps cut for the impressions that actually made it onto the page.
 // A fragment has no accessible name or hidden DOM until the player finds it.
-const cuts=[
+const cuts = [
   [
     'M7 30q3 7 13 7t14-7zm11 0q-3-6 2-9t-1-8m4 14q8-4 1-11Q21 13 21 6q-12 10-8 18l2 2M4 21l5 1M29 9l-3 4M30 19l5-2',
     'M5 36V19C5 5 35 5 35 19v17ZM11 36V20a9 9 0 0118 0v16M20 11V6M10 17l-4-2M30 17l4-2M15 35l1-12 9-3v15m-6-7h1M3 39h34',
@@ -18,7 +18,7 @@ const cuts=[
   ],
 ] as const;
 
-export function printRelic(realm:number,index:number) {
+export function printRelic(realm: number, index: number) {
   return `<svg width="41" height="41" viewBox="0 0 42 42" aria-hidden="true">
     <circle cx="21" cy="21" r="20" fill="currentColor" opacity=".07"/>
     <path transform="translate(3 3) scale(.89)" d="${cuts[realm]![index]}" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>

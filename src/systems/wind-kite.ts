@@ -52,7 +52,10 @@ export class Streamer {
   private readonly silk: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] = [];
   private pattern?: number;
   private ids: number[] = [];
-  constructor(private readonly onFish = false, flying = false) {
+  constructor(
+    private readonly onFish = false,
+    flying = false,
+  ) {
     this.cloth = dye(flying ? 'tail' : 'trim');
     for (let i = 0; i < 2; i++) {
       const g = new THREE.PlaneGeometry(1, 1, 4, 20);
@@ -70,7 +73,7 @@ export class Streamer {
     }
   }
 
-  update(book: WindBook|undefined, t: number, night: boolean, id = book?.ribbon) {
+  update(book: WindBook | undefined, t: number, night: boolean, id = book?.ribbon) {
     this.root.visible = id !== undefined;
     if (id === undefined) return;
     const long = id === BRAID || id % 2 === 1;

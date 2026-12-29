@@ -43,7 +43,9 @@ function gateOf(w: Wilderness, face: number): ContinentGate | null {
   let best: Entrance | undefined;
   let bestScore = Infinity;
   for (const radius of radii) {
-    const candidates = w.entrancesNear(x, z, radius).filter((e) => planet.region(e.x, e.z)?.name === continent);
+    const candidates = w
+      .entrancesNear(x, z, radius)
+      .filter((e) => planet.region(e.x, e.z)?.name === continent);
     const large = candidates.filter((e) => isGrandHubCity(e.chunks));
     for (const e of large.length ? large : candidates) {
       const score = Math.hypot(e.x - x, e.z - z) - e.chunks * 120;
@@ -54,9 +56,17 @@ function gateOf(w: Wilderness, face: number): ContinentGate | null {
     }
     if (large.length) break;
   }
-  const gate = best ? {
-    id: best.cityId, entrance: best, face, continent, name: continent + '主城', x: best.x, z: best.z,
-  } : null;
+  const gate = best
+    ? {
+        id: best.cityId,
+        entrance: best,
+        face,
+        continent,
+        name: continent + '主城',
+        x: best.x,
+        z: best.z,
+      }
+    : null;
   known.set(face, gate);
   return gate;
 }
@@ -68,7 +78,8 @@ export function hasGrandGate(w: Wilderness | undefined, id: string, chunks: numb
   if (!w?.planet) return false;
   const match = /^c(-?\d+)_(-?\d+)$/.exec(id);
   if (!match) return false;
-  const gx = cityCellOf(Number(match[1])), gz = cityCellOf(Number(match[2]));
+  const gx = cityCellOf(Number(match[1])),
+    gz = cityCellOf(Number(match[2]));
   const cell = (v: number) => cityCellOf(Math.floor(v / TUNING.world.chunkSize));
   const reach = radii[radii.length - 1]!;
   for (let face = 0; face < CONTINENTS.length; face++) {

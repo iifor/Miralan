@@ -15,8 +15,8 @@ export interface KiteGrip {
 }
 export interface FlyingLine extends KiteGrip {
   sail?: WindKite;
-  face:number;
-  air:{speed:number; yaw:number};
+  face: number;
+  air: { speed: number; yaw: number };
 }
 export const kiteGrips = new WeakMap<GameContext, FlyingLine>();
 
