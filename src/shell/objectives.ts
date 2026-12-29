@@ -11,6 +11,7 @@ import { XP } from '@/content/progression';
 import { TUNING } from '@/content/tuning';
 import { groundAt } from '@/world/city/layout';
 import { WalkingGuide } from '@/world/nav/walking-guide';
+import { intermediate } from '@/systems/guiding-fish';
 import { npcBattles } from '@/systems/combat/npc-combat';
 import { continentCounts, CONTINENT_GOAL, nextContinent, SIGHT_RADIUS } from '@/world/journey';
 import { chosenObjective, StreetGuide, approach, nearestGate, beyondGate } from './journal/guide';
@@ -69,6 +70,7 @@ export class ObjectiveSystem implements System {
   private revision = -1;
   private tracking = false;
   target?: Point;
+  corner = false;
   guiding = false;
   get pinned() { return this.field && this.field.focus !== 'auto' && this.field.focus !== 'roam'; }
   private escapeFrom?: CityScene;
@@ -127,6 +129,7 @@ export class ObjectiveSystem implements System {
     const trail = this.ctx.dungeons?.trail;
     if (trail) trail.route = undefined;
     this.target = undefined;
+    this.corner = false;
     const calm = !!facts.traveller || (!facts.city?.threat?.count && !facts.city?.liberation && !facts.nearbyWell?.threat.count);
     this.guiding = !!this.pinned && calm && !facts.city?.escaping && !facts.drop?.ink;
     const location = sceneKey(this.scenes.active.ref);
@@ -173,6 +176,7 @@ export class ObjectiveSystem implements System {
     } else this.steps?.clear();
     const b = bearing(player.position, player.yaw, this.target);
     const end = exit ?? o.target;
+    this.corner = this.guiding && intermediate(player.position, this.target, end);
     const metres = (route?.metres ?? direct.metres) +
       (o.onward ? Math.round(Math.hypot(end.x-o.onward.x,end.z-o.onward.z)) : 0);
     if (o.compass && trail) {

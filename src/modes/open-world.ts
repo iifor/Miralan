@@ -328,7 +328,7 @@ export async function startOpenWorld(opts: {
     followView,
     inkDrop,
     objectives,
-    ...(journal ? [new JourneySigns(ctx, journal.field, objectives)] : []),
+    ...(journal ? [new JourneySigns(ctx, journal.field, objectives, followView.camera.position)] : []),
     hud,
     audio,
     effects,

@@ -9,6 +9,7 @@ import { bankStone, springLevel } from './wilderness/spring-bank';
 import { BOULDER } from './wilderness/stone-shape';
 import { sculpt, carving } from './journey-carvings';
 import { DoorGifts } from './door-gifts';
+import { fishScale, inSight, meetAtCorner } from './guiding-fish';
 import { makeInkMaterial, NO_SHADOW_LAYER } from '@/engine/render/ink-material';
 import type { GameContext, System } from '@/game/types';
 import { knowsRealm, villageReport, type Journal } from '@/world/journey';
@@ -325,7 +326,7 @@ function guardKnot() {
   return build();
 }
 
-type GuideState = { target?: Point; guiding?: boolean };
+type GuideState = { target?: Point; guiding?: boolean; corner?: boolean };
 type Notes = {
   book: Journal;
   canAnchor: boolean;
@@ -365,6 +366,7 @@ export class JourneySigns implements System {
   private eddies = [0, 1].map(() => this.mesh('spring-ripple', eddy()));
   private poolLevel = 0;
   private lead = this.mesh('paper-fish', carving('guide'));
+  private course = new THREE.Vector3();
   private knots = ALTAR_GUARDS.map((_, i) => this.mesh('guard-' + i, guardKnot()));
   private tail = this.mesh('tail', carving('tail'), this.lead);
   private little = this.mesh('reply-fish', carving('guide', 'carp'));
@@ -397,6 +399,7 @@ export class JourneySigns implements System {
     private ctx: GameContext,
     private notes: Notes,
     private guide: GuideState,
+    private lens?: THREE.Vector3,
   ) {
     this.memory = new EchoWell(this.nick, ctx);
     this.root.name = 'journey:signs';
@@ -627,7 +630,9 @@ export class JourneySigns implements System {
     const dx = q.x - pos.x,
       dz = q.z - pos.z;
     const d = Math.hypot(dx, dz);
-    if (d < 2.3) return false;
+    const corner = !!this.guide.corner;
+    const scale = fishScale(d, corner);
+    if (!scale) return false;
     const heading = Math.atan2(-dz, dx);
     const turn = heading - this.lastBearing;
     // Sweep through a bend, without cutting the corner when the bearing changes sharply.
@@ -635,8 +640,9 @@ export class JourneySigns implements System {
       ? this.lastBearing + Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 9))
       : heading;
     const phase = this.t * 3.6;
-    const len = Math.min(d - 0.5, 4.5 + Math.sin(this.t * 1.9) * 0.62);
-    const sway = Math.sin(phase) * 0.23;
+    const waiting = corner ? THREE.MathUtils.smoothstep(4.6 - d, 0, 3.1) : 0;
+    const len = Math.min(Math.max(0.28, d - 0.45 + waiting * 0.34), 4.25 + Math.sin(this.t * 1.9) * 0.55);
+    const sway = Math.sin(phase) * (0.23 - 0.19 * waiting);
     const x = pos.x + (dx * len + dz * sway) / d,
       z = pos.z + (dz * len - dx * sway) / d;
     if ((this.groundTime -= dt) <= 0 || !this.lead.visible) {
@@ -645,27 +651,26 @@ export class JourneySigns implements System {
         ? groundAt(l, x, z)
         : Math.max(WATER_LEVEL, this.ctx.scenes.active.physics.ground?.(x, z) ?? pos.y);
     }
-    const y = Math.max(pos.y - 1.5, this.altitude) + 0.95 + Math.sin(phase * 0.72) * 0.13;
+    const y = Math.max(pos.y - 1.5, this.altitude) + 1.14 + waiting * 0.87 + Math.sin(phase * 0.72) * 0.13;
     if (y - pos.y > 3.2) return false;
-    // Clip the swim to the player's side of any building or steep bank.
+    const lens = this.ctx.renderer.camera.visible ? this.lens : undefined;
+    const world = this.ctx.scenes.active.physics;
     _aim.set(x, y, z);
-    _ray.copy(_aim).sub(p.eye);
-    const span = _ray.length();
-    const hit = this.ctx.scenes.active.physics.raycast(p.eye, _ray.normalize(), span);
-    if (hit) {
-      if (hit.dist < 2) return false;
-      _aim.copy(p.eye).addScaledVector(_ray, hit.dist - 0.45);
-    }
-    if (this.lead.visible && this.lead.position.distanceToSquared(_aim) < 12) {
-      this.lead.position.lerp(_aim, 1 - Math.exp(-dt * 15));
-    } else this.lead.position.copy(_aim);
+    // Keep the natural path separate from the pose that waits beside
+    // the wall so that obstruction cannot feed back into the next turn.
+    if (this.lead.visible && this.course.distanceToSquared(_aim) < 12) {
+      this.course.lerp(_aim, 1 - Math.exp(-dt * 15));
+    } else this.course.copy(_aim);
+    _aim.copy(this.course);
+    if (!meetAtCorner(world, p.eye, lens, _aim)) return false;
+    this.lead.position.copy(_aim);
     this.lead.rotation.set(
       0.16 * Math.cos(phase),
-      this.lastBearing + 0.24 * Math.cos(phase),
+      this.lastBearing + (0.34 + waiting * 0.18) * Math.cos(phase),
       0.11 * Math.cos(0.72 * phase),
       'YXZ',
     );
-    this.lead.scale.setScalar(0.78 * Math.min(1, (d - 2.3) / 1.55));
+    this.lead.scale.setScalar(scale);
     this.lead.scale.y *= this.aspect;
     this.tail.rotation.y = 0.52 * Math.sin(phase * 1.8);
     if (this.notes.book.letter?.paired) {
@@ -684,7 +689,11 @@ export class JourneySigns implements System {
       _aim.y += 0.28 + 0.17 * Math.sin(phase * 1.21);
       _ray.copy(_aim).sub(p.eye);
       const range = _ray.length();
-      if (range > 1.3 && !this.ctx.scenes.active.physics.raycast(p.eye, _ray.normalize(), range)) {
+      if (
+        range > 1.3 &&
+        !world.raycast(p.eye, _ray.normalize(), range) &&
+        (!lens || inSight(world, lens, _aim))
+      ) {
         this.little.visible = true;
         this.little.position.copy(_aim);
         this.little.scale.setScalar(0.63 * this.lead.scale.x);
