@@ -102,6 +102,12 @@ export class RiverBoats {
   get movingHulls(): readonly THREE.Vector3[] {
     return this.underway;
   }
+  /** A seated player's body has zero velocity even while the hull coasts. */
+  get steadyAtHelm(): boolean {
+    const { player, input } = this.ctx;
+    return !!this.aboard && player.pilotBoat === this.drive && Math.abs(this.aboard.speed) <= 0.25 &&
+      !input.held('forward') && !input.held('back') && !input.held('left') && !input.held('right');
+  }
   private readonly fleet = new Map<string, Boat>();
   private crew?: CourierFigures;
   private sailDeckGeometry?: THREE.BufferGeometry;
@@ -350,13 +356,15 @@ export class RiverBoats {
           },
           pos: root.position,
           radius: 3.6,
-          showPrompt: label => label === '登船' || label === '驾驶船只',
-          label: () => boat.sail ? sailAction() :
-            this.aboard === boat && ctx.player.pilotBoat === this.drive
-              ? '下船'
-              : canBoard()
-                ? '驾驶船只'
-                : null,
+          showPrompt: label => label !== '下船' && label !== '松开船舵',
+          label: () => {
+            if (boat.sail) {
+              const action = sailAction();
+              return action === '登船' || action === '掌舵' ? 'E ' + action : action;
+            }
+            if (this.aboard === boat && ctx.player.pilotBoat === this.drive) return '下船';
+            return canBoard() ? 'E 驾驶船只' : null;
+          },
           activate: () => {
             if (boat.sail) {
               const action = sailAction();

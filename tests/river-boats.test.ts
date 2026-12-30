@@ -111,18 +111,26 @@ it('boards, steers, stops at shallow land and leaves the boat beside the player'
   ]);
   await Promise.resolve();
   const item = [...prompts][0]!;
-  expect(item.label()).toBe('驾驶船只');
+  expect(item.label()).toBe('E 驾驶船只');
   expect(item.showPrompt!(item.label()!)).toBe(true);
   boats.update(1 / 60);
   expect(boats.movingHulls).toHaveLength(0);
   item.activate();
   expect(item.label()).toBe('下船');
   expect(item.showPrompt!(item.label()!)).toBe(false);
+  expect(boats.steadyAtHelm).toBe(true);
   h.held.add('left');
+  expect(boats.steadyAtHelm).toBe(false);
   h.run(1.2, h.ctx.player.pilotBoat!);
   h.held.delete('left');
   h.held.add('forward');
-  h.run(4, h.ctx.player.pilotBoat!);
+  h.run(0.5, h.ctx.player.pilotBoat!);
+  h.held.delete('forward');
+  expect(boats.steadyAtHelm).toBe(false);
+  h.run(2, h.ctx.player.pilotBoat!);
+  expect(boats.steadyAtHelm).toBe(true);
+  h.held.add('forward');
+  h.run(3.5, h.ctx.player.pilotBoat!);
   expect(ripple).toHaveBeenCalled();
   expect(item.pos.x).toBeGreaterThan(5);
   expect(item.pos.x).toBeLessThan(8);
@@ -235,7 +243,8 @@ it.each(['sea_boat_sail_a', 'sea_rowboat_large'] as const)('checks bridge cleara
     }
     expect(body.onGround).toBe(true);
     h.ctx.player.position.copy(body.pos);
-    expect(boat.label()).toBe('掌舵');
+    expect(boat.label()).toBe('E 掌舵');
+    expect(boat.showPrompt!(boat.label()!)).toBe(true);
     boat.activate();
   }
   h.held.add('forward');
@@ -247,7 +256,7 @@ it.each(['sea_boat_sail_a', 'sea_rowboat_large'] as const)('checks bridge cleara
     expect(boat.showPrompt!(boat.label()!)).toBe(false);
     boat.activate();
     expect(h.ctx.player.pilotBoat).toBeUndefined();
-    expect(boat.label()).toBe('掌舵');
+    expect(boat.label()).toBe('E 掌舵');
   } else expect(boat.pos.z).toBeGreaterThan(7);
   boats.dispose();
 });
@@ -348,7 +357,7 @@ it('steps onto a narrow jetty on an angled approach and cannot exit through its 
   expect(h.ctx.player.position.equals(behindRail)).toBe(true);
   // Swim around to the open side, then try to step back onto the fenced jetty.
   h.place(-2, WATER_LEVEL - 0.68, 0);
-  expect(prompt.label()).toBe('驾驶船只');
+  expect(prompt.label()).toBe('E 驾驶船只');
   prompt.activate();
   prompt.activate();
   expect(h.ctx.player.position.y).toBeLessThan(WATER_LEVEL);

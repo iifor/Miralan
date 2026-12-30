@@ -1,5 +1,6 @@
 import { MathUtils, Quaternion, Vector3, type Object3D } from 'three';
 import { Limb } from './duo-legs';
+import { OarHand } from './oar-hand';
 import type { PlayerPose } from './player-pose';
 
 type Rest = NonNullable<PlayerPose['rest']>;
@@ -41,6 +42,7 @@ export class DuoRest {
       const wrist = bone('Fist' + side);
       return {
         sign: i ? -1 : 1,
+        grip: undefined as OarHand | undefined,
         foot: bone('Foot' + side),
         wrist,
         arm: new Limb(bone('UpperArm' + side), bone('LowerArm' + side), wrist),
@@ -68,7 +70,10 @@ export class DuoRest {
 
   restore(): void {
     if (!this.active) return;
-    for (const { arm } of this.sides) arm.restore();
+    for (const { arm, grip } of this.sides) {
+      arm.restore();
+      grip?.restore();
+    }
     for (const { node, pos, q } of this.saved) {
       node.position.copy(pos);
       node.quaternion.copy(q);
@@ -89,7 +94,7 @@ export class DuoRest {
     return this.pole.set(0, 1, 1).transformDirection(this.root.matrixWorld);
   }
 
-  apply(rest: Rest): void {
+  apply(rest: Rest, rowing?: PlayerPose['rowing']): void {
     const seat = seatPhase(rest);
     const settle = smoothstep(seat, 0.36, 1);
     if (!settle) return;
@@ -99,12 +104,22 @@ export class DuoRest {
       q.copy(node.quaternion);
     }
     const { body, hips, head, point, from, goal, root, turn, axis } = this;
-    if (rest.bench) {
+    if (rest.bench || rowing) {
       // Physics reports the seat surface, not the floor below the boots.
       const shift = this.local(hips, point);
       shift.set(0, 0.105 - shift.y, -shift.z).multiplyScalar(settle);
       this.place(body, this.local(body, goal).add(shift), 1);
       for (const { foot } of this.sides) this.place(foot, this.local(foot, goal).add(shift), 1);
+      if (rowing) {
+        const lean = 0.09 + 0.065 * (Math.sin(rowing.left) + Math.sin(rowing.right));
+        hips.quaternion.premultiply(turn.setFromAxisAngle(axis, lean));
+        head.rotateX(-0.6 * lean);
+        for (const side of this.sides) {
+          const left = side.sign > 0;
+          side.grip ??= new OarHand(root, side.wrist, left);
+          side.grip.hold(side.arm, left ? rowing.left : rowing.right);
+        }
+      }
       return;
     }
     const flat = smoothstep(rest.lying, 0.53, 1);

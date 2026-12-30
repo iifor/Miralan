@@ -449,8 +449,8 @@ export class PlayerSystem implements System, PlayerApi {
       this.restPose.groundPitch = 0;
       this.restPose.groundRoll = seat.roll;
       this.restPose.sitting = seat.standing ? 0 : 1;
-      if (seat.standing) this.restBody?.hide();
-      else this.drawRestBody(dt);
+      // Use the hull's heading, even when looking aside at a shoal.
+      this.drawRestBody(dt);
       this.body.vel.set(0, 0, 0);
       this.body.onGround = false;
       this.waterMode = 'dry';

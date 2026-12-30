@@ -618,8 +618,8 @@ export class ResidentFigure {
     this.face?.(dt, name ?? '');
     if (name === 'Death') this.groundFall();
     if (resting) {
-      (this.restPose ??= new DuoRest(this.root)).apply(resting);
-      this.legs?.align(this.restPose.kneeDirection(resting));
+      (this.restPose ??= new DuoRest(this.root)).apply(resting, stance?.rowing);
+      this.legs?.align(stance?.rowing ? undefined : this.restPose.kneeDirection(resting));
     } else if (stance && name) {
       const moving = THREE.MathUtils.smoothstep(stance.stride, 0, 1);
       // Ground idle feet, but leave the airborne phase of a run intact.

@@ -129,10 +129,13 @@ export class NativeModelActors {
       const moving = p.stride > 0.05;
       actor.poseAt([moving ? 'Swim' : 'TreadWater'], p.t);
       if (!this.armsOnly) swimRig?.align(actor.root, p.y, p.t, moving, p.onStroke);
-    } else if (role && p.rest && !p.rowing && p.dying < 0) {
+    } else if (role && p.rest && p.dying < 0) {
       const weight = p.rest.sitting + p.rest.lying;
-      actor.root.rotation.set(-p.rest.groundPitch * weight, p.yaw + Math.PI, -p.rest.groundRoll * weight, 'YXZ');
-      actor.poseAt(['Sit_Down'], p.t, p);
+      // A standing pilot still follows the roll of the deck.
+      const roll = weight ? p.rest.groundRoll * weight : p.rest.groundRoll;
+      actor.root.rotation.set(-p.rest.groundPitch * weight, p.yaw + Math.PI, -roll, 'YXZ');
+      if (weight) actor.poseAt(['Sit_Down'], p.t, p);
+      else actor.poseAt(['Idle'], p.t);
     } else if (profession && !p.held && p.prep && p.dying < 0 && p.hurt <= 0) {
       const move = roleMove(profession, p.prep.variant);
       if (move) {

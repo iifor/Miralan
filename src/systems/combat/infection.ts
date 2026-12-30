@@ -399,7 +399,9 @@ export class InfectionSystem implements System {
       this.avatarKey = customKey;
     }
     const melt = humanMelt(morph.amount);
-    const showHuman = this.spectated && ((!infected && state.observing && !morph.changing) || (morph.changing && melt < 1));
+    // The local boat draws its pilot at the moving seat or helm.
+    const showHuman = this.spectated && !player.pilotBoat &&
+      ((!infected && state.observing && !morph.changing) || (morph.changing && melt < 1));
     const swim = player.waterMode === 'swimming';
     if (showHuman && swim) this.walk += dt * TUNING.player.swimStrokeRate;
     else if (state.observing) this.walk += player.speed * dt * 2.5;

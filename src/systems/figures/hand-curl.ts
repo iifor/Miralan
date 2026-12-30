@@ -14,6 +14,13 @@ export interface FingerCurl {
   curl: T.Quaternion;
 }
 
+/** The centre and direction of a round shaft inside the native rig's
+ * closed fingers. The thumb points along the channel. Left is +X. */
+export function shaftSocket(side: number, palm: number, centre: T.Vector3, channel: T.Vector3) {
+  centre.set(side * 0.024 * palm, 0.945 * palm, -0.331 * palm);
+  channel.set(side, 0.186, 0.193).normalize();
+}
+
 export function handCurl(
   hand: T.Object3D,
   suffix: 'R' | 'L',

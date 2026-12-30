@@ -3,7 +3,7 @@ import { CONTACT_PHASE, DRAW_PHASE, releasePhase } from '@/content/attack-motion
 import type { Look } from '@/content/characters';
 import { heroClass, heroCombatKey, type HeroClass } from '@/content/player-model-roster';
 import { makeInkMaterial } from '@/engine/render/ink-material';
-import { handCurl, type FingerCurl } from './hand-curl';
+import { handCurl, shaftSocket, type FingerCurl } from './hand-curl';
 import { BladeTassel } from './blade-tassel';
 import { chordGeometry, heroGeometry, tasselGeometry } from './hero-gear-shape';
 import type { PlayerPose } from './player-pose';
@@ -43,9 +43,8 @@ class Grip {
     this.upper = this.elbow?.parent?.name === 'UpperArm_'+suffix ? this.elbow.parent : undefined;
     this.mesh = new T.Mesh(geometry, material);
     this.mesh.name = 'miralan-gear-' + suffix;
-    this.mesh.position.set(this.side * 0.024 * palm, 0.945 * palm, -0.331 * palm);
+    shaftSocket(this.side, palm, this.mesh.position, this.channel);
     this.mesh.scale.setScalar(11.8 * palm);
-    this.channel.set(this.side,.186,.193).normalize();
     const across = this.axis.crossVectors(this.channel,this.mesh.position).normalize();
     const forward = this.reach.crossVectors(across,this.channel).normalize();
     this.gripRest.setFromRotationMatrix(new T.Matrix4().makeBasis(across,this.channel,forward)).invert();
