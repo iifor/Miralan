@@ -394,7 +394,7 @@ export function chosenObjective(f: FieldNotes, s: Situation, fallback: Objective
   }
   // A real threat or a dropped purse can interrupt a walk without erasing the player's pin.
   if (
-    (s.drop?.ink && (focus === 'auto' || distance(f.ctx.player.position, s.drop) < 24)) ||
+    (s.drop?.ink && !f.ctx.dungeons?.trail.destination && (focus === 'auto' || distance(f.ctx.player.position, s.drop) < 24)) ||
     c?.escaping ||
     (c?.threat?.count && !s.traveller && villageControl(c).owner === s.faction) ||
     s.nearbyWell?.threat.count

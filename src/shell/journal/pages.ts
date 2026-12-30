@@ -166,7 +166,7 @@ function tide(f: FieldNotes, offsets: readonly number[], help: boolean) {
         : lamp.mode === 'home'
           ? '灯还在井边'
           : '一盏灯顺水去了'
-      : '原来它们衔着同一盏灯';
+      : '它们衔着同一盏灯';
     text = !lamp
       ? '水痕连成一根细绳。两尾鱼各咬一端，当中托着一盏小小的纸灯。你一抬手，灯芯就亮了。'
       : f.fullRealm
@@ -175,12 +175,19 @@ function tide(f: FieldNotes, offsets: readonly number[], help: boolean) {
           ? '细绳绕了井栏三圈。无论走多远，低头往井里看，就认得这一点光。'
           : '灯打了个转，沿着暗河漂走。隔着石缝，还能看见它游向一座没人去过的旧址。';
     if (!lamp) {
-      hint = '系在这里，能从别村的井边回来。放入水中，能引路去未访的遗迹。以后可在井边改主意。';
+      hint = f.fullRealm
+        ? '灯火能分两簇。系灯留条归路，另一簇能引你去未访的旧址。现在走，或日后再寻都行。'
+        : '系灯，日后能从别村井边回来。放入暗河，能引路去未访的旧址。随时可在井边改选。';
+      if (!well) hint = '先到一口村井边。' + hint;
     } else {
       hint = f.canAnchor
         ? '归灯在' + escapeText(lamp.village) + '。旅人可从别村井边返回，入潮后两村须同属己方。'
         : '翻到旧址那一页，灯会再带一段路。';
-      if (!f.fullRealm) hint += ' 到任一村井边可以改选。';
+      if (!f.fullRealm)
+        hint +=
+          lamp.mode === 'home'
+            ? ' 放流后暂别归路，下次到井边还能改选。'
+            : ' 系灯后可以循井回村，寻迹的光会先歇一歇。';
     }
     if (well) {
       if (lamp && f.canAnchor && lamp.city !== well.id) {
@@ -190,7 +197,8 @@ function tide(f: FieldNotes, offsets: readonly number[], help: boolean) {
       }
       if (!lamp || lamp.city !== well.id || !f.canAnchor)
         actions += action('home', lamp && f.canAnchor ? '移灯到此井' : '系在井边', !actions);
-      if (!f.fullRealm && (!lamp || lamp.mode !== 'drift')) actions += action('drift', '放入暗河');
+      if (f.fullRealm && !lamp) actions += action('both', '系灯并寻迹');
+      else if (!f.fullRealm && (!lamp || lamp.mode !== 'drift')) actions += action('drift', '放入暗河');
       else if (lamp && f.canDrift) actions += action('seek', '随灯寻迹', !actions);
     }
   }
@@ -200,7 +208,11 @@ function tide(f: FieldNotes, offsets: readonly number[], help: boolean) {
       : f.recipient
         ? '向井水寄信'
         : b.errand.at === undefined
-          ? '看看纸灯的挂处'
+          ? '另看' +
+            (b.errand.id === 'pool'
+              ? '墨池捞起'
+              : escapeText(b.errand.name) + (b.errand.joint ? '合扎' : '托付')) +
+            '的纸灯'
           : '还欠一句回话';
     controls += '<div class="tj-cross">' + action('see-light', button) + '</div>';
   }
@@ -211,7 +223,17 @@ function tide(f: FieldNotes, offsets: readonly number[], help: boolean) {
       '</div>';
   }
   if (sun && !dark) controls += '<div class="tj-cross">' + action('see-spring', '去野外找墨泉') + '</div>';
-  return { title, text, hint, art, actions, controls, caption: puzzle ? '' : scraps, puzzle };
+  return {
+    title,
+    text,
+    hint,
+    fixedHint: !!well && b.solved,
+    art,
+    actions,
+    controls,
+    caption: puzzle ? '' : scraps,
+    puzzle,
+  };
 }
 
 function paperLight(f: FieldNotes) {
@@ -267,7 +289,7 @@ function paperLight(f: FieldNotes) {
         : e.reply === 'neighbour'
           ? (e.answeredBy === e.name ? '另一位' : '') +
             (e.answeredBy ? escapeText(e.answeredBy) : '有人') +
-            '替我收了这句话。' +
+            (e.id === 'pool' ? '答应替我到墨池边喊一声。' : '替我捎话给' + name + '。') +
             (e.at === 'well' ? '那天打上来的每桶水里，都有一小片灯火。' : '过门的人，都会伸手碰一下灯穗。')
           : e.id === 'pool'
             ? e.at === 'well'
@@ -302,7 +324,7 @@ function paperLight(f: FieldNotes) {
       hint:
         (ink
           ? '回到' + place + '的墨池，听听水声。'
-          : '找到' + (e.id === 'pool' ? '村里人' : name) + '，也可请邻居转告。') +
+          : '找到' + (e.id === 'pool' ? '村里人' : name) + '，也可请邻居转告。先聊一句，再按 T 捎话。') +
         '还可以把话留在这座村子的井里。',
       controls,
       actions:
@@ -349,10 +371,10 @@ function correspondence(f: FieldNotes, place: string, where: string, ending: str
     return {
       art: riverPrint(e.at === 'well' ? 'light' : 'gate'),
       title: '灯穗上系着一封信',
-      text: ending + ' 灯背有一行小字。<br>「' + request + '」',
-      controls: cross,
-      hint:
-        '没有写寄往哪里。带到别的村子，交给谁，由你来挑。' + (fish ? '画夹里有一张' + fish.name + '。' : ''),
+      text: '「' + request + '」',
+      controls: '<div class="tj-mail-memory">' + ending + cross + '</div>',
+      fixedHint: true,
+      hint: '信封没写名字。带到别村，再挑收信人。' + (fish ? '画夹里有一张' + fish.name + '。' : ''),
       actions: action('carry-plain', add ? '只带信' : '捎上这封信', true) + add,
     };
   }
@@ -519,6 +541,9 @@ function echoes(f: FieldNotes) {
     state = f.ctx.state;
   const known = REALMS.map((_, i) => i).filter((i) => records[i] || f.book.realms.includes(i));
   const here = marks.find((m) => m.city === well?.id);
+  // An earlier world checkpoint can temporarily lack a milestone that is
+  // already in the personal notebook. Preserve its seal without naming it.
+  const occupied = well && !here && f.book.marks.some((m) => m.city === well.id);
   const coda = marks.length === 3;
   const open =
     f.unreadSight ??
@@ -549,7 +574,8 @@ function echoes(f: FieldNotes) {
             details += '有一处村井已不在同伴手中。';
         } else
           details = here ? '这口井已经有记号了。另选一座村庄吧。' : '在任一村井边，能为这一境留一道水痕。';
-        if (well && !here) buttons += action('etch-' + i, mark ? '将水痕移来此井' : '在此井留痕');
+        if (well && !here && !occupied)
+          buttons += action('etch-' + i, mark ? '将水痕移来此井' : '在此井留痕');
       }
       const count = rec?.relics ?? 0;
       const scene = f.book.sights?.includes(i) ? SIGHTS[i] : undefined;
@@ -584,12 +610,14 @@ function echoes(f: FieldNotes) {
       '刻下第三道时，' +
       image;
   }
-  const hint = f.fullRealm
-    ? f.canAnchor
-      ? '一井一痕。站在另一座村子的井边，可以循水痕回去。'
-      : '水痕留在石上，井灯才能照出回去的路。'
-    : '在村井边按 E 听井，深井用 F。再听可换一处回声，H 收起罗盘。' +
-      (entries ? '同一境的残忆可以分几趟找。三灯齐明后，从归门出来。' : '');
+  const hint = occupied
+    ? '这口井上已有一道暂时辨不出的旧痕。去另一口空井留痕吧。'
+    : f.fullRealm
+      ? f.canAnchor
+        ? '一井一痕。站在另一座村子的井边，可以循水痕回去。'
+        : '水痕留在石上，井灯才能照出回去的路。'
+      : '在村井边按 E 听井，深井用 F。再听可换一处回声，H 收起罗盘。' +
+        (entries ? '同一境的残忆可以分几趟找。三灯齐明后，从归门出来。' : '');
   return {
     title: coda ? '三口井，同一条河' : '井里还有回声',
     art: entries ? '' : riverPrint('echo'),
@@ -1159,6 +1187,8 @@ export type Page = {
   title: string;
   text: string;
   hint: string;
+  /** Consequences belong next to the choice, even if the illustration scrolls. */
+  fixedHint?: boolean;
   art: string;
   actions?: string;
   controls?: string;

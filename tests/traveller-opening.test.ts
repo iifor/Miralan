@@ -5,6 +5,8 @@ import { Input } from '@/engine/input/input';
 import { controlsGuide } from '@/shell/controls-guide';
 import { clearTravellerSights, loadTravellerSights, saveTravellerSights } from '@/shell/hints';
 import { Hud } from '@/shell/hud';
+import { FieldNotes } from '@/shell/journal/field';
+import { MemoryKeyValue } from '@/world/store';
 import { InkTransition, localInk } from '@/systems/figures/ink-transition';
 import { ObjectiveSystem } from '@/shell/objectives';
 import { InteractionSystem } from '@/systems/interaction/interaction';
@@ -199,6 +201,36 @@ it('remembers what a traveller has seen across reloads and clears it after choos
   reloaded.objectives.update(0.3);
   expect(loadTravellerSights(key)).toEqual({ altar: false, ink: false });
   clearTravellerSights(key);
+});
+
+it('retires the old sightings only once the two impressions survive a fresh notebook', () => {
+  const store = new MemoryKeyValue();
+  vi.stubGlobal('localStorage', store);
+  const { ctx, hud } = opening();
+  const warn = vi.spyOn(hud, 'toast').mockImplementation(() => {});
+  Object.assign(ctx.cities, { progress: () => 1 });
+  const key = `${ctx.state.id}:${ctx.state.seed}`;
+  const old = { altar: true, ink: true };
+  saveTravellerSights(key, old);
+  const write = vi.spyOn(store, 'setItem').mockImplementationOnce(() => { throw new Error('quota'); });
+  function visit() {
+    ctx.state.observing = true;
+    const notes = new FieldNotes(ctx, store, () => {});
+    const objectives = new ObjectiveSystem(ctx, ctx.scenes as SceneManager, notes);
+    expect(notes.book.rubbings.map(r => r.source)).toEqual(['sun', 'pool']);
+    objectives.update(0.3);
+    ctx.state.observing = false;
+    objectives.update(0.3);
+    notes.dispose();
+    objectives.dispose();
+  }
+  visit();
+  expect(write).toHaveBeenCalled();
+  expect(warn.mock.calls[0]?.[0]).toContain('存储空间不足');
+  expect(loadTravellerSights(key)).toEqual(old);
+  visit();
+  expect(loadTravellerSights(key)).toEqual({ altar: false, ink: false });
+  visit();
 });
 
 it('guides a traveller toward the nearest loaded gate of the target village', () => {

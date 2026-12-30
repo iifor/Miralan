@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { RealmTrail } from '@/systems/dungeon/trail';
 import { Vector3 } from 'three';
 import { triedInkCombat } from '@/shell/objectives';
 import { loseInkGrowth } from '@/world/infection';
@@ -139,6 +140,106 @@ describe('hands-on field interactions', () => {
     move(town.square);
     expect(f.hang('well')).toBe(true);
     expect(image()).toContain('井畔纸灯');
+  });
+  it('lets a realm-first traveller keep the well and choose whether to set off immediately', () => {
+    const { ctx, notes: f, store, move } = village();
+    move(town.square);
+    const page = () => pageFor(f, 'tide', [0, 0]);
+    ctx.state.growth.milestones.push('realm:1:relics');
+    witnessTide(f.book, 'sun', town.name);
+    witnessTide(f.book, 'pool', '柳坡镇');
+    expect(page().actions).not.toContain('系灯');
+    expect(f.choose('both')).toBe(false);
+    expect(alignFish(f.book, !!f.well, 0, 0)).toBe(true);
+    f.select('roam');
+    expect(page().actions).toContain('data-act="home"');
+    expect(page().actions).toContain('data-act="both"');
+    expect(page().hint).toContain('两簇');
+    expect(f.choose('both')).toBe(true);
+    expect(f.focus).toBe('stone');
+    expect(f.book.stoneAim).toBe('new');
+    expect(f.choose('both')).toBe(false);
+    const after = new FieldNotes(ctx, store, () => {});
+    expect(after.book.lamp).toMatchObject({ mode: 'home', city: town.id });
+    expect([after.canAnchor, after.canDrift]).toEqual([true, true]);
+    expect(after.book.stoneAim).toBe('new');
+    expect(page().actions).not.toContain('data-act="both"');
+    after.dispose();
+  });
+  it('opens the chosen well thread instead of executing an earlier lamp errand', () => {
+    const { notes: f, greet, move, key, pages } = village();
+    greet();
+    expect(f.routeLetter('well')).toBe(true);
+    f.select('echo');
+    move(town.square);
+    key();
+    expect(pages.at(-1)).toBe('echo');
+    expect(f.book.errand?.at).toBeUndefined();
+    expect(f.book.errand?.toward).toBe('well');
+    f.select('light');
+    key();
+    expect(pages.at(-1)).toBe('light');
+  });
+  it('cycles one set of actual trail choices with both the notebook and the well', () => {
+    const { ctx, notes: f, move } = village();
+    const bar = { hidden: true, dataset: {}, querySelector: () => ({ style: {} }), remove() {} };
+    vi.stubGlobal('document', { createElement: () => bar });
+    try {
+      const trail = new RealmTrail(ctx, [{ name: '钟' }, { name: '日' }, { name: '莲' }], {
+        after() {},
+      } as unknown as HTMLElement);
+      Object.assign(ctx, { dungeons: { active: false, trail, guided: false } });
+      Object.assign(ctx.input, { suspended: false });
+      const { x, z } = town.square;
+      move(town.square);
+      const pos = new Vector3(x, groundAt(town, x, z), z);
+      const survey = vi.spyOn(trail.atlas, 'clues').mockImplementation(function* () {
+        return ([0, 1, 2] as const).map((variant) => ({
+          variant,
+          id: String(variant),
+          seed: 7,
+          landmark: '海',
+          x: x + 20,
+          z,
+        }));
+      });
+      for (const [i, expected] of [0, 1, 2, 0].entries()) {
+        if (i === 2) trail.ask(pos);
+        else expect(f.listen()).toBe(true);
+        trail.update();
+        expect(trail.target?.variant).toBe(expected);
+      }
+      expect(ctx.dungeons?.guided).toBe(true);
+      expect(survey).toHaveBeenCalledTimes(1);
+      expect(f.listen(2)).toBe(true);
+      trail.update();
+      expect(trail.target?.variant).toBe(2);
+      ctx.state.observing = false;
+      ctx.state.drop = { scene: { kind: 'wild' }, x: x + 70, y: 3, z, ink: 25 };
+      expect(f.followFlag()).toBe(true);
+      trail.detour = f.returning;
+      expect(trail.detour).toBe(true);
+      const dismiss = vi.spyOn(ctx.input, 'pressed').mockImplementation((k) => k === 'dismissTrail');
+      trail.update();
+      expect(bar.hidden).toBe(true);
+      expect(trail.target?.variant).toBe(2);
+      dismiss.mockRestore();
+      expect(f.followFlag()).toBe(true);
+      trail.detour = f.returning;
+      trail.update();
+      expect(bar.hidden).toBe(false);
+      expect(trail.target?.variant).toBe(2);
+      expect(f.followFlag()).toBe(true);
+      trail.ask(pos);
+      expect(f.returning).toBe(false);
+      expect(trail.target?.variant).toBe(0);
+      f.select('roam');
+      expect(trail.target).toBeUndefined();
+      expect(ctx.dungeons?.guided).toBe(false);
+      trail.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it('makes the well an option after two impressions, while preserving a walk without guidance', () => {
     const { ctx, notes: f, move } = village();
@@ -281,6 +382,11 @@ describe('hands-on field interactions', () => {
     ctx.state.growth.milestones.length = 0;
     expect(f.marks).toEqual([]);
     expect(f.recall(1)).toBe(false);
+    move(town.square);
+    ctx.state.growth.milestones.push('realm:0:relics');
+    expect(seen()).not.toContain('etch-0');
+    expect(seen()).toContain('旧痕');
+    expect(f.book.marks[0]?.realm).toBe(1);
   });
   it.each([0, 1, 2])(
     'only discloses earned marks, and uses the actual first mark for the final line (%s)',

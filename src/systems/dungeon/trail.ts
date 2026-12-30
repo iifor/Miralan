@@ -72,6 +72,8 @@ export class RealmTrail {
   private previous = '';
   /** Next walkable bend, supplied by the same street guide as a personal pin. */
   route?: {point: Point; metres: number; via?: string};
+  /** A short detour borrows the guidance space, never the chosen destination. */
+  detour = false;
   constructor(
     private readonly ctx: GameContext,
     private readonly names: readonly { name: string }[],
@@ -161,7 +163,7 @@ export class RealmTrail {
     this.ctx.events.emit('realm:heard', { variant: target.variant });
     this.caption.textContent = this.names[target.variant]!.name + ' · ' + target.landmark;
     this.previous = '';
-    this.bar.hidden = false;
+    this.bar.hidden = this.detour;
     this.ctx.events.emit('toast', {
       text: missed ? '这口井听不到想找的回声，罗盘指向了另一处。按 H 收起。'
         : this.askKey === 'E'
@@ -185,7 +187,7 @@ export class RealmTrail {
   }
   update() {
     const { input, player, arena, combat } = this.ctx;
-    if (!input.suspended && input.pressed('dismissTrail') && (this.search || this.target)) {
+    if (!this.detour && !input.suspended && input.pressed('dismissTrail') && (this.search || this.target)) {
       this.cancel();
       this.ctx.events.emit('toast', { text: '已收起墨境罗盘' });
       return;
@@ -213,7 +215,7 @@ export class RealmTrail {
         }
       } while (performance.now() < until);
     }
-    const hide = !!arena?.inside || !combat.alive || this.hud.hidden || input.suspended;
+    const hide = this.detour || !!arena?.inside || !combat.alive || this.hud.hidden || input.suspended;
     const p = player.position;
     if (!hide) {
       let seen: Marker | undefined;

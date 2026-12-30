@@ -127,7 +127,10 @@ export class ObjectiveSystem implements System {
     const standard = objective(facts);
     const o = this.field ? chosenObjective(this.field, facts, standard) : standard;
     const trail = this.ctx.dungeons?.trail;
-    if (trail) trail.route = undefined;
+    if (trail) {
+      trail.detour = !!this.field?.returning;
+      trail.route = undefined;
+    }
     this.target = undefined;
     this.corner = false;
     const calm = !!facts.traveller || (!facts.city?.threat?.count && !facts.city?.liberation && !facts.nearbyWell?.threat.count);
@@ -202,7 +205,7 @@ export class ObjectiveSystem implements System {
     } else if (this.sights) {
       this.sights = undefined;
       this.sightsKey = undefined;
-      clearTravellerSights(sightsKey);
+      if (!this.field || this.field.sightsArchived()) clearTravellerSights(sightsKey);
     }
     const wanted = traveller && unseenSide(traveller);
     const firstBattle = wonBattle(state);

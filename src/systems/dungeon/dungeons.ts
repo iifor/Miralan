@@ -142,7 +142,7 @@ export class Dungeons implements System {
   }
   /** True while the player has listened to a village well and is actively following the realm compass. */
   get tracking(): boolean {
-    return !!this.trail.target;
+    return !!this.trail.target && !this.trail.detour;
   }
   /** Debug tooling: go through the nearest realm gate within reach, as pressing E there
    * would. False when there is none. */

@@ -534,6 +534,47 @@ describe('things left at home', () => {
   });
 });
 describe('one family story, not a line repeated by the whole village', () => {
+  it('does not make a neighbour relay a message on a casual greeting, a timeout or a walk away', () => {
+    const { f, start, release, tick, leave, local } = lane();
+    f.book.errand = { ...neighbour, id: 'resident:26', name: '清禾', face: 26, at: 'well' };
+    expect(f.routeLetter('well')).toBe(true);
+    const talk = () => {
+      start();
+      release();
+      tick(0.2);
+    };
+    talk();
+    expect(f.book.errand).toMatchObject({ toward: 'well' });
+    expect(f.book.errand.reply).toBeUndefined();
+    expect(f.prompt).toContain('改请阿福转告');
+    tick(7);
+    expect(f.prompt).not.toContain('转告');
+    talk();
+    expect(f.book.errand.reply).toBeUndefined();
+    local.face++;
+    talk();
+    expect(f.book.errand.reply).toBeUndefined();
+    f.select('fish');
+    talk();
+    expect(f.book.errand.reply).toBeUndefined();
+    leave();
+    tick(0.2);
+    expect(f.prompt).not.toContain('转告');
+    expect(f.book.errand.reply).toBeUndefined();
+  });
+  it('waits for a clear second tap before reporting to the original owner', () => {
+    const { f, start, release, tick } = lane();
+    f.book.errand = { ...neighbour, at: 'well' };
+    start();
+    release();
+    tick(0.2);
+    expect(f.prompt).toContain('向阿福回话');
+    expect(f.book.errand.reply).toBeUndefined();
+    start();
+    release();
+    expect(f.book.errand.reply).toBe('witness');
+    expect(f.book.errand.answeredBy).toBeUndefined();
+  });
   it('distinguishes a namesake in the street, in the conversation and in the memory after reload', () => {
     const { f, h, ctx, store, start, release, tick } = lane();
     f.book.errand = { ...neighbour, id: 'resident:26', face: 26, at: 'well', joint: true };
@@ -548,6 +589,18 @@ describe('one family story, not a line repeated by the whole village', () => {
     expect(f.prompt).toContain('另一位阿福');
     start();
     release();
+    tick(0.17);
+    expect(f.book.errand?.reply).toBeUndefined();
+    expect(f.prompt).toContain('请另一位阿福转告');
+    start();
+    release();
+    expect(
+      h.log.some(
+        (event) =>
+          event.type === 'toast' &&
+          (event.payload as { text: string }).text.includes('我替你给另一位阿福捎个话'),
+      ),
+    ).toBe(true);
     expect(
       h.log.some(
         (e) => e.type === 'toast' && (e.payload as { text: string }).text.startsWith('另一位阿福「'),

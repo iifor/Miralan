@@ -187,7 +187,11 @@ export class JournalSystem implements System {
       }
       this.close();
       if (f.returning)
-        this.ctx.events.emit('toast', { text: '再倒下一次，先前的墨就会散掉。', seconds: 4, defeat: 'followup' });
+        this.ctx.events.emit('toast', {
+          text: '再倒下一次，先前的墨就会散掉。',
+          seconds: 4,
+          defeat: 'followup',
+        });
       return;
     }
     if (key.startsWith('person-')) {
@@ -382,7 +386,7 @@ export class JournalSystem implements System {
       this.render('main');
       return;
     }
-    if (key === 'home' || key === 'drift') {
+    if (key === 'home' || key === 'drift' || key === 'both') {
       if (f.choose(key)) return this.close();
     } else if (key === 'recall') {
       if (f.recall()) return this.close();
@@ -458,6 +462,11 @@ export class JournalSystem implements System {
     const p = pageFor(f, this.page, this.offsets, this.askedForHint);
     const pinned = f.book.focus === this.page;
     this.puzzle = !!p.puzzle;
+    const keys = this.puzzle
+      ? '方向键 对齐'
+      : (p.actions?.match(/<button /g)?.length ?? 0) > 1
+        ? 'Tab 选项'
+        : '方向键 翻页';
     this.el.dataset.fish = String(this.fish);
     this.el.dataset.page = this.page;
     this.el.classList.toggle('tj-puzzle', this.puzzle);
@@ -483,12 +492,13 @@ export class JournalSystem implements System {
         <div class="tj-leaf" tabindex="0">
           <h3>${p.title}</h3>${p.art}${p.caption ? `<div class="tj-caption">${p.caption}</div>` : ''}
           ${p.text ? `<p class="tj-note">${p.text}</p>` : ''}${p.controls ?? ''}
-          <p class="tj-hint">${p.hint}</p>
+          ${p.fixedHint ? '' : `<p class="tj-hint">${p.hint}</p>`}
         </div>
         <i class="tj-fall" aria-hidden="true"></i>
+        ${p.fixedHint ? `<p class="tj-choice" id="tj-choice">${p.hint}</p>` : ''}
         <div class="tj-message" role="status"></div>
-        <footer>
-          <small><span class="tj-keys">${this.puzzle ? '方向键 对齐' : '方向键 翻页'}　·　L 合上</span><span class="tj-direction">方向键 选去处　·　回车 出发</span>${this.ctx.net ? '　联机中，世界仍在继续' : ''}</small>
+        <footer${p.fixedHint ? ' aria-describedby="tj-choice"' : ''}>
+          <small><span class="tj-keys">${keys}　·　L 合上</span><span class="tj-direction">方向键 选去处　·　回车 出发</span>${this.ctx.net ? '　联机中，世界仍在继续' : ''}</small>
           <div>${p.actions || (pinned ? action('auto', '收起这条线索') : action('pin', this.page === 'stone' && f.canDrift ? '随灯寻迹' : '循此线索', true))}</div>
         </footer>
       </article>

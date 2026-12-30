@@ -87,7 +87,7 @@ export class FieldNotes {
   private readonly sites = new Map<string, Ruin | null>();
   private passed?: string;
   private addressee?: Witness;
-  private offer?: Witness & { until: number };
+  private offer?: Witness & { until: number; reply?: true };
   private readonly conversations = new Map<number, number>();
   get stone() {
     const s = this.ctx.scenes.active;
@@ -266,7 +266,9 @@ export class FieldNotes {
     )
       return false;
     const { x, z } = l.square;
-    this.select('echo');
+    // ask() owns the choice at this particular well. Repeated listens via
+    // the notebook and the physical E / F interaction share the same cycle.
+    this.focusOn('echo');
     d.trail.ask(new Vector3(x, groundAt(l, x, z), z), isDeepWell(l.seed) ? 'F' : 'E', false, realm);
     return true;
   }
@@ -306,8 +308,16 @@ export class FieldNotes {
     );
     if (ctx.dungeons && b.focus === 'roam') ctx.dungeons.guided = false;
     const old = loadTravellerSights(this.key);
-    if (old.altar) witnessTide(b, 'sun', '');
-    if (old.ink) witnessTide(b, 'pool', '');
+    const altar = old.altar && witnessTide(b, 'sun', '');
+    const ink = old.ink && witnessTide(b, 'pool', '');
+    if (altar || ink) this.save();
+    this.release.push(
+      ctx.events.on('well:listen', () => {
+        if (!b.redFlag) return;
+        b.redFlag = undefined;
+        this.save();
+      }),
+    );
     this.release.push(
       ctx.events.on('realm:heard', ({ variant }) => {
         this.lastEcho = variant;
@@ -332,11 +342,15 @@ export class FieldNotes {
         this.fresh = 'echo';
       }),
     );
+    const interrupt = () => {
+      this.offer = undefined;
+      this.wind.stop(false);
+    };
     this.release.push(
-      ctx.events.on('player:hurt', () => this.wind.stop(false)),
-      ctx.events.on('player:attack', () => this.wind.stop(false)),
+      ctx.events.on('player:hurt', interrupt),
+      ctx.events.on('player:attack', interrupt),
       ctx.events.on('ink:attack', ({ remote }) => {
-        if (!remote) this.wind.stop(false);
+        if (!remote) interrupt();
       }),
     );
     this.release.push(
@@ -351,7 +365,7 @@ export class FieldNotes {
     );
     this.release.push(
       ctx.events.on('scene:entered', ({ ref }) => {
-        this.wind.stop(false);
+        interrupt();
         const city = ref.kind === 'city' ? ref.id : undefined;
         if (this.heldMoment?.city !== city) this.heldMoment = undefined;
         let changed = false;
@@ -405,6 +419,24 @@ export class FieldNotes {
     );
   }
 
+  /** Check the durable copy, not just this tab's memory. A full storage
+   * quota can leave only the legacy traveller record readable on reload. */
+  sightsArchived(): boolean {
+    try {
+      const { altar, ink } = loadTravellerSights(this.key);
+      if (!altar && !ink) return true;
+      const text = localStorage.getItem(KEY + this.key);
+      if (!text) return false;
+      const { rubbings } = readJournal(JSON.parse(text));
+      return (
+        (!altar || rubbings.some((r) => r.source === 'sun')) &&
+        (!ink || rubbings.some((r) => r.source !== 'sun'))
+      );
+    } catch {
+      return false;
+    }
+  }
+
   save() {
     this.revision++;
     try {
@@ -421,9 +453,13 @@ export class FieldNotes {
     this.ctx.events.emit('toast', { text, seconds, dialogue: true });
   }
   select(focus: Focus) {
+    this.ctx.dungeons?.trail.cancel();
+    this.focusOn(focus);
+  }
+  private focusOn(focus: Focus) {
+    this.offer = undefined;
     this.book.redFlag = undefined;
     this.heldMoment = undefined;
-    this.ctx.dungeons?.trail.cancel();
     if (this.ctx.dungeons && (focus === 'roam' || focus === 'auto' || focus === 'echo'))
       this.ctx.dungeons.guided = focus !== 'roam';
     if (focus !== 'stone') {
@@ -630,9 +666,10 @@ export class FieldNotes {
           return { label: 'T · ' + notice, do: () => this.open('light') };
         }
       }
+      // A previously chosen place to hang a lamp is still remembered, but
+      // the thread picked most recently determines what T opens at this well.
+      if (this.focus === 'echo') return { label: 'T · 翻看井中回声', do: () => this.open('echo') };
       const job = b.errand?.city === l.id && !b.errand.reply && this.focus !== 'tide';
-      if (this.focus === 'echo' && (!job || b.errand?.toward !== 'well'))
-        return { label: 'T · 翻看井中回声', do: () => this.open('echo') };
       return {
         label:
           'T · ' +
@@ -814,7 +851,13 @@ export class FieldNotes {
     const name = this.speaker(w);
     const ink = w.id === 'pool';
     const offer = this.offer;
-    const accept = offer && offer.until > this.ctx.state.clock && sameWitness(offer, w) && !this.book.errand;
+    const errand = this.book.errand;
+    const replying = errand?.city === w.city && errand.at !== undefined && !errand.reply;
+    const accept =
+      offer &&
+      offer.until > this.ctx.state.clock &&
+      sameWitness(offer, w) &&
+      (offer.reply ? replying : !errand);
     const action = (label: string, tap: () => void): Action => {
       const walk =
         !accept && route && this.ctx.player.waterMode === 'dry' && !this.ctx.combat.infected
@@ -844,6 +887,15 @@ export class FieldNotes {
     }
     const original = this.book.invitedBy;
     const joint = !ink && !!original && !sameWitness(w, original);
+    if (replying && accept) {
+      const same = sameWitness(errand, w);
+      const give = ink ? '向墨池捎话' : same ? '向' + name + '回话' : '请' + name + '转告';
+      return action((errand.toward === 'well' ? '改' : '') + give + '　走开作罢', () => {
+        this.offer = undefined;
+        greet?.();
+        this.talk(w, topic, joint);
+      });
+    }
     const label = accept
       ? (ink ? '捞起纸灯' : joint ? '邀' + name + '一起扎灯' : '接过纸灯') + '　走开作罢'
       : ink
@@ -851,6 +903,24 @@ export class FieldNotes {
         : '和' + name + '说话';
     const tap = () => {
       greet?.();
+      if (replying) {
+        // A greeting must never spend a reply, even when the player pinned
+        // this very person. Give them a moment to walk on or ask someone else.
+        this.offer = { ...w, until: this.ctx.state.clock + 6, reply: true };
+        const opening = ink
+          ? '水面静下来了，像在等你开口。'
+          : name +
+            '「' +
+            (this.company.answer(w) ??
+              (sameWitness(errand, w)
+                ? errand.joint
+                  ? '怎么，咱俩的灯挂好了？'
+                  : '你回来了。灯还亮着吗？'
+                : this.greeting(w, topic))) +
+            '」';
+        this.voice(opening, 6);
+        return;
+      }
       if (!this.book.errand && !accept) {
         this.offer = { ...w, until: this.ctx.state.clock + 6 };
         // A family story belongs to one speaker. Elsewhere the player may
@@ -943,6 +1013,20 @@ export class FieldNotes {
       if (!same) e.answeredBy = w.name;
       if (b.focus === 'light') b.focus = 'auto';
       this.save();
+      if (!same) {
+        if (ink) line('墨池里漾开一圈波纹。你的话顺着水声，去了村里。');
+        else if (e.id === 'pool') line('好，我替你到墨池边喊一声。去年发水，家家都往水上放过一盏灯。');
+        else {
+          const person = (e.name === w.name ? '另一位' : '') + e.name;
+          line(
+            '我替你给' +
+              person +
+              '捎个话。' +
+              (e.at === 'well' ? '刚才打水，桶里也亮着一盏呢。' : '过门时我拨了一下灯穗，响了两声。'),
+          );
+        }
+        return;
+      }
     } else if (mail?.opened && same) {
       line(
         ink
@@ -1017,9 +1101,16 @@ export class FieldNotes {
     this.say('你把话说给井水听。水下有盏灯，轻轻晃了两晃。');
     return true;
   }
-  choose(mode: Lamp) {
+  choose(mode: Lamp | 'both') {
     const well = this.well;
     if (!well || !this.book.solved) return false;
+    if (mode === 'both') {
+      if (!this.fullRealm || this.book.lamp) return false;
+      this.book.lamp = { mode: 'home', city: well.id, village: well.name };
+      this.onward();
+      this.say('一簇灯火留在' + well.name + '，另一簇顺着暗河去了。');
+      return true;
+    }
     this.book.lamp = { mode, city: well.id, village: well.name };
     const focus = this.book.focus;
     const follow = focus === 'tide' || focus === 'auto';
@@ -1178,6 +1269,7 @@ export class FieldNotes {
       this.ctx.dungeons?.active ||
       this.ctx.arena?.inside
     ) {
+      this.offer = undefined;
       this.wind.stop(false);
       this.company.stop();
       this.prompt = '';
@@ -1212,6 +1304,7 @@ export class FieldNotes {
           : undefined;
     if (!action?.accepting) this.offer = undefined;
     if (interactions.focused?.talk?.label()) {
+      this.offer = undefined;
       this.prompt = '';
       this.watching = undefined;
       this.lastSchool = undefined;

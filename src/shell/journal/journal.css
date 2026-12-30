@@ -260,6 +260,7 @@
   transform: translateX(-50%) rotate(45deg);
 }
 .tj-leaf h3 {
+  text-wrap: balance;
   font: clamp(28px, 4.8vh, 40px)/1.32 var(--title);
   color: var(--wood-dark);
   letter-spacing: 0.06em;
@@ -417,6 +418,21 @@
     sans-serif;
   margin-top: 16px;
   text-wrap: pretty;
+}
+.tj-bind .tj-choice {
+  color: #365c51;
+  flex: none;
+  padding: 7px 3px 10px;
+  font:
+    15px/1.55 system-ui,
+    sans-serif;
+  text-wrap: pretty;
+}
+@media (max-width: 650px), (max-height: 540px) {
+  .tj-bind .tj-choice {
+    font-size: 14px;
+    padding-block: 4px 7px;
+  }
 }
 .tj-waterway {
   display: flex;
@@ -742,6 +758,65 @@
 }
 .tj-message:not(:empty) {
   padding: 2px 0 6px;
+}
+.tj-mail-memory {
+  color: #7b5940;
+  margin: 10px 0 0;
+  font: 15px/1.6 var(--serif);
+  text-wrap: pretty;
+}
+.tj-mail-memory .tj-cross {
+  display: inline-flex;
+  vertical-align: baseline;
+  padding: 0;
+  margin-left: 0.7em;
+}
+.tj-mail-memory .tj-cross button {
+  padding: 0;
+  font: inherit;
+  letter-spacing: 0.04em;
+}
+/* Four possible enclosures stay together. Keep the letter itself above
+   the fold on short windows, with its destination rule by the buttons. */
+.tj-bind:has(.tj-mail-memory) {
+  .tj-landscape {
+    width: min(100%, 66vh);
+    margin-block: 9px;
+  }
+  footer button {
+    min-width: auto;
+    padding-inline: clamp(8px, 1.2vw, 18px);
+    font-size: clamp(15px, 1.8vw, 18px);
+    letter-spacing: 0.04em;
+  }
+  @media (max-height: 620px) {
+    .tj-landscape {
+      width: min(100%, 57vh);
+    }
+    .tj-note {
+      font-size: 17px;
+    }
+    .tj-mail-memory {
+      margin-top: 6px;
+    }
+  }
+  @media (max-height: 505px) {
+    .tj-landscape {
+      width: min(100%, 46vh);
+      margin-block: 6px;
+    }
+  }
+  @media (max-width: 540px) {
+    .tj-landscape {
+      width: min(100%, 43vh);
+    }
+    footer div:has(button:nth-child(3)) {
+      display: grid;
+      width: 100%;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 14px;
+    }
+  }
 }
 .tj-sight {
   margin: 8px 0 14px;
