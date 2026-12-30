@@ -11,6 +11,8 @@ export interface FlagSpec {
   readonly color: number;
   readonly phase: number;
   readonly surface?: number;
+  /** Forked fly, with a contrasting lozenge woven into the cloth grid. */
+  readonly pennant?: { readonly seal: number };
 }
 
 /** A light cloth grid: its entire hoist is pinned, its free edge lifts with the wind. */
@@ -33,10 +35,15 @@ export class FlagCloth {
     this.position = geometry.getAttribute('position') as THREE.BufferAttribute;
     this.position.setUsage(THREE.DynamicDrawUsage);
     (geometry.getAttribute('normal') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute(
-      'aColor',
-      new THREE.Float32BufferAttribute(new Float32Array(this.position.count).fill(spec.color), 1),
-    );
+    const dye = new Float32Array(this.position.count).fill(spec.color);
+    if (spec.pennant) {
+      for (let i = 0; i < dye.length; i++) {
+        const row = Math.floor(i / (this.columns + 1));
+        const col = i % (this.columns + 1);
+        if (Math.abs(col - 6) / 3 + Math.abs(row - 4) / 3 <= 1) dye[i] = spec.pennant.seal;
+      }
+    }
+    geometry.setAttribute('aColor', new THREE.Float32BufferAttribute(dye, 1));
     geometry.setAttribute(
       'aSurface',
       new THREE.Float32BufferAttribute(new Float32Array(this.position.count).fill(spec.surface ?? -1), 1),
@@ -91,7 +98,8 @@ export class FlagCloth {
     for (let row = 0; row <= this.rows; row++) {
       const v = row / this.rows;
       for (let col = 0; col <= this.columns; col++) {
-        const u = col / this.columns;
+        const cut = this.spec.pennant ? Math.max(0, col / this.columns - 0.625) * 0.64 * (1 - Math.abs(2 * v - 1)) : 0;
+        const u = col / this.columns - cut;
         const wave =
           lift === 0
             ? 0

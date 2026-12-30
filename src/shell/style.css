@@ -559,6 +559,10 @@ body {
   box-shadow: 0 4px 14px rgba(40, 73, 69, 0.18);
   animation: toast-in 0.25s ease-out;
 }
+.hud-toasts > [data-loss] {
+  white-space: pre-line;
+  line-height: 1.65;
+}
 @keyframes toast-in {
   from {
     opacity: 0;

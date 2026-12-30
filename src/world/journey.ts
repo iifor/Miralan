@@ -77,6 +77,8 @@ export type Errand = Witness & {
 };
 export interface Journal extends WindBook {
   focus: Focus;
+  /** A detour, not a new pin. Only meaningful for the exact bag in the current save. */
+  redFlag?: string;
   rubbings: Rubbing[];
   well?: string;
   solved: boolean;
@@ -149,6 +151,7 @@ export function readJournal(raw?: unknown): Journal {
   const focus = [...THREADS, 'auto', 'roam'].find((f) => f === r.focus) as Focus | undefined;
   const book: Journal = {
     focus: focus ?? 'auto',
+    ...(typeof r.redFlag === 'string' && r.redFlag.length <= 128 && { redFlag: r.redFlag }),
     rubbings: [],
     solved: false,
     fish: [],

@@ -31,6 +31,28 @@ it('reduces distant cloth uploads and resumes full motion when approached', () =
   expect(position.version - distant).toBe(2);
   flags.dispose();
 });
+it('keeps the return flag forked while its gold seal moves with the cloth', () => {
+  const material = new THREE.MeshBasicMaterial();
+  const map = makeWindMap(123);
+  const flag = new FlagCloth({ ...spec, color: 1, pennant: { seal: 3 } }, material);
+  const geometry = flag.mesh.geometry;
+  const dye = geometry.getAttribute('aColor');
+  const pos = geometry.getAttribute('position');
+  const length = (i: number) => Math.hypot(pos.getX(i), pos.getZ(i));
+  const centre = 4 * 17;
+  for (const wind of [0, 6, -5]) {
+    shared.uWind.value.set(wind, 0);
+    flag.update(1, map);
+    expect(length(centre)).toBe(0);
+    expect(length(centre + 16)).toBeLessThan(length(16));
+    expect(dye.getX(centre + 6)).toBe(3);
+    expect(dye.getX(centre + 16)).toBe(1);
+    expect(dye.getX(6)).toBe(1);
+  }
+  flag.dispose();
+  map.dispose();
+  material.dispose();
+});
 it('animates the silhouette of a large studio flag every frame at street and zoomed distances', () => {
   shared.uWind.value.set(6, 0);
   const root = new THREE.Group();

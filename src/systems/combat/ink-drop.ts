@@ -32,15 +32,24 @@ export class InkDropSystem implements System {
       ALWAYS_COLOR,
     );
     g.box({ x: -0.06, y: 0, z: -0.06 }, { x: 0.06, y: 3.2, z: 0.06 }, solid(color('brown')), always);
+    // The gold point and bindings are visible even from the narrow side
+    // of the pennant. Its fold and seal match the bookmark in the journal.
+    const tip = new THREE.OctahedronGeometry(1);
+    g.mesh(tip, new THREE.Matrix4().makeScale(0.14, 0.23, 0.14).setPosition(0, 3.31, 0), color('yellow'), ALWAYS_COLOR);
+    tip.dispose();
+    for (const y of [2.12, 3.08]) {
+      g.box({ x: -0.085, y, z: -0.085 }, { x: 0.085, y: y + 0.08, z: 0.085 }, solid(color('yellow')), always);
+    }
     this.marker = new THREE.Mesh(g.build(), this.material);
     this.flags = new WindFlags(this.marker, ctx.wilderness.seed);
     this.flags.add({
       x: 0,
       y: 3.1,
       z: 0,
-      width: 1.04,
-      height: 0.8,
+      width: 1.34,
+      height: 0.94,
       color: color('red'),
+      pennant: { seal: color('yellow') },
       phase: 1.3,
       surface: ALWAYS_COLOR,
     });
@@ -63,7 +72,8 @@ export class InkDropSystem implements System {
     if (Math.hypot(p.x - drop.x, p.z - drop.z) > TUNING.combat.dropPickupRadius || Math.abs(p.y - drop.y) > 3)
       return;
     const ink = drop.ink;
-    if (this.ctx.apply({ kind: 'recover' }).ok && ink > 0) this.ctx.events.emit('toast', { text: `捡回了 ${ink} 墨` });
+    if (this.ctx.apply({ kind: 'recover' }).ok && ink > 0)
+      this.ctx.events.emit('toast', { text: `捡回了 ${ink} 墨`, defeat: 'followup' });
   }
 
   dispose(): void {

@@ -179,6 +179,17 @@ export class JournalSystem implements System {
     const f = this.field,
       b = f.book;
     if (key === 'close') return this.close();
+    if (key === 'flag') {
+      if (!f.followFlag()) {
+        this.render('main');
+        this.message('那袋墨已经不在了。');
+        return;
+      }
+      this.close();
+      if (f.returning)
+        this.ctx.events.emit('toast', { text: '再倒下一次，先前的墨就会散掉。', seconds: 4, defeat: 'followup' });
+      return;
+    }
     if (key.startsWith('person-')) {
       const i = Number(key.slice(7));
       if (f.company.people[i]) {
@@ -413,6 +424,31 @@ export class JournalSystem implements System {
     const leaf = this.el.open && this.el.querySelector('.tj-leaf');
     if (leaf) leaf.classList.toggle('tj-more', leaf.scrollHeight > leaf.scrollTop + leaf.clientHeight + 2);
   }
+  private flagBookmark() {
+    const f = this.field;
+    const d = f.lostInk;
+    if (!d) return '';
+    const e = d.scene.kind === 'city' && this.ctx.cities.entranceOf(d.scene.id);
+    const place = d.scene.kind === 'wild' ? '野外' : (e && this.ctx.cities.nameOf(e)) || '村里';
+    const distance = Math.round(
+      Math.hypot(d.x - this.ctx.player.position.x, d.z - this.ctx.player.position.z),
+    );
+    const far = distance >= 1000;
+    const via = far ? '远处' : `约 ${distance} 米`;
+    const label = f.returning ? '收起红旗' : `找回 ${d.ink} 墨`;
+    return `<button type="button" class="tj-flag" data-act="flag" aria-pressed="${f.returning}"
+      title="${f.returning ? '收起红旗，接着走原来的路' : '红旗指向掉落的墨。找回后，接着走原来的路。'}">
+      <svg viewBox="0 0 36 42" aria-hidden="true">
+        <path fill="#61452e" d="m9 3 2-1-1 35-2 2z"/>
+        <path fill="#ad331d" d="M10 5c8-6 14 6 24 1l-7 8 6 8c-10 3-16-7-23-2Z"/>
+        <path fill="#ce5436" d="M10 6c9-5 15 6 21 2l-5 6c-7 1-10-6-16-4Z"/>
+        <path fill="#f7db99" d="m18 9 3 4-4 3-2-4z"/>
+        <path fill="#a4311b" d="M9 18c0 5 1 9-6 12l4-6-4 1 5-7zM11 20l7 7-6-2 1 5z"/>
+        <ellipse fill="#61452e" cx="11" cy="37" rx="9" ry="1.3" opacity=".55"/>
+      </svg>
+      <span>${label}</span><small>${escapeText(place)} · ${via}</small>
+    </button>`;
+  }
   private render(focus: 'main' | 'nav') {
     if (focus === 'nav') this.ctx.events.emit('journal:paper', { touch: 'turn' });
     window.clearTimeout(this.nameTimer);
@@ -436,6 +472,7 @@ export class JournalSystem implements System {
     this.el.innerHTML = `<div class="tj-bind">
       <aside><h2 id="tj-title">听潮手记<span aria-hidden="true">澜</span></h2>
         <nav aria-label="手记目录">${nav}</nav>
+        ${this.flagBookmark()}
         <div class="tj-mode">
           <button data-act="auto" aria-pressed="${f.book.focus === 'auto'}">随行指引</button>
           <button data-act="roam" aria-pressed="${f.book.focus === 'roam'}">自由走走</button>

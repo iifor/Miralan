@@ -379,6 +379,19 @@ export function chosenObjective(f: FieldNotes, s: Situation, fallback: Objective
   const { book: b, focus } = f;
   if (f.wind?.flight) return { text: f.wind.heading, target: null };
   const c = s.city;
+  const flag = f.returning && f.lostInk;
+  if (flag && !f.company?.active && !f.ctx.dungeons?.active) {
+    const text = `循红旗找回 ${flag.ink} 墨`;
+    if (s.drop) return { text, target: s.drop };
+    if (flag.scene.kind === 'wild') return leave(f, text, flag);
+    const e = f.ctx.cities.entranceOf(flag.scene.id);
+    if (e) {
+      const name = f.ctx.cities.nameOf(e);
+      const gate = name ? name + (name.endsWith('城') ? '门' : '口') : '村门';
+      return leave(f, `循红旗 · 先到${gate}`, approach(f.ctx, e));
+    }
+    return { text: '找不到回村的路 · L 可收起红旗', target: null };
+  }
   // A real threat or a dropped purse can interrupt a walk without erasing the player's pin.
   if (
     (s.drop?.ink && (focus === 'auto' || distance(f.ctx.player.position, s.drop) < 24)) ||

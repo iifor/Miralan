@@ -174,7 +174,7 @@ export class Hud implements System {
       travellerHint: q('travellerHint'),
     };
     this.release.push(
-      ctx.events.on('toast', ({ text, seconds, once,dialogue }) => {
+      ctx.events.on('toast', ({ text, seconds, once, dialogue, defeat }) => {
         if(dialogue){
           const {x,z}=ctx.player.position;
           this.spoken={line:text,until:ctx.state.clock+(seconds??6),x,z,scene:this.scenes.active,hp:ctx.combat.hp};
@@ -183,7 +183,7 @@ export class Hud implements System {
         }
         // a lesson already learned is not repeated
         if (once && !lesson(once)) return;
-        this.toast(text, seconds);
+        this.toast(text, seconds, undefined, defeat);
       }),
     );
     this.release.push(ctx.events.on('title', ({ text, sub, control }) => this.title(text, sub, control)));
@@ -259,13 +259,18 @@ export class Hud implements System {
     setTimeout(() => el.classList.remove(cls), ms);
   }
 
-  toast(text: string, seconds = 2.5, weapon?: string): void {
+  toast(text: string, seconds = 2.5, weapon?: string, defeat?: GameEvents['toast']['defeat']): void {
     const box = this.el.toasts;
+    const previous = defeat && box.querySelector<HTMLElement>('[data-loss]');
+    const loss = defeat === 'loss' ? text : previous?.dataset.loss;
+    if (previous) previous.remove();
+    if (loss && defeat === 'followup') text = loss + '\n' + text;
     // the same message twice in a row says nothing new
     for (const c of box.children) if (c.textContent === text) return;
     while (box.children.length >= MAX_TOASTS) box.firstElementChild?.remove();
     const t = document.createElement('div');
     if (weapon) t.dataset.weapon = weapon;
+    if (defeat) t.dataset.loss = loss ?? '';
     t.textContent = text;
     box.append(t);
     setTimeout(() => t.remove(), seconds * 1000);

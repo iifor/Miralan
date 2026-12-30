@@ -1,7 +1,7 @@
 import { notesKey } from '@/game/personal-notes';
 import { Vector3 } from 'three';
 import { readingAltar } from '@/systems/combat/ink-front';
-import type { GameContext } from '@/game/types';
+import { sceneKey, type GameContext } from '@/game/types';
 import type { KeyValue } from '@/world/store';
 import { CityScene } from '@/systems/city/city-scene';
 import { WildScene } from '@/systems/wilderness/wild-scene';
@@ -173,6 +173,25 @@ export class FieldNotes {
   }
   get focus() {
     return focusOf(this.book, this.who);
+  }
+  get lostInk() {
+    const { state, combat } = this.ctx;
+    const d = state.drop;
+    return d?.ink && !state.observing && combat.alive && !combat.retreat ? d : undefined;
+  }
+  private get flagKey() {
+    const d = this.lostInk;
+    return d && [sceneKey(d.scene), d.x, d.y, d.z, d.ink].join('/');
+  }
+  get returning() {
+    return !!this.book.redFlag && this.book.redFlag === this.flagKey;
+  }
+  followFlag() {
+    const flag = this.flagKey;
+    if (!flag) return false;
+    this.book.redFlag = this.returning ? undefined : flag;
+    this.save();
+    return true;
   }
   get night() {
     return isNight(calendarClock(this.ctx.state, !!this.ctx.net));
@@ -361,6 +380,10 @@ export class FieldNotes {
     );
     this.release.push(
       ctx.events.on('patch:applied', ({ patch, remote }) => {
+        if (!remote && (patch.kind === 'recover' || patch.kind === 'death') && this.book.redFlag) {
+          this.book.redFlag = undefined;
+          this.save();
+        }
         if (
           !remote &&
           (patch.kind === 'cleanse' || (patch.kind === 'wellGuardFell' && patch.byPlayer)) &&
@@ -398,6 +421,7 @@ export class FieldNotes {
     this.ctx.events.emit('toast', { text, seconds, dialogue: true });
   }
   select(focus: Focus) {
+    this.book.redFlag = undefined;
     this.heldMoment = undefined;
     this.ctx.dungeons?.trail.cancel();
     if (this.ctx.dungeons && (focus === 'roam' || focus === 'auto' || focus === 'echo'))

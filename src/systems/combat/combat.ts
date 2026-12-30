@@ -393,6 +393,7 @@ export class CombatSystem implements System, CombatApi {
     this.ctx.events.emit('toast', {
       // the objective then points back to the dropped ink
       text: [cause, ...losses].join('，'),
+      defeat: 'loss',
       seconds: 5,
     });
   }
@@ -434,7 +435,12 @@ export class CombatSystem implements System, CombatApi {
       this.fallenIn = undefined;
       this.leaving = false;
       this.ctx.scenes.enterWild();
-      this.ctx.events.emit('toast', { text: '已退到村门外。原来的路还记在手记里。', seconds: 3 });
+      const ink = this.ctx.state.drop?.ink;
+      this.ctx.events.emit('toast', {
+        text: ink ? '已退到村门外 · L 循红旗找墨' : '已退到村门外。',
+        defeat: 'followup',
+        seconds: ink ? 5 : 3,
+      });
       return;
     }
     this.sinceHurt += dt;

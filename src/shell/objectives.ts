@@ -72,7 +72,7 @@ export class ObjectiveSystem implements System {
   target?: Point;
   corner = false;
   guiding = false;
-  get pinned() { return this.field && this.field.focus !== 'auto' && this.field.focus !== 'roam'; }
+  get pinned() { return this.field && (this.field.returning || (this.field.focus !== 'auto' && this.field.focus !== 'roam')); }
   private escapeFrom?: CityScene;
   private firstInkVillage = false;
   private notedFirstBattle = false;
@@ -131,7 +131,8 @@ export class ObjectiveSystem implements System {
     this.target = undefined;
     this.corner = false;
     const calm = !!facts.traveller || (!facts.city?.threat?.count && !facts.city?.liberation && !facts.nearbyWell?.threat.count);
-    this.guiding = !!this.pinned && calm && !facts.city?.escaping && !facts.drop?.ink;
+    this.guiding = !!this.pinned && calm && !facts.city?.escaping &&
+      (this.field?.returning || !facts.drop?.ink || o.target !== facts.drop);
     const location = sceneKey(this.scenes.active.ref);
     if (o.text !== this.last || location !== this.lastScene) {
       this.last = o.text;

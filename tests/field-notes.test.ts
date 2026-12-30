@@ -71,6 +71,63 @@ function village() {
 }
 
 describe('hands-on field interactions', () => {
+  it('can take a red-flag detour without erasing a pinned village or a later decision to roam', () => {
+    const { ctx, notes: f, store, move } = village();
+    ctx.state.observing = false;
+    f.select('front');
+    f.book.crossing = { city: town.id, as: 'villager', aim: 'contest' };
+    const drop = { scene: { kind: 'wild' as const }, x: town.spawn.x + 500, y: 3, z: town.spawn.z, ink: 18 };
+    const facts = { scene: 'city' as const, drop: null, nextCity: null, visitedCity: true };
+    const idle = { text: '', target: null };
+    move(town.square);
+    expect(f.followFlag()).toBe(false);
+    ctx.state.drop = drop;
+    expect(f.followFlag()).toBe(true);
+    const next = chosenObjective(f, facts, idle);
+    expect(next.text).toContain('18 墨');
+    expect(next.onward).toBe(drop);
+    expect(
+      town.gates.some((_, i) => {
+        const q = gatePoint(town, i);
+        return q.x === next.target?.x && q.z === next.target.z;
+      }),
+    ).toBe(true);
+    const again = new FieldNotes(ctx, store, () => {});
+    expect(again.returning).toBe(true);
+    expect(again.followFlag()).toBe(true);
+    expect(again.returning).toBe(false);
+    expect(again.book.crossing).toEqual(f.book.crossing);
+    again.followFlag();
+    expect(ctx.apply({ kind: 'recover' }).ok).toBe(true);
+    expect(again.book.redFlag).toBeUndefined();
+    expect(again.focus).toBe('front');
+    expect(again.book.crossing?.city).toBe(town.id);
+    ctx.state.drop = drop;
+    again.select('roam');
+    again.followFlag();
+    again.select('roam');
+    expect(again.returning).toBe(false);
+    expect(chosenObjective(again, facts, idle)).toEqual(idle);
+  });
+
+  it('matches the exact drop, never the flag for an earlier defeat or an empty bag', () => {
+    const { ctx, notes: f } = village();
+    ctx.state.observing = false;
+    const drop = { scene: { kind: 'city' as const, id: town.id }, x: 12, y: 4, z: 9, ink: 17 };
+    ctx.state.drop = drop;
+    f.followFlag();
+    const next = chosenObjective(
+      f,
+      { scene: 'city', drop, nextCity: null, visitedCity: true },
+      { text: '', target: null },
+    );
+    expect(next.target).toBe(drop);
+    ctx.state.drop = { ...drop, x: 13 };
+    expect(f.returning).toBe(false);
+    ctx.state.drop = { ...drop, ink: 0 };
+    expect(f.lostInk).toBeUndefined();
+  });
+
   it('only shows the paper lamp after the second interaction, then illustrates the actual choice', () => {
     const { notes: f, greet, move } = village();
     expect(pageFor(f, 'tide', [0, 0]).art).toContain('河湾边的村子');
