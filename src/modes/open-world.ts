@@ -50,11 +50,8 @@ import { ArenaSystem } from '@/systems/arena/arena-system';
 import { ArenaHud } from '@/shell/arena-hud';
 import { NetSystem } from '@/systems/net/net-system';
 import { RemotePlayers } from '@/systems/net/remote-players';
-import { type Fix, applyFix } from '@/world/net/fix';
+import { playerPatches, serverPatches } from '@/game/world-patches';
 import { worldPatchContext } from '@/world/net/patch-context';
-import { standInSlice, withSlice } from '@/world/net/slices';
-import { type Patch, applyPatch } from '@/world/patch';
-import { levelOf } from '@/world/progression';
 import type { WorldState } from '@/world/state';
 import type { KeyValue, WorldStore } from '@/world/store';
 import { Homecomings } from '@/world/city/homecoming';
@@ -172,32 +169,7 @@ export async function startOpenWorld(opts: {
       return { scene: worldRef(ctx.scenes.active.ref), x, y, z };
     },
   };
-  ctx.apply = (patch) => {
-    // Only the host can see every nearby player, including spectators outside the render budget.
-    if ((patch.kind === 'overrun' || patch.kind === 'captureVillage' || patch.kind === 'startCounterattack' || patch.kind === 'finishCounterattack') && ctx.net) {
-      ctx.net.sendPatch(patch);
-      return { ok: true };
-    }
-    const levelBefore = levelOf(ctx.state.growth.xp);
-    const pointsBefore = ctx.state.growth.points;
-    const weaponsBefore = ctx.state.inventory.weapons.length;
-    const result = applyPatch(ctx.state, patch, patchContext);
-    if (result.ok) {
-      // in a server world the server judges it too, and tells the others
-      ctx.net?.sendPatch(patch);
-      ctx.events.emit('patch:applied', { patch });
-      const g = ctx.state.growth;
-      const level = levelOf(g.xp);
-      if (level > levelBefore) ctx.events.emit('growth:level', { level });
-      for (const key of ctx.state.inventory.weapons.slice(weaponsBefore))
-        ctx.events.emit('weapon:unlocked', { key });
-      if (g.points > pointsBefore)
-        ctx.events.emit('growth:points', {
-          gained: g.points - pointsBefore, total: g.points, source: patch.kind === 'claimRealm' ? 'realm' : undefined,
-        });
-    } else ctx.events.emit('patch:rejected', { patch, reason: result.reason });
-    return result;
-  };
+  ctx.apply = playerPatches(ctx, patchContext);
 
   // the held rifle hangs off the camera, so the camera has to be in the scene graph
   ctx.renderer.scene.add(ctx.renderer.camera);
@@ -246,58 +218,7 @@ export async function startOpenWorld(opts: {
   let arenaHud: ArenaHud | null = null;
   if (opts.net) {
     remote = new RemotePlayers(ctx, opts.hudRoot);
-    // another player's patch, already judged by the server: only its effect on the shared world
-    // lands here; what it pays goes to a stand-in and is thrown away
-    const standIn = standInSlice();
-    // set the server's values, and tell the town on screen what that changed (as others' doing:
-    // it updates what is shown, with none of this player's own sounds or rewards)
-    const correct = (fix: Fix | null): void => {
-      const c = applyFix(ctx.state, fix);
-      if (!c.city) return;
-      const city = c.city;
-      for (const monster of c.defeated)
-        ctx.events.emit('patch:applied', { patch: { kind: 'defeat', city, monster }, remote: true });
-    };
-    const run = (patch: Patch, fix: Fix | null): void => {
-      // the patch creates the town's save if this client has none yet; the fix then sets its values
-      const r = withSlice(ctx.state, standIn, () => applyPatch(ctx.state, patch,
-        patch.kind === 'captureVillage' && patch.quiet ? { ...patchContext, witnessedVigil: true } : patchContext));
-      // Travel time and clock skew can put a witnessed capture just beyond the
-      // local trace window. Apply the host's values before evaluating ownership.
-      if (patch.kind === 'captureVillage') {
-        correct(fix);
-        const after = ctx.state.cities.get(patch.city);
-        if (r.ok || (fix?.city?.id === patch.city && after && !after.peaceful && !after.completed))
-          ctx.events.emit('patch:applied', { patch, remote: true });
-        return;
-      }
-      if (r.ok) ctx.events.emit('patch:applied', { patch, remote: true });
-      correct(fix);
-    };
-    // a patch in a town this client has not worked out yet waits while the worker lays it out,
-    // rather than stalling the frame (in order; after a few seconds it is worked out here)
-    const waiting: { patch: Patch; fix: Fix | null; since: number }[] = [];
-    const remotePatches = {
-      apply(patch: Patch, fix: Fix | null): void {
-        if ('city' in patch && !ctx.cities.byId(patch.city)) {
-          const e = ctx.cities.entranceOf(patch.city);
-          if (!e) return;
-          ctx.cities.prefetch(e);
-          waiting.push({ patch, fix, since: performance.now() });
-        } else if (waiting.length) waiting.push({ patch, fix, since: performance.now() });
-        else run(patch, fix);
-      },
-      flush(): void {
-        while (waiting.length) {
-          const w = waiting[0]!;
-          const ready = !('city' in w.patch) || ctx.cities.byId(w.patch.city);
-          if (!ready && performance.now() - w.since < 3000) break;
-          waiting.shift();
-          run(w.patch, w.fix);
-        }
-      },
-      correct,
-    };
+    const remotePatches = serverPatches(ctx, patchContext);
     net = new NetSystem(ctx, opts.net, remote, remotePatches, () => belt.inHand(), opts.aiPlayer);
     ctx.net = net;
     arena = new ArenaSystem(ctx, net, remote, weapons, !!opts.aiPlayer);

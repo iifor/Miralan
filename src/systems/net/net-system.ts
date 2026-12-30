@@ -106,7 +106,7 @@ export class NetSystem implements System, NetApi {
   private seq = 0;
   /** This player's patches the server has not answered yet. */
   private readonly pending = new Set<number>();
-  private readonly captures = new Map<number, Extract<Patch, {kind:'captureVillage'}>>();
+  private readonly pendingControl = new Map<number, Extract<Patch, {kind: 'captureVillage' | 'restoreAltar'}>>();
   private factionReply: { seq: number; finish: (result: PatchResult) => void } | null = null;
   private keeping = new Set<string>();
   private readonly last = new THREE.Vector3();
@@ -311,9 +311,17 @@ export class NetSystem implements System, NetApi {
     if (this.conn.welcome.travellerAI && !this.down) this.conn.send({ t: 'traveller', trail });
   }
 
+  restoring(city: string): boolean {
+    if (this.down) return false;
+    for (const p of this.pendingControl.values())
+      if (p.kind === 'restoreAltar' && p.city === city) return true;
+    return false;
+  }
+
   sendPatch(patch: Patch): void {
+    if (patch.kind === 'restoreAltar' && this.restoring(patch.city)) return;
     this.pending.add(++this.seq);
-    if (patch.kind === 'captureVillage') this.captures.set(this.seq, patch);
+    if (patch.kind === 'captureVillage' || patch.kind === 'restoreAltar') this.pendingControl.set(this.seq, patch);
     this.conn.send({ t: 'patch', seq: this.seq, patch });
   }
 
@@ -457,20 +465,26 @@ export class NetSystem implements System, NetApi {
         break;
       }
       case 'ok': {
+        if (!this.pending.has(m.seq)) break;
         this.answered(m.seq, m.fix, m.you);
-        // Area and capture travel in order. Do not run a speculative capture
-        // against the pre-overrun state, or show a victory before the host accepts.
-        const capture = this.captures.get(m.seq);
-        if (capture) {
-          this.captures.delete(m.seq);
-          this.ctx.events.emit('patch:applied', { patch: capture });
+        const patch = this.pendingControl.get(m.seq);
+        if (patch) {
+          this.pendingControl.delete(m.seq);
+          this.ctx.events.emit('patch:applied', { patch });
         }
         if (this.factionReply?.seq === m.seq) this.factionReply.finish({ ok: true });
         break;
       }
-      case 'rejected':
-        this.captures.delete(m.seq);
+      case 'rejected': {
+        if (!this.pending.has(m.seq)) break;
+        const patch = this.pendingControl.get(m.seq);
+        this.pendingControl.delete(m.seq);
         this.answered(m.seq, m.fix, m.you);
+        // Both players can finish the hold on the same frame. One restored
+        // the altar, and the other has just received the same victory.
+        if (patch?.kind === 'restoreAltar' && m.fix?.city?.id === patch.city &&
+          m.fix.city.completed && this.ctx.state.growth.milestones.includes(`city:${patch.city}:restored`)) break;
+        if (patch) this.ctx.events.emit('patch:rejected', { patch, reason: m.reason });
         if (this.factionReply?.seq === m.seq) {
           this.factionReply.finish({ ok: false, reason: m.reason });
           break;
@@ -482,6 +496,7 @@ export class NetSystem implements System, NetApi {
             seconds: 3,
           });
         break;
+      }
       case 'gesture':
         this.remote.gesture(m.from, m.g, undefined, m.variant);
         break;

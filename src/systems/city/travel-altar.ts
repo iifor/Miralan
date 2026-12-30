@@ -207,6 +207,7 @@ export class TravelAltar {
           if (!p?.unlocked)
             return `祭坛沉在墨池里 · 先打退全村 50% 的墨怪（${p?.defeated ?? 0}/${p?.required ?? 0}）`;
           if (!p.captured) return `打退守坛的墨怪 · 还剩 ${p.remaining} 只`;
+          if (ctx.net?.restoring?.(layout.id)) return '等待祭坛回应…';
           return `长按 E 修好祭坛 · 让村里人回家${this.repair > 0 ? ` · ${Math.floor(this.repair * 100)}%` : ''}`;
         },
         canHold: () =>
@@ -214,6 +215,7 @@ export class TravelAltar {
             ? !!action.label() && (action.canHold?.() ?? true)
             : !!(
                 progress()?.captured &&
+                !ctx.net?.restoring?.(layout.id) &&
                 progress()?.unlocked &&
                 ctx.combat.alive &&
                 !ctx.combat.infected &&

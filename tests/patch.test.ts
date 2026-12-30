@@ -186,6 +186,27 @@ describe('skeleton fingerprints', () => {
     expect(cityStates(s, 'c', withSurfaces(recoloured)).reset).toBe(false);
   });
 
+  it('keeps the browser base64 format for all bytes, padding lengths and old wrapped records', () => {
+    const s = residentWorld('w', 1);
+    cityStates(s, 'c', SKEL);
+    const town = s.cities.get('c')!;
+    for (const n of [0, 1, 2, 3, 255, 256, 257, 4097]) {
+      const bytes = Uint8Array.from({ length: n }, (_, i) => (i * 151 + 127) & 255);
+      town.states = bytes;
+      town.defeated = bytes;
+      const save = JSON.parse(serializeWorld(s));
+      const expected = btoa(String.fromCharCode(...bytes));
+      expect(save.cities.c).toMatchObject({ s: expected, d: expected });
+      save.cities.c.d = expected.replace(/=+$/, '').replace(/.{17}/g, '$&\r\n');
+      expect(deserializeWorld(JSON.stringify(save)).cities.get('c')!.defeated).toEqual(bytes);
+    }
+    const bad = JSON.parse(serializeWorld(s));
+    for (const s of ['A', 'a!AA', 'AB===', 'ab=c', 'abc==', '____', null]) {
+      bad.cities.c.s = s;
+      expect(() => deserializeWorld(JSON.stringify(bad))).toThrow(SaveError);
+    }
+  });
+
   it('adopts the surface count of v1 saves without carrying over painted surfaces', () => {
     const v1 = JSON.stringify({
       version: 1,

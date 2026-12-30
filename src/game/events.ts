@@ -35,7 +35,7 @@ export interface GameEvents {
   /** A change to the save. `remote`: another player's (or the server's correction), in a
    * server world: the world shows it, but it is not this player's doing (no sound, splash or
    * playtest entry of their own). */
-  'patch:applied': { readonly patch: Patch; readonly remote?: boolean };
+  'patch:applied': { readonly patch: Patch; readonly remote?: boolean; readonly settled?: boolean };
   'patch:rejected': { readonly patch: Patch; readonly reason: string };
   'scene:entered': { readonly ref: PlaceRef; readonly name: string };
   /** Emitted once for a local change of control, with the outcome from the player's perspective. */

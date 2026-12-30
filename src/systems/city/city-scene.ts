@@ -190,14 +190,14 @@ export class CityScene implements GameScene {
     yield;
     this.monsters = new CityMonsters(ctx, layout, defeated, this.physics, this.root, this.material);
     this.release.push(
-      ctx.events.on('patch:applied', ({ patch, remote }) => {
+      ctx.events.on('patch:applied', ({ patch, remote, settled }) => {
         if (!('city' in patch) || patch.city !== layout.id) return;
         const restored = patch.kind === 'restoreAltar' && this.completed;
         if (!restored && patch.kind !== 'captureVillage') return;
         const changed = this.syncControl();
-        if (restored) this.claimReward();
-        if (changed && ctx.scenes.active === this)
-          this.announceControl(!remote && patch.kind === 'captureVillage' && !!patch.quiet);
+        if (!changed || ctx.scenes.active !== this) return;
+        if (restored && remote && !settled) this.claimReward();
+        this.announceControl(!remote && patch.kind === 'captureVillage' && !!patch.quiet);
       }),
     );
     if (travelAltar(layout)) this.altar = new TravelAltar(ctx, layout, this.physics, this.root);
@@ -283,14 +283,12 @@ export class CityScene implements GameScene {
     return true;
   }
 
-  /** A teammate may have restored the altar on the server before we received our reward. */
+  /** Earlier v27 servers left it to present teammates to claim their own reward. */
   private claimReward(): void {
     const state = this.ctx.state;
     if (state.observing || state.infectedAt || this.peaceful || !this.completed) return;
     if (state.growth.milestones.includes(`city:${this.layout.id}:restored`)) return;
-    const hadGlider = this.ctx.state.inventory.glider;
-    if (!this.ctx.apply({ kind: 'complete', city: this.layout.id }).ok) return;
-    if (!hadGlider) this.ctx.events.emit('toast', { text: '得到纸飞机：在空中按住空格滑翔', seconds: 6 });
+    this.ctx.apply({ kind: 'complete', city: this.layout.id });
   }
 
   private announceControl(vigil: boolean): void {

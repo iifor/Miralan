@@ -87,7 +87,8 @@ export function command(id: number, raw: string) {
           ? { t: 'ok', seq: m.seq, fix: r.fix, you }
           : { t: 'rejected', seq: m.seq, kind: m.patch.kind, reason: r.reason, you, fix: r.fix },
       });
-      if (r.ok && r.shared)
+      if (r.restoration) out.push(...arena(r.restoration));
+      else if (r.ok && r.shared)
         out.push({
           ids: host
             .everyone()

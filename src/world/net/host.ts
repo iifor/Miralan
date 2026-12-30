@@ -25,7 +25,7 @@ import type { TravelOption, Sighting } from '../wilderness/traveller-options';
 import type { Look } from '@/content/characters';
 import { ARENA } from '@/content/arena';
 import { TUNING } from '@/content/tuning';
-import { fallenId, applyPatch, type Patch, type PatchResult } from '../patch';
+import { fallenId, applyPatch, rewardRestoration, type Patch, type PatchResult } from '../patch';
 import { cleanName, validLook } from '../profile';
 import { turnKite } from './kite';
 import {
@@ -131,6 +131,8 @@ export type JoinResult =
   | { readonly ok: false; readonly reason: string };
 
 export type PatchOutcome = PatchResult & {
+  /** Restorations settle personal rewards while changing the shared village. */
+  readonly restoration?: Outgoing[];
   readonly shared: boolean;
   /** The values the shared world ended with: what the patch changed if it went through, or
    * the true state of what it touched if not (so the sender can undo its early local change). */
@@ -711,6 +713,8 @@ export class WorldHost {
     });
     const m = this.members.get(id);
     if (!m) return fail('不在这个世界里');
+    // A late arrival cannot retroactively join the defence, even with a valid town id.
+    if (patch.kind === 'complete') return fail('修复奖励已在祭坛亮起时发给在场的明澜玩家');
     let usedPulse: Member['lastPulse'];
     if (patch.kind === 'startCounterattack') {
       if (this.arena.has(id)) return fail('竞技场内不触发反攻');
@@ -844,7 +848,25 @@ export class WorldHost {
       for (const peer of this.members.values()) if (peer.vigil?.city === patch.city) peer.vigil = undefined;
     this.dirty = true;
     // what the shared world ended with (stamped with the server's clock, where it matters)
-    return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: this.truth(patch, cityBefore) };
+    const fix = this.truth(patch, cityBefore);
+    if (patch.kind === 'restoreAltar' && fix?.city) {
+      // Settle *before* the broadcast. A teammate may also be holding E, or disconnect
+      // before their client can ask for a reward. Do not broadcast who was here.
+      const city = fix.city;
+      const personal = (reward: boolean): Fix => ({ ...fix, city: { ...city, reward } });
+      const restoration: Outgoing[] = [];
+      for (const peer of this.members.values()) {
+        if (peer.id === id) continue;
+        const { player, observing, infectedAt } = peer.slice;
+        const present = !observing && !infectedAt && !this.arena.has(peer.id) &&
+          peer.town === patch.city && player?.scene.kind === 'city' && player.scene.id === patch.city &&
+          this.uptime - peer.motionAt <= 5 && this.wilderness.townAt(player.x, player.z, 1)?.cityId === patch.city;
+        const reward = present && rewardRestoration(peer.slice, patch.city);
+        restoration.push({ to: peer.id, m: { t: 'applied', from: id, patch, fix: personal(reward) } });
+      }
+      return { ok: true, shared: true, fix: personal(true), restoration };
+    }
+    return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix };
   }
 
   /** Whether this player may act in this town now (see TOWN_BUDGET); remembers it if so. */

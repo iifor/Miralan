@@ -10,6 +10,8 @@ import { validCounterattack, type Counterattack } from '../counterattack';
 type Pairs = [number, number][];
 
 export interface CityFix {
+  /** On a confirmed restoration only, private to the recipient. Older hosts omit it. */
+  readonly reward?: boolean;
   readonly counterattack?: Counterattack | null;
   readonly id: string;
   readonly states?: Pairs;

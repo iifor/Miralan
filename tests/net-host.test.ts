@@ -161,12 +161,14 @@ it('shares altar conquest, requires nearby repair, and awards each rescuer once'
   expect(h.patch(a, repair).ok).toBe(false);
   const motion = { ...at(altar.x, altar.z), p: [altar.x, altar.y + 0.21, altar.z] as const };
   h.move(a, motion, { kind: 'city', id: town.cityId }, town.cityId);
-  expect(h.patch(a, repair)).toMatchObject({ ok: true, shared: true, fix: { city: { completed: true } } });
+  const before = deserializeSlice(h.sliceOf(b)!);
+  expect(h.patch(a, repair)).toMatchObject({
+    ok: true, shared: true, fix: { city: { completed: true, reward: true } },
+    restoration: [{ to: b, m: { t: 'applied', fix: { city: { reward: true } } } }],
+  });
   expect(h.patch(a, repair).ok).toBe(false);
   const complete = { kind: 'complete', city: town.cityId } as const;
   expect(h.patch(a, complete).ok).toBe(false);
-  const before = deserializeSlice(h.sliceOf(b)!);
-  expect(h.patch(b, complete)).toMatchObject({ ok: true, shared: false });
   const rewarded = deserializeSlice(h.sliceOf(b)!);
   expect(rewarded.inventory.ink).toBeGreaterThan(before.inventory.ink);
   expect(rewarded.growth.milestones).toContain(`city:${town.cityId}:restored`);

@@ -5308,17 +5308,37 @@ var Rules = (() => {
     var _a2;
     return ((_a2 = state.cities.get(cityId)) == null ? void 0 : _a2.completed) || peacefulVillage(state, cityId) ? 1 : 0;
   }
-  var toBase64 = (bytes) => {
+  var BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  function toBase64(bytes) {
+    var _a2, _b;
     let s = "";
-    for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-    return btoa(s);
-  };
-  var fromBase64 = (text) => {
-    const s = atob(text);
-    const out = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    for (let i = 0; i < bytes.length; i += 3) {
+      const n = bytes[i] << 16 | ((_a2 = bytes[i + 1]) != null ? _a2 : 0) << 8 | ((_b = bytes[i + 2]) != null ? _b : 0);
+      s += BASE64[n >>> 18] + BASE64[n >>> 12 & 63];
+      s += i + 1 < bytes.length ? BASE64[n >>> 6 & 63] : "=";
+      s += i + 2 < bytes.length ? BASE64[n & 63] : "=";
+    }
+    return s;
+  }
+  function fromBase64(text) {
+    if (typeof text !== "string") throw new SaveError("\u5B58\u6863\u7F3A\u5C11\u6751\u5E84\u8BB0\u5F55");
+    let s = text.replace(/[\t\n\f\r ]/g, "");
+    if (s.length % 4 === 0) s = s.replace(/={1,2}$/, "");
+    if (s.length % 4 === 1) throw new SaveError("\u5B58\u6863\u4E2D\u7684\u6751\u5E84\u8BB0\u5F55\u4E0D\u5B8C\u6574");
+    const out = new Uint8Array(Math.floor(s.length * 3 / 4));
+    let n = 0, bits = 0, next = 0;
+    for (let i = 0; i < s.length; i++) {
+      const value = BASE64.indexOf(s[i]);
+      if (value < 0) throw new SaveError("\u5B58\u6863\u4E2D\u7684\u6751\u5E84\u8BB0\u5F55\u65E0\u6CD5\u8BC6\u522B");
+      n = n << 6 | value;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        out[next++] = n >>> bits;
+      }
+    }
     return out;
-  };
+  }
   function serializeWorld(state) {
     const json = __spreadProps(__spreadValues(__spreadValues({
       version: state.version,
@@ -6505,6 +6525,13 @@ var Rules = (() => {
 
   // src/world/patch.ts
   var fail = (reason) => ({ ok: false, reason });
+  function rewardRestoration(state, city) {
+    if (!milestone(state.growth, `city:${city}:restored`, MILESTONES.cityRestored)) return false;
+    state.inventory.ink += TUNING.city.completeReward.ink;
+    state.growth.xp += XP.cityRestored;
+    state.inventory.glider = true;
+    return true;
+  }
   var OK = { ok: true };
   function observerAction(patch) {
     switch (patch.kind) {
@@ -6930,11 +6957,7 @@ var Rules = (() => {
         } else if (!saved.completed) {
           return fail("\u8BF7\u5148\u4FEE\u590D\u796D\u575B");
         }
-        if (previouslyRewarded) return OK;
-        inv.ink += TUNING.city.completeReward.ink;
-        state.growth.xp += XP.cityRestored;
-        milestone(state.growth, restored, MILESTONES.cityRestored);
-        inv.glider = true;
+        rewardRestoration(state, patch.city);
         return OK;
       }
       case "defeat": {
@@ -9567,7 +9590,7 @@ var Rules = (() => {
     }
     /** Judge a player's patch against their own things and the shared world. */
     patch(id, patch) {
-      var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k;
+      var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
       const fail2 = (reason) => ({
         ok: false,
         reason,
@@ -9576,6 +9599,7 @@ var Rules = (() => {
       });
       const m = this.members.get(id);
       if (!m) return fail2("\u4E0D\u5728\u8FD9\u4E2A\u4E16\u754C\u91CC");
+      if (patch.kind === "complete") return fail2("\u4FEE\u590D\u5956\u52B1\u5DF2\u5728\u796D\u575B\u4EAE\u8D77\u65F6\u53D1\u7ED9\u5728\u573A\u7684\u660E\u6F9C\u73A9\u5BB6");
       let usedPulse;
       if (patch.kind === "startCounterattack") {
         if (this.arena.has(id)) return fail2("\u7ADE\u6280\u573A\u5185\u4E0D\u89E6\u53D1\u53CD\u653B");
@@ -9693,7 +9717,21 @@ var Rules = (() => {
         for (const peer of this.members.values()) if (((_k = peer.vigil) == null ? void 0 : _k.city) === patch.city) peer.vigil = void 0;
       }
       this.dirty = true;
-      return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix: this.truth(patch, cityBefore) };
+      const fix = this.truth(patch, cityBefore);
+      if (patch.kind === "restoreAltar" && (fix == null ? void 0 : fix.city)) {
+        const city = fix.city;
+        const personal = (reward) => __spreadProps(__spreadValues({}, fix), { city: __spreadProps(__spreadValues({}, city), { reward }) });
+        const restoration = [];
+        for (const peer of this.members.values()) {
+          if (peer.id === id) continue;
+          const { player, observing, infectedAt } = peer.slice;
+          const present = !observing && !infectedAt && !this.arena.has(peer.id) && peer.town === patch.city && (player == null ? void 0 : player.scene.kind) === "city" && player.scene.id === patch.city && this.uptime - peer.motionAt <= 5 && ((_l = this.wilderness.townAt(player.x, player.z, 1)) == null ? void 0 : _l.cityId) === patch.city;
+          const reward = present && rewardRestoration(peer.slice, patch.city);
+          restoration.push({ to: peer.id, m: { t: "applied", from: id, patch, fix: personal(reward) } });
+        }
+        return { ok: true, shared: true, fix: personal(true), restoration };
+      }
+      return { ok: true, shared: SHARED_KINDS.has(patch.kind), fix };
     }
     /** Whether this player may act in this town now (see TOWN_BUDGET); remembers it if so. */
     townAllowed(m, town) {
@@ -9955,7 +9993,8 @@ var Rules = (() => {
           ids: [id],
           message: r.ok ? { t: "ok", seq: m.seq, fix: r.fix, you } : { t: "rejected", seq: m.seq, kind: m.patch.kind, reason: r.reason, you, fix: r.fix }
         });
-        if (r.ok && r.shared)
+        if (r.restoration) out.push(...arena(r.restoration));
+        else if (r.ok && r.shared)
           out.push({
             ids: host.everyone().filter((p) => p.id !== id).map((p) => p.id),
             message: { t: "applied", from: id, patch: m.patch, fix: r.fix }

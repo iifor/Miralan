@@ -334,17 +334,40 @@ interface WorldJson {
   nextMark?: number;
 }
 
-const toBase64 = (bytes: Uint8Array): string => {
+// The room VM has no browser globals (including atob and btoa). Keep the existing
+// base64 save format, working directly on the two byte arrays in each town.
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function toBase64(bytes: Uint8Array): string {
   let s = '';
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]!);
-  return btoa(s);
-};
-const fromBase64 = (text: string): Uint8Array => {
-  const s = atob(text);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i]! << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    s += BASE64[n >>> 18]! + BASE64[(n >>> 12) & 63]!;
+    s += i + 1 < bytes.length ? BASE64[(n >>> 6) & 63] : '=';
+    s += i + 2 < bytes.length ? BASE64[n & 63] : '=';
+  }
+  return s;
+}
+
+function fromBase64(text: string): Uint8Array {
+  // Also read old exports with omitted padding or ASCII line breaks.
+  if (typeof text !== 'string') throw new SaveError('存档缺少村庄记录');
+  let s = text.replace(/[\t\n\f\r ]/g, '');
+  if (s.length % 4 === 0) s = s.replace(/={1,2}$/, '');
+  if (s.length % 4 === 1) throw new SaveError('存档中的村庄记录不完整');
+  const out = new Uint8Array(Math.floor(s.length * 3 / 4));
+  let n = 0, bits = 0, next = 0;
+  for (let i = 0; i < s.length; i++) {
+    const value = BASE64.indexOf(s[i]!);
+    if (value < 0) throw new SaveError('存档中的村庄记录无法识别');
+    n = (n << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[next++] = n >>> bits;
+    }
+  }
   return out;
-};
+}
 
 export function serializeWorld(state: WorldState): string {
   const json: WorldJson = {

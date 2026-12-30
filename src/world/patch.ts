@@ -110,6 +110,16 @@ export interface PatchContext {
 }
 
 const fail = (reason: string): PatchResult => ({ ok: false, reason });
+
+/** The same one-time payout in a solo world, on the host and for a confirmed teammate.
+ * Eligibility is decided at the altar, never by visiting a restored town later. */
+export function rewardRestoration(state: Pick<WorldState, 'growth' | 'inventory'>, city: string): boolean {
+  if (!milestone(state.growth, `city:${city}:restored`, MILESTONES.cityRestored)) return false;
+  state.inventory.ink += TUNING.city.completeReward.ink;
+  state.growth.xp += XP.cityRestored;
+  state.inventory.glider = true;
+  return true;
+}
 const OK: PatchResult = { ok: true };
 
 function observerAction(patch: Patch): boolean {
@@ -530,11 +540,7 @@ function applyRules(state: WorldState, patch: Patch, ctx: PatchContext): PatchRe
       } else if (!saved.completed) {
         return fail('请先修复祭坛');
       }
-      if (previouslyRewarded) return OK;
-      inv.ink += TUNING.city.completeReward.ink;
-      state.growth.xp += XP.cityRestored;
-      milestone(state.growth, restored, MILESTONES.cityRestored);
-      inv.glider = true;
+      rewardRestoration(state, patch.city);
       return OK;
     }
     case 'defeat': {

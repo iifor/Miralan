@@ -287,7 +287,8 @@ export function serve(defaultHost: WorldHost, opts: ServeOptions): Promise<Serve
           else {
             send(ws, { t: 'ok', seq: m.seq, fix: r.fix, you });
             // the checked, rebuilt patch: nothing a client added rides along to the others
-            if (r.shared) broadcast({ t: 'applied', from: id, patch: m.patch, fix: r.fix }, id);
+            if (r.restoration) deliver(r.restoration);
+            else if (r.shared) broadcast({ t: 'applied', from: id, patch: m.patch, fix: r.fix }, id);
           }
           break;
         }

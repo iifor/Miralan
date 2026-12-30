@@ -347,6 +347,8 @@ export interface NetApi {
   readonly max: number;
   /** Why the connection went down, once it has; null while connected. */
   readonly down: string | null;
+  /** Waiting for the host's verdict on a held altar. */
+  restoring?(city: string): boolean;
   sendPatch(patch: Patch): void;
   leave(): void;
 }
