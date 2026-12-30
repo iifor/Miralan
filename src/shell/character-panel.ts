@@ -46,7 +46,7 @@ export function journeySections(ctx: GameContext): string {
     return `<tr><td><b>${r.name}</b></td><td class="n">残忆 ${rewarded ? 3 : relics} / 3</td><td class="muted">${status}</td></tr>`;
   }).join('');
 
-  const contTitle = ink ? '连通四洲 · 墨脉' : '连通四洲 · 祭坛';
+  const contTitle = ink ? '连通四洲 · 墨脉' : '连通四洲 · 祭坛 <small>各洲现况</small>';
   return `<section><h3>${contTitle}</h3><table aria-label="四洲进度">${contRows}</table></section>` +
     (realmRows ? `<section><h3>井中回声 <small>残忆收在听潮手记里</small></h3><table aria-label="三境残忆">${realmRows}</table></section>` : '');
 }
@@ -137,7 +137,9 @@ export class CharacterPanel implements System {
       落灯: '珊瑚滩 · 扇贝滩 · 远海海鱼',
       赭泉: '赭石岩 · 绿洲芦苇 · 荒漠遗迹',
     };
-    const restoredCities = Array.from(state.cities.values()).filter((c) => c.completed).length;
+    // Count personal history even after a village falls again. Four continents
+    // above use current ownership, which can change while the player is away.
+    const restoredCities = g.milestones.filter(m => m.startsWith('city:') && m.endsWith(':restored')).length;
     const wildPlace = wildernessPlaceAt(this.ctx.wilderness, pos.x, pos.z);
     const where = region
       ? `${wildPlace.name}（${region.landscape}）`
@@ -147,7 +149,8 @@ export class CharacterPanel implements System {
     const growth = state.observing
       ? '<h3>旅人</h3><p>按 J 选择身份，也可前往村庄祭坛或野外墨泉接受洗礼。</p>'
       : `<h3>属性</h3>
-        ${g.points > 0 ? `<p class="points"><b>有 ${g.points} 个属性点</b>：按 1–4 分配</p>` : ''}
+        ${g.points > 0 ? `<p class="points"><b>有 ${g.points} 个属性点</b> · 按 1–4 分配</p>` : ''}
+        ${state.inventory.glider ? '<p><b>纸飞机</b> · 在空中按住空格滑翔</p>' : ''}
         <table>${rows}</table>
         ${g.points > 0 ? '' : '<p class="muted">探索和修好祭坛可获得属性点</p>'}`;
     const job = state.observing ? '' : `${role && profession
@@ -163,10 +166,10 @@ export class CharacterPanel implements System {
           ${region ? `<tr><td class="muted">大洲风物</td><td>${specialty[region.name] ?? ''}</td></tr>` : ''}
         </table>
       </section><section>
-        <h3>走过的路</h3>
+        <h3>旅途见闻</h3>
         <dl>
-          <div><dt>重修祭坛的村庄</dt><dd>${restoredCities}</dd></div>
-          <div><dt>变清的墨泉</dt><dd>${state.cleansed.size}</dd></div>
+          <div><dt>亲历修坛</dt><dd>${restoredCities}</dd></div>
+          <div><dt>世间已净的墨泉</dt><dd>${state.cleansed.size}</dd></div>
           <div><dt>踏访遗迹</dt><dd>${state.discovered.length}</dd></div>
         </dl>
       </section>${journeySections(this.ctx)}</div>

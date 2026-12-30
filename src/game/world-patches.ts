@@ -6,24 +6,34 @@ import { levelOf } from '@/world/progression';
 
 /** World and inventory changes have different owners. Only announce personal gains
  * when they actually land here, including a teammate's first restoration. */
-function trackGains(ctx: GameContext, source: Patch['kind']) {
+function trackGains(ctx: GameContext, patch: Patch) {
   const { state, events } = ctx;
-  const before = levelOf(state.growth.xp);
+  const xp = state.growth.xp;
+  const ink = state.inventory.ink;
+  const before = levelOf(xp);
   const points = state.growth.points;
   const weapons = state.inventory.weapons.length;
   const glider = state.inventory.glider;
   return () => {
     const level = levelOf(state.growth.xp);
-    if (level > before) events.emit('growth:level', { level });
+    const city = patch.kind === 'restoreAltar' || patch.kind === 'complete' ? patch.city : undefined;
+    if (level > before) events.emit('growth:level', { level, ...(city && { source: 'altar' as const }) });
     for (const key of state.inventory.weapons.slice(weapons)) events.emit('weapon:unlocked', { key });
     if (state.growth.points > points)
       events.emit('growth:points', {
         gained: state.growth.points - points,
         total: state.growth.points,
-        source: source === 'claimRealm' ? 'realm' : undefined,
+        source: city ? 'altar' : patch.kind === 'claimRealm' ? 'realm' : undefined,
       });
-    if (!glider && state.inventory.glider)
-      events.emit('toast', { text: '得到纸飞机 · 在空中按住空格滑翔', seconds: 6 });
+    if (city && state.growth.points > points)
+      events.emit('city:rewarded', {
+        city,
+        level: level > before ? level : undefined,
+        points: state.growth.points - points,
+        xp: state.growth.xp - xp,
+        ink: state.inventory.ink - ink,
+        glider: !glider && state.inventory.glider,
+      });
   };
 }
 
@@ -43,7 +53,7 @@ export function playerPatches(ctx: GameContext, rules: PatchContext): GameContex
       ctx.net.sendPatch(patch);
       return { ok: true };
     }
-    const gains = trackGains(ctx, patch.kind);
+    const gains = trackGains(ctx, patch);
     const result = applyPatch(ctx.state, patch, rules);
     if (result.ok) {
       ctx.net?.sendPatch(patch);
@@ -61,7 +71,7 @@ export function serverPatches(ctx: GameContext, rules: PatchContext) {
     const c = applyFix(ctx.state, fix);
     if (!c.city) return;
     if (fix?.city?.completed === true && fix.city.reward === true) {
-      const gains = trackGains(ctx, 'restoreAltar');
+      const gains = trackGains(ctx, { kind: 'restoreAltar', city: c.city });
       if (rewardRestoration(ctx.state, c.city)) gains();
     }
     for (const monster of c.defeated)

@@ -190,7 +190,9 @@ it('two actual holds finish before either reply, then one shared victory settles
     expect(p.count('growth:points')).toBe(1);
     expect(p.notes.book.entries).toMatchObject([{ city, outcome: 'victory' }]);
     const toasts = JSON.stringify(p.log.filter((e) => e.type === 'toast'));
-    expect(toasts.match(/纸飞机/g)).toHaveLength(1);
+    expect(p.log.filter((e) => e.type === 'city:rewarded').map((e) => e.payload)).toEqual([
+      { city, level: 2, xp: 150, ink: 40, points: 3, glider: true },
+    ]);
     expect(toasts).not.toContain('服务器没有接受');
   }
 });

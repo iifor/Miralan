@@ -17,6 +17,7 @@ import { INK_ART, INK_MAX, garden, isSpirit } from '@/content/ink-pattern';
 import { localInk } from '@/systems/figures/ink-transition';
 import { TUNING } from '@/content/tuning';
 import type { GameContext, System } from '@/game/types';
+import type { GameEvents } from '@/game/events';
 import type { SceneManager } from '@/systems/scenes/scene-manager';
 import type { ToolBelt } from '@/systems/tools/tool';
 import type { ObjectiveSystem } from './objectives';
@@ -74,6 +75,9 @@ export class Hud implements System {
     | 'title'
     | 'titleText'
     | 'titleSub'
+    | 'reward'
+    | 'glider'
+    | 'payout'
     | 'tool'
     | 'picture' | 'artName' | 'seeds' | 'recast' | 'artHint'
     | 'travellerHint',
@@ -113,6 +117,8 @@ export class Hud implements System {
   private lastSlotsIndex = -1;
   private lastSlotsCount = -1;
   private lastToolLine = '';
+  private control?: string;
+  private reward?: GameEvents['city:rewarded'];
   private spoken?:{line:string;until:number;x:number;z:number;scene:unknown;hp:number};
 
   constructor(
@@ -134,7 +140,12 @@ export class Hud implements System {
       <div class="hud-tool" data-k="tool"><div class="hud-slots" data-k="slots"></div><div data-k="lines"></div><section data-k="picture" class="ink-picture" hidden><div><kbd>G</kbd><b data-k="artName"></b><i data-k="seeds"></i><span data-k="recast"></span></div><small data-k="artHint"></small></section></div>
       <div class="hud-traveller-hint" data-k="travellerHint" role="status"></div>
       <div class="hud-toasts" data-k="toasts"></div>
-      <div class="hud-title" data-k="title"><b data-k="titleText"></b><span data-k="titleSub"></span></div>`;
+      <div class="hud-title" data-k="title"><b data-k="titleText"></b><span data-k="titleSub"></span>
+        <section class="hud-award" data-k="reward" role="status" hidden>
+          <div data-k="glider"><i></i>纸飞机　空中按住 <kbd>空格</kbd> 滑翔</div>
+          <small data-k="payout"></small>
+        </section>
+      </div>`;
     const q = (k: string): HTMLElement => root.querySelector<HTMLElement>(`[data-k="${k}"]`)!;
     this.el = {
       place: q('place'),
@@ -157,6 +168,7 @@ export class Hud implements System {
       title: q('title'),
       titleText: q('titleText'),
       titleSub: q('titleSub'),
+      reward: q('reward'), glider: q('glider'), payout: q('payout'),
       tool: q('tool'),
       picture: q('picture'), artName: q('artName'), seeds: q('seeds'), recast: q('recast'), artHint: q('artHint'),
       travellerHint: q('travellerHint'),
@@ -174,12 +186,17 @@ export class Hud implements System {
         this.toast(text, seconds);
       }),
     );
-    this.release.push(ctx.events.on('title', ({ text, sub }) => this.title(text, sub)));
+    this.release.push(ctx.events.on('title', ({ text, sub, control }) => this.title(text, sub, control)));
+    // A remote reward can precede the title. Solo play emits them in reverse order.
+    // Compose once, after both sides of this change have finished.
+    this.release.push(ctx.events.on('city:rewarded', (reward) => { this.reward = reward; }));
     this.release.push(ctx.events.on('player:hurt', () => this.flash(this.el.hurt, 'on', 250)));
     this.release.push(ctx.events.on('player:attack', ({ seconds }) => {
       this.attackUntil = Math.max(this.attackUntil, now() + seconds);
     }));
-    this.release.push(ctx.events.on('growth:level', ({ level }) => this.toast(`升到 ${level} 级`, 4)));
+    this.release.push(ctx.events.on('growth:level', ({ level, source }) => {
+      if (source !== 'altar') this.toast(`升到 ${level} 级`, 4);
+    }));
     this.release.push(
       ctx.events.on('weapon:held', (held) => {
         for (const tip of this.el.toasts.querySelectorAll('[data-weapon]')) tip.remove();
@@ -200,7 +217,7 @@ export class Hud implements System {
     );
     this.release.push(
       ctx.events.on('growth:points', ({ gained, source }) => {
-        if (source === 'realm') return; // The return gate announces both rewards together.
+        if (source === 'realm' || source === 'altar') return; // Announced together at the destination.
         this.toast(ctx.state.observing || ctx.state.infectedAt ? `存下了 ${gained} 个属性点` : `获得 ${gained} 个属性点（Tab）`, 4);
       }),
     );
@@ -255,10 +272,27 @@ export class Hud implements System {
   }
 
   /** A place name across the upper screen; update() fades it in, holds it, fades it out. */
-  private title(text: string, sub?: string): void {
+  private title(text: string, sub?: string, control?: string): void {
     this.el.titleText.textContent = text;
     this.el.titleSub.textContent = sub ?? '';
     this.titleAt = now();
+    this.control = control;
+    this.el.reward.hidden = true;
+    this.el.title.classList.toggle('control', !!control);
+  }
+
+  private showReward(reward: GameEvents['city:rewarded']): void {
+    const { level, glider, xp, ink, points } = reward;
+    const gains = [level && `升至 ${level} 级`, `经验 +${xp}`, `墨 +${ink}`, `属性点 +${points}`]
+      .filter(Boolean).join('　');
+    if (this.control !== reward.city) {
+      // Already on the road when the host replied.
+      this.toast(glider ? `得到纸飞机 · 空中按住空格滑翔　${gains}` : gains, 6);
+      return;
+    }
+    this.el.payout.textContent = gains;
+    this.el.glider.hidden = !glider;
+    this.el.reward.hidden = false;
   }
 
   private titleAt = -Infinity;
@@ -267,8 +301,9 @@ export class Hud implements System {
   private titleFade(t: number): number {
     const age = t - this.titleAt;
     if (age < 0.8) return age / 0.8;
-    if (age < SHOW.title) return 1;
-    return Math.max(0, 1 - (age - SHOW.title));
+    const hold = this.el.reward.hidden ? SHOW.title : 5.5;
+    if (age < hold) return 1;
+    return Math.max(0, 1 - (age - hold));
   }
 
   private updateTraveller(t: number, place: string): void {
@@ -309,8 +344,17 @@ export class Hud implements System {
       this.goalSeenAt = this.objectives.changedAt;
       this.goalUntil = t + SHOW.goal;
     }
+    if (this.reward) {
+      this.showReward(this.reward);
+      this.reward = undefined;
+    }
     // driven from here rather than a CSS transition, so it fades the same in every browser
     const fadeVal = this.titleFade(t);
+    if (this.control && !fadeVal && t > this.titleAt) {
+      this.control = undefined;
+      this.goalUntil = t + SHOW.goal;
+      this.nextSyncAt = -Infinity;
+    }
     if (fadeVal > 0 || this.cache.get('titleFade') !== '0.00') {
       const fade = fadeVal.toFixed(2);
       if (this.cache.get('titleFade') !== fade) {
@@ -418,7 +462,7 @@ export class Hud implements System {
       this.set('bearing', this.el.bearing, divider < 0 ? '' : objective.slice(divider + 1));
     }
     this.shown('goal', this.el.goal.parentElement!, goalOn && !arena);
-    this.shown('place', this.el.place.parentElement!, goalOn || resOn);
+    this.shown('place', this.el.place.parentElement!, (goalOn || resOn) && (!this.control || recall));
     const pct = `${Math.round((hp / maxHp) * 100)}%`;
     if (this.cache.get('hp') !== pct) {
       this.cache.set('hp', pct);

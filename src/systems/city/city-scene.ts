@@ -311,7 +311,7 @@ export class CityScene implements GameScene {
         ? { text: `${name}失去了回应`, sub: '墨池干了 · 在祭坛边击退守卫，或等街上安静再回来' }
         : { text: `${name}重新相连`, sub: vigil ? '最后一瓣沉下去，石台边留下八点金漆' : '墨莲盛开 · 留在墨池边，别让这里再断开' },
     });
-    events.emit('title', card);
+    events.emit('title', { ...card, control: city });
     events.emit('city:completed', { city, name, owner, outcome, at, ...(vigil && { vigil: true as const }) });
   }
 

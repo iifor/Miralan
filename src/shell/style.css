@@ -1408,6 +1408,72 @@ body {
 .hud-title span:empty {
   display: none;
 }
+/* A restored village and its first gift share one sightline. */
+.hud-title.control {
+  top: clamp(24px, 7.5vh, 100px);
+  max-width: min(94%, 740px);
+  text-wrap: balance;
+}
+.hud-title.control b {
+  font-size: clamp(23px, min(4.35vw, 6.6vh), 44px);
+  line-height: 1.18;
+}
+.hud-title.control span {
+  margin: 1px auto;
+  padding-inline: clamp(8px, 3vw, 36px);
+  font-size: clamp(15px, 2.4vh, 18px);
+}
+.hud-award {
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 7px auto 0;
+  padding: 7px clamp(15px, 4vw, 48px);
+  color: #1c3b35;
+  background: linear-gradient(90deg, transparent, #fff7e1ec 8% 92%, transparent);
+  font: 600 15px/1.55 var(--serif);
+  text-shadow: none;
+}
+.hud-award i {
+  display: inline-block;
+  vertical-align: middle;
+  width: 25px;
+  height: 21px;
+  margin-right: 9px;
+  background: linear-gradient(151deg, #c27042 0 45%, #773d2b 46% 57%, #b35438 58%);
+  clip-path: polygon(0 35%, 99% 0, 72% 100%, 44% 71%, 30% 93%, 30% 61%, 71% 22%, 24% 56%);
+}
+.hud-award kbd {
+  font: 600 13px/1.4 system-ui, sans-serif;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 5px 1px;
+}
+.hud-award small {
+  font: 500 13px/1.55 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #74502f;
+}
+#hud.dusk .hud-award {
+  background: linear-gradient(90deg, transparent, #0f2637eb 8% 92%, transparent);
+  color: #fff3d2;
+}
+#hud.dusk .hud-award small { color: #f6cd95; }
+#hud.dusk .hud-award i {
+  background: linear-gradient(151deg, #ffe4ae 0 45%, #c08058 46% 57%, #f7b661 58%);
+}
+@media (max-height: 560px) {
+  .hud-title.control { top: 16px; }
+  .hud-title.control span { padding-block: 1px 3px; }
+  .hud-award { margin-top: 2px; padding-block: 3px; }
+}
+@media (max-width: 720px) {
+  .hud-prompt { width: max-content; box-sizing: border-box; }
+  .hud-toasts { bottom: 72px; font-size: 13px; gap: 4px; }
+  .hud-toasts > div { padding: 4px 10px; }
+  .hud-award { padding-inline: 26px; font-size: 14px; }
+  .hud-award small { font-size: 12px; }
+}
 /* A small pool of lamplight at night. Match the sky's phase through winter and summer. */
 #hud.dusk :is(.hud-place, .hud-tool, .hud-prompt, .hud-toasts > div) {
   --ink-soft: #e0dfcf;

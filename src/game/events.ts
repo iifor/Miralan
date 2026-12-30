@@ -57,8 +57,16 @@ export interface GameEvents {
     readonly melee: boolean;
     readonly fall?: boolean;
   };
-  'growth:level': { readonly level: number };
-  'growth:points': { readonly gained: number; readonly total: number; readonly source?: 'realm' };
+  'growth:level': { readonly level: number; readonly source?: 'altar' };
+  'growth:points': { readonly gained: number; readonly total: number; readonly source?: 'realm' | 'altar' };
+  'city:rewarded': {
+    readonly city: string;
+    readonly level?: number;
+    readonly xp: number;
+    readonly points: number;
+    readonly ink: number;
+    readonly glider: boolean;
+  };
   'weapon:unlocked': { readonly key: string };
   /** Null when both hands are freed, including on entering water or gliding. */
   'weapon:held': { readonly key: string } | null;
@@ -126,7 +134,7 @@ export interface GameEvents {
    * shell/hints.ts), never again once the player has seen it. */
   toast: { readonly text: string; readonly seconds?: number; readonly once?: string; readonly dialogue?:true };
   /** A place name shown as a fading title card (entering a city, arriving by travel). */
-  title: { readonly text: string; readonly sub?: string };
+  title: { readonly text: string; readonly sub?: string; readonly control?: string };
 }
 
 export interface Point3 {
