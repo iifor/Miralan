@@ -145,6 +145,8 @@ export function makePaintMaterial(o: PaintInputs): THREE.ShaderMaterial {
       uGlass: { value: color('glass') },
       uWater: { value: color('water') },
       uWildWater: { value: false },
+      uRiverLight: { value: new THREE.Vector3() },
+      uRiverAim: { value: new THREE.Vector3() },
       uWakeField: { value: o.wakes },
       uWakeBounds: { value: o.wakeBounds },
       uHasWakes: { value: false },

@@ -15,6 +15,8 @@ import { makeInkMaterial, shared } from '@/engine/render/ink-material';
 import { countrysideSites } from '@/world/wilderness/countryside';
 import { CountrysideProps } from './countryside';
 import { RiverBoats } from './river-boats';
+import { LotusLight } from './lotus-light';
+import type { FishKind } from '@/content/fish';
 import { disposeTree } from '@/engine/resources';
 import type { GameContext, GameScene } from '@/game/types';
 import { calendarAt, calendarClock, evergreenness, grassCoverAt, seasonBlend } from '@/world/climate/calendar';
@@ -132,9 +134,11 @@ export class WildScene implements GameScene {
   nearbyInkWell() { return this.wells.nearby(); }
   nearbySpring() { return this.wells.nearby(false); }
   rubbing() { return this.ruins.rubbing(); }
-  shoal(reach = 21, faceFish = true) {
-    return this.fish.sight(this.ctx.player.position,this.ctx.player.yaw,reach,faceFish);
+  shoal(reach = 21, faceFish = true, skip?: readonly FishKind[], visible?: (x: number, z: number) => boolean) {
+    return this.fish.sight(this.ctx.player.position, this.ctx.player.yaw, reach, faceFish, skip, visible);
   }
+  readonly lotus: LotusLight;
+  get steadyAtHelm() { return this.boats.steadyAtHelm; }
   private readonly grass: GrassField;
   private readonly litter: LeafLitter;
   private readonly flags: WindFlags;
@@ -158,6 +162,7 @@ export class WildScene implements GameScene {
     private readonly spawnSeed: number,
   ) {
     this.root.name = 'wild';
+    this.lotus = new LotusLight(ctx, this.root, this.material, this.physics);
     const currents = waterCurrentsOf(ctx.wilderness);
     this.riverSurfaceAt = (x, z) => currents.surfaceAt(x, z);
     this.riverCurrentAt = (x, z) => currents.at(x, z);
@@ -537,7 +542,8 @@ export class WildScene implements GameScene {
     this.scenery.update(dt);
     this.countryside.update(this.ctx.state.clock, p);
     this.boats.update(dt);
-    this.fish.update(t, p, dt, this.boats.movingHulls);
+    this.lotus.update(dt);
+    this.fish.update(t, p, dt, this.boats.movingHulls, this.lotus.alight);
     if (!this.simulationOnly) {
       const camera = this.ctx.renderer.camera;
       this.flags.update(dt, camera.position, camera.zoom);
@@ -855,6 +861,10 @@ export class WildScene implements GameScene {
     this.updateDrain();
   }
 
+  deactivate(): void {
+    this.lotus.clear();
+  }
+
   dispose(): void {
     for (const stop of this.stopCounters) stop();
     // Closing the generator rolls back anything it registered before its last yield.
@@ -878,6 +888,7 @@ export class WildScene implements GameScene {
     this.litter.dispose();
     this.flags.dispose();
     this.fish.dispose();
+    this.lotus.dispose();
     this.weed.dispose();
     this.lakeFlora.dispose();
     this.riverDrift.dispose();

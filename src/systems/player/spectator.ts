@@ -3,6 +3,7 @@ import { backpedaling } from '@/systems/figures/walk-heading';
 import { PoseFrames } from './pose-frames';
 import { PlayerResponse } from './player-response';
 import {ConversationView} from './conversation';
+import { WaterStudy } from './water-study';
 import { ENEMIES, enemyIndex } from '@/content/enemies';
 import { TUNING } from '@/content/tuning';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
@@ -33,6 +34,7 @@ export class PlayerFollowView implements System {
   readonly head = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
   private readonly conversation=new ConversationView();
+  private readonly study = new WaterStudy();
   private readonly viewRotation = new THREE.Euler();
   private readonly viewOrientation = new THREE.Quaternion();
   private readonly viewForward = new THREE.Vector3();
@@ -225,9 +227,11 @@ export class PlayerFollowView implements System {
     const { renderer, scenes } = this.ctx;
     const eye = renderer.camera;
     const camera = this.camera;
-    if (camera.aspect !== eye.aspect || camera.fov !== eye.fov || camera.near !== eye.near) {
+    this.study.update(this.ctx, dt, this.freeLook || !!this.player.pilotBoat);
+    const fov = eye.fov * (1 - 0.68 * this.study.blend);
+    if (camera.aspect !== eye.aspect || camera.fov !== fov || camera.near !== eye.near) {
       camera.aspect = eye.aspect;
-      camera.fov = eye.fov;
+      camera.fov = fov;
       camera.near = eye.near;
       camera.updateProjectionMatrix();
     }
@@ -262,6 +266,7 @@ export class PlayerFollowView implements System {
       this.viewForward.set(0, 0, -1).applyQuaternion(this.viewOrientation);
     }
     this.direction.applyQuaternion(look ? this.viewOrientation : eye.quaternion);
+    this.direction.y += this.study.blend * 1.8;
     this.conversation.place(this.ctx,eye.position,this.direction,dt,this.freeLook&&!look);
     const reach = this.direction.length();
     this.direction.divideScalar(reach);
@@ -288,6 +293,7 @@ export class PlayerFollowView implements System {
     this.frameFocus(dt);
     if (this.followFlight || followSwim) this.focus.add(offset);
     this.conversation.frame(camera.position,this.focus);
+    if (this.study.blend) this.focus.lerp(this.study.target, this.study.blend);
     camera.lookAt(this.focus);
     // Wall collision can push the lens down into the torso when looking up.
     // Measure to the whole body axis, with hysteresis as the camera pulls out.

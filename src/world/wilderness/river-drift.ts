@@ -11,7 +11,7 @@ export const DRIFT_CELL = 8;
 export const DRIFT_STEP = 0.5;
 
 /** Sample the same grid (and linear filter) used to draw the current. */
-function surfaceVelocity(w: Wilderness, x: number, z: number) {
+export function surfaceVelocity(w: Wilderness, x: number, z: number) {
   const currents = waterCurrentsOf(w);
   const x0 = Math.floor(x / CURRENT_STEP) * CURRENT_STEP;
   const z0 = Math.floor(z / CURRENT_STEP) * CURRENT_STEP;

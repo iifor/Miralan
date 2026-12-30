@@ -762,6 +762,45 @@ export const waterGLSL = /* glsl */ `
       if (!fish || eye.y > ${WATER_LEVEL})
         water += (vec3(0.28, 0.36, 0.34) * wakes.x - vec3(0.09, 0.12, 0.11) * wakes.y) * mix(0.4, 1.0, lit);
       col = mix(col, mix(domainWash(water), water, sat), opacity);
+      if (submerged && !figure && uRiverLight.z != 0.0 && eye.y > surfaceY) {
+        // The glint follows the actual point on the water, even over a deep
+        // bed. A broken reflection lengthens towards the viewer at low angles.
+        // A passing fish catches light on its back at its actual depth.
+        // Painting that glint at the surface instead shifts it several metres
+        // at a grazing angle and blows out the markings under the reflection.
+        vec2 q = (fish ? lpos.xz : lrp) - (uRiverLight.xy - uOrigin);
+        float rr = dot(q,q);
+        if (rr < 24.0) {
+          float e = length(q);
+          if (fish) {
+            float strength = uRiverLight.z * (1.0 - smoothstep(0.46,3.65,e));
+            col += vec3(1.0,0.62,0.28) * (col + 0.053) * (0.33 + 1.19*uNight) * strength;
+          } else {
+            float along = max(0.0, -dot(q,rd.xz));
+            float across = abs(dot(q,vec2(-rd.z,rd.x)) + 0.24 * (rip - 0.5));
+            float lens = clamp(0.52 / max(0.08,-rd.y),0.26,3.9);
+            float tip = 1.0 - smoothstep(0.04,0.23 + 0.03*along,across);
+            float line = tip * smoothstep(0.02,0.49,along) * (1.0 - smoothstep(0.0,lens+0.41,along));
+            float tint = (1.0 - smoothstep(0.1,3.6,e)) / (1.0 + 0.74 * rr);
+            vec3 amber = vec3(1.0,0.46,0.117) * uRiverLight.z;
+            col += amber * (tint * (0.15 + 0.34 * uNight) * (0.73 + 0.61 * rip)
+                     + line * (0.075 + 0.58 * smoothstep(0.35,0.74,rip)));
+          }
+        }
+      }
+      if (submerged && !figure && uRiverAim.z > 0.0 && eye.y > surfaceY) {
+        vec2 q = lrp - (uRiverAim.xy - uOrigin);
+        if (dot(q,q) < 1.0) {
+          float e = length(q);
+          float ring = abs(e - (0.52 + 0.08 * sin(3.2 * uTime)));
+          float edge = 1.0 - smoothstep(0.018, 0.047 + min(0.14, pixel), ring);
+          vec2 v = q / max(e,0.001);
+          // A small pale blossom, broken at the folds. There is no fish detector.
+          float petals = 4.0 * v.x * v.x * v.y * v.y;
+          float bud = 1.0 - smoothstep(0.13, 0.18 + 0.12 * petals, e);
+          col = mix(col,vec3(1.0,0.84,0.44),0.86 * max(bud,edge * (0.38 + 0.62 * petals)));
+        }
+      }
       // At ankle depth the clear water lets almost all of the bed show
       // through. Keep a broken sunlit crest visible above that transparent layer.
       if ((springPool || (submerged && ground && !figure && !fish)) && eye.y > surfaceY &&

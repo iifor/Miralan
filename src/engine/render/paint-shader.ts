@@ -100,6 +100,8 @@ uniform bool uCheapPaint;
 uniform int uGlass;
 uniform int uWater;
 uniform bool uWildWater;
+uniform vec3 uRiverLight;
+uniform vec3 uRiverAim;
 uniform sampler2D uWakeField;
 uniform vec3 uWakeBounds;
 uniform bool uHasWakes;

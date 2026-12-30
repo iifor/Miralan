@@ -5,7 +5,8 @@ import type { WildChunk } from '@/world/wilderness/chunk';
 import { type Wilderness, WATER_LEVEL } from '@/world/wilderness/generator';
 import { makeFishAtlas } from './fish-paint';
 import { fishShape } from './fish-shape';
-import { FISH_SPECIES, type FishSpecies } from '@/content/fish';
+import { FISH_SPECIES, type FishKind, type FishSpecies } from '@/content/fish';
+import type { Glow } from '@/world/wilderness/lotus';
 import { fishSpeciesAt } from '@/world/wilderness/fish';
 
 interface Shoal {
@@ -82,6 +83,9 @@ function schoolMotion(s: Shoal, cell: number, w: Wilderness, shape: THREE.Box3) 
     floor: bed + Math.max(0.28, (finLift - shape.min.y) * largestMember + 0.04),
     ceiling: WATER_LEVEL - (shape.max.y + finLift) * largestMember - 0.04,
     alarm: false,
+    light: 0,
+    lightX: 0,
+    lightZ: 0,
     nextBurst: 0,
     members: Array.from({ length: 4 }, (_, i) => ({
       x: 0,
@@ -199,11 +203,20 @@ export class WildFish {
   }
 
   /** Use the actual shoal and its alarm state. A habitat roll alone is not a sighting. */
-  sight(player: THREE.Vector3, yaw: number, reach: number, faceFish: boolean) {
+  sight(
+    player: THREE.Vector3,
+    yaw: number,
+    reach: number,
+    faceFish: boolean,
+    skip?: readonly FishKind[],
+    visible?: (x: number, z: number) => boolean,
+  ) {
     let best;
+    let score = Infinity;
     for (const [mesh, shoals] of this.batches) {
       if (faceFish && !mesh.visible) continue;
       for (const s of shoals) {
+        if (skip?.includes(s.species.key)) continue;
         if (Math.abs(s.x - player.x) > reach + 16 || Math.abs(s.z - player.z) > reach + 16) continue;
         for (const f of s.members) {
           const x = s.x + f.x,
@@ -213,15 +226,20 @@ export class WildFish {
           const d = Math.hypot(dx, dz, player.y - WATER_LEVEL);
           if (d > reach || (faceFish && -Math.sin(yaw) * dx - Math.cos(yaw) * dz < 0.8 * Math.hypot(dx, dz)))
             continue;
-          best = { x, z, key: s.species.key, name: s.species.name, alarm: s.alarm, school: s };
-          reach = d;
+          const lit = !s.alarm && s.light > 0.42 && Math.hypot(f.x - s.lightX, f.z - s.lightZ) < 2.9;
+          // Look at the fish the player chose to illuminate, not a nearer
+          // member just outside its pool of light.
+          const rank = d - (faceFish && lit ? reach : 0);
+          if (rank >= score || (visible && !visible(x, z))) continue;
+          best = { x, z, key: s.species.key, name: s.species.name, alarm: s.alarm, school: s, lit };
+          score = rank;
         }
       }
     }
     return best;
   }
 
-  update(t: number, player: THREE.Vector3, dt: number, hulls?: readonly THREE.Vector3[]): void {
+  update(t: number, player: THREE.Vector3, dt: number, hulls?: readonly THREE.Vector3[], lamp?: Glow): void {
     for (const [mesh, shoals] of this.batches) {
       const streamed = !mesh.visible;
       mesh.visible = shoals.some((s) => Math.hypot(s.x - player.x, s.z - player.z) < 75);
@@ -258,11 +276,21 @@ export class WildFish {
           s.alarm = true;
           s.nextBurst = t + 1.4;
         }
+        // A school only follows the light within its own continuous patch of
+        // deep water. An intervening bank or a passing hull wins immediately.
+        const lx = lamp ? lamp.x - s.x : 0,
+          lz = lamp ? lamp.z - s.z : 0;
+        const visible = lamp && !s.alarm && lx > s.left && lx < s.right && lz > s.back && lz < s.front;
+        if (visible) {
+          s.lightX = lx;
+          s.lightZ = lz;
+        }
+        s.light = visible ? THREE.MathUtils.damp(s.light, lamp.strength, 1.35, dt) : 0;
         for (let k = 0; k < 4; k++) {
           const f = s.members[k]!;
-          const a = t * 0.58 * species.pace + s.phase + k * 0.64;
-          const rx = 2.5 - k * 0.2;
-          const rz = 1.6 + k * 0.14;
+          const a = t * 0.58 * species.pace + s.phase + k * (0.64 + 0.89 * s.light);
+          const rx = 2.5 - k * 0.2 - 0.81 * s.light;
+          const rz = 1.6 + k * 0.14 - 0.45 * s.light;
           if (burst) {
             const away =
               Math.hypot(f.x - threatX, f.z - threatZ) < 0.1 ? a : Math.atan2(f.z - threatZ, f.x - threatX);
@@ -271,9 +299,19 @@ export class WildFish {
             f.retreatZ = THREE.MathUtils.clamp(f.z + 8 * Math.sin(heading), s.back + 1.2, s.front - 1.2);
           }
           const rate = (s.alarm ? 1.7 : 0.72) * Math.sqrt(species.pace);
-          f.offsetX = THREE.MathUtils.damp(f.offsetX, s.alarm ? f.retreatX : 0, rate, dt);
-          f.offsetZ = THREE.MathUtils.damp(f.offsetZ, s.alarm ? f.retreatZ : 0, rate, dt);
-          const orbit = 1 - 0.8 * Math.min(1, Math.hypot(f.offsetX, f.offsetZ) / 2.5);
+          f.offsetX = THREE.MathUtils.damp(
+            f.offsetX,
+            s.alarm ? f.retreatX : lx * s.light,
+            rate + s.light,
+            dt,
+          );
+          f.offsetZ = THREE.MathUtils.damp(
+            f.offsetZ,
+            s.alarm ? f.retreatZ : lz * s.light,
+            rate + s.light,
+            dt,
+          );
+          const orbit = 1 - 0.8 * (1 - s.light) * Math.min(1, Math.hypot(f.offsetX, f.offsetZ) / 2.5);
           const goalX = THREE.MathUtils.clamp(
             f.offsetX + orbit * rx * Math.cos(a),
             s.left + s.clearance,
@@ -306,7 +344,7 @@ export class WildFish {
           const fraction = fresh ? 1 : distance ? travel / distance : 0;
           f.x += dx * fraction;
           f.z += dz * fraction;
-          f.depth = species.depth - 0.07 * Math.sin(a * 2 + k) + 0.1 * (1 - orbit);
+          f.depth = species.depth - 0.07 * Math.sin(a * 2 + k) + 0.1 * (1 - orbit) - s.light * 0.16;
           f.speed = THREE.MathUtils.damp(f.speed, Math.min(4, travel / Math.max(dt, 0.001)), 11, dt);
           f.beat = (f.beat + dt * (5.4 * species.pace + 2.1 * f.speed)) % (2 * Math.PI);
         }

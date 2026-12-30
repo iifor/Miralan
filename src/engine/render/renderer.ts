@@ -567,6 +567,15 @@ export class InkRenderer {
     this.post.uniforms.uWildWater!.value = enabled;
   }
 
+  /** A proposed landing never removes the last light on the water. */
+  waterAim(x = 0, z = 0, active = false): void {
+    this.post.uniforms.uRiverAim!.value.set(x, z, Number(active));
+  }
+
+  waterLight(x: number, z: number, strength: number): void {
+    this.post.uniforms.uRiverLight!.value.set(x, z, strength);
+  }
+
   ripple(x: number, z: number, fromPlayer: boolean, strength = fromPlayer ? 1 : 0.52, surfaceY = WATER_LEVEL): void {
     const v = surfaceY === WATER_LEVEL ? this.riverVelocity?.(x, z) : undefined;
     this.wakes.add(x, z, performance.now() / 1000, fromPlayer, strength, v?.x, v?.z);
