@@ -274,6 +274,7 @@ export async function startOpenWorld(opts: {
   loading.focus('terrain');
   await nextFrame();
   scenes.restore(opts.state.player);
+  combat.resumeDefeat();
   // Warm the nearest town(s) in the background city-worker while the main thread builds terrain/grass.
   {
     const p = ctx.player.position;

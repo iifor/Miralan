@@ -190,13 +190,12 @@ export class CityScene implements GameScene {
     yield;
     this.monsters = new CityMonsters(ctx, layout, defeated, this.physics, this.root, this.material);
     this.release.push(
-      ctx.events.on('patch:applied', ({ patch, remote, settled }) => {
+      ctx.events.on('patch:applied', ({ patch, remote }) => {
         if (!('city' in patch) || patch.city !== layout.id) return;
         const restored = patch.kind === 'restoreAltar' && this.completed;
         if (!restored && patch.kind !== 'captureVillage') return;
         const changed = this.syncControl();
         if (!changed || ctx.scenes.active !== this) return;
-        if (restored && remote && !settled) this.claimReward();
         this.announceControl(!remote && patch.kind === 'captureVillage' && !!patch.quiet);
       }),
     );
@@ -281,14 +280,6 @@ export class CityScene implements GameScene {
       this.texture.set(i, state, Math.min(6, Math.hypot(s.x - origin.x, s.z - origin.z) / 20));
     }
     return true;
-  }
-
-  /** Earlier v27 servers left it to present teammates to claim their own reward. */
-  private claimReward(): void {
-    const state = this.ctx.state;
-    if (state.observing || state.infectedAt || this.peaceful || !this.completed) return;
-    if (state.growth.milestones.includes(`city:${this.layout.id}:restored`)) return;
-    this.ctx.apply({ kind: 'complete', city: this.layout.id });
   }
 
   private announceControl(vigil: boolean): void {

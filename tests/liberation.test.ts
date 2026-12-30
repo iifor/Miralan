@@ -7,6 +7,7 @@ import { travelAltar } from '@/world/city/travel-altar';
 import { ALTAR_CAPTURED, liberation } from '@/world/city/liberation';
 import { MINGLAN_SURFACE } from '@/world/city/surfaces';
 import { applyFix, cityFix } from '@/world/net/fix';
+import { serverPatches } from '@/game/world-patches';
 import { validPatch } from '@/world/net/validate';
 import { CityScene } from '@/systems/city/city-scene';
 import { Homecomings } from '@/world/city/homecoming';
@@ -167,15 +168,17 @@ describe('altar liberation rules', () => {
     const { scene, interactions } = mountCity(teammate);
     try {
       scene.finish();
-      const fix = cityFix(layout.id, teammate.saved, h.saved)!;
-      applyFix(ctx.state, { city: fix });
-      const before = structuredClone(teammate.saved);
+      Object.assign(ctx.cities, { byId: () => layout });
+      const remote = serverPatches(ctx, teammate.context);
+      const city = { ...cityFix(layout.id, teammate.saved, h.saved)!, reward: true };
       const patch = { kind: 'restoreAltar', city: layout.id } as const;
-      ctx.events.emit('patch:applied', { patch, remote: true });
+      remote.apply(patch, { city });
+      const before = structuredClone(teammate.saved);
       // A retransmission must not repeat the ceremony or the reward.
       const xp = ctx.state.growth.xp;
-      ctx.events.emit('patch:applied', { patch, remote: true });
+      remote.apply(patch, { city });
       expect(ctx.state.growth.xp).toBe(xp);
+      expect(teammate.count('city:rewarded')).toBe(1);
       expect(teammate.saved).toEqual(before);
       expect(ctx.state.inventory.glider).toBe(true);
       expect(teammate.count('city:completed')).toBe(1);

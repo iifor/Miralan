@@ -10,14 +10,14 @@ import type { CombatApi, GameContext, HitOptions, ShotResult, System, TargetHit,
 import { worldRef } from '@/game/types';
 import { afterArmor, levelOf, stats } from '@/world/progression';
 import { inInkTurf } from '@/world/faction-combat';
-import { inkLevel, inkStrength } from '@/world/infection';
+import { inkLevel, inkStrength, sameScene } from '@/world/infection';
+import type { DefeatSave } from '@/world/state';
 import { ATTRIBUTES } from '@/content/progression';
 import { inkStats } from '@/content/ink-player';
 import { npcBattles } from './npc-combat';
 
 const C = TUNING.combat;
 const F = C.feel;
-const DEATH_PAUSE = 1.2;
 const RAPID_DEFEAT = 30;
 
 export class CombatSystem implements System, CombatApi {
@@ -40,6 +40,43 @@ export class CombatSystem implements System, CombatApi {
     const place = scenes.active.ref;
     if (place.kind === 'city' && place.id === this.fallenIn)
       return this.leaving ? 'chosen' as const : 'available' as const;
+  }
+
+  get defeatSave(): DefeatSave | undefined {
+    const { state, scenes, net, arena, dungeons } = this.ctx;
+    const ref = scenes.active.ref;
+    if (!state.drop || ref.kind === 'arena' || this.byServer || net || arena?.inside || dungeons?.active ||
+      !sameScene(ref, state.drop.scene)) return;
+    if (!this.alive) return {
+      choice: this.leaving ? 'withdraw' : this.awaitingRise ? 'wait' : 'rise',
+      pause: Math.max(0, C.deathPause - this.deadFor),
+    };
+    if (this.retreat) return { choice: 'standing', grace: this.grace, hp: this.hp };
+  }
+
+  /** Called once after the scene has checked the saved position. Do not run
+   * the death patch again or teleport the player back inside a changed wall. */
+  resumeDefeat(): void {
+    const { state, scenes, net, player } = this.ctx;
+    const defeat = state.player?.defeat;
+    const ref = scenes.active.ref;
+    if (!defeat || !state.drop || state.observing || net || ref.kind === 'arena' || this.byServer ||
+      this.ctx.arena?.inside || this.ctx.dungeons?.active ||
+      !sameScene(ref, state.drop.scene)) return;
+    this.fallenIn = ref.kind === 'city' ? ref.id : undefined;
+    if (defeat.choice === 'standing') {
+      this.grace = defeat.grace;
+      this.hp = Math.min(this.maxHp, defeat.hp);
+      this.sinceHurt = 0;
+      this.recentlyRaised = RAPID_DEFEAT - (C.respawnGrace - defeat.grace);
+      return;
+    }
+    this.fellAt.copy(player.position);
+    this.alive = false;
+    this.hp = 0;
+    this.deadFor = C.deathPause - defeat.pause;
+    this.awaitingRise = defeat.choice === 'wait';
+    this.leaving = defeat.choice === 'withdraw';
   }
   shieldLeft = 0;
   private shieldT = 0;
@@ -388,7 +425,7 @@ export class CombatSystem implements System, CombatApi {
       // in the arena the server says when to get up (rise)
       this.deadFor += dt;
       if (this.awaitingRise && !input.suspended && this.deadFor > dt && input.consume('rise')) this.awaitingRise = false;
-      if (this.deadFor >= DEATH_PAUSE && !this.byServer && !this.awaitingRise) this.respawn();
+      if (this.deadFor >= C.deathPause && !this.byServer && !this.awaitingRise) this.respawn();
       if (!this.alive) return;
     }
     // The ordinary death (losses and dropped ink) was already settled at the

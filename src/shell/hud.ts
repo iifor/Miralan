@@ -589,9 +589,14 @@ export class Hud implements System {
     if(awaitingRise||retreat||(!walking && promptText && focused?.talk?.label()))speech=undefined;
     this.el.prompt.classList.toggle('tj-prompt', !!speech || !!awaitingRise || !!retreat || atLamp || (!!aside && !promptText));
     if (aside) promptText = promptText ? `${promptText}\n${aside}` : aside;
-    if (awaitingRise) promptText = retreat ? 'Enter · 原地再战\nY · 退到村门外' : 'Enter · 准备好再起身';
-    else if (retreat) promptText = retreat === 'chosen' ? '起身后退到村门外' :
-      alive ? 'Y · 趁保护还在，退到村门外' : 'Y · 退到村门外　不按则原地起身';
+    if (retreat) {
+      const ink = this.ctx.state.drop?.ink;
+      const cost = ink ? `，${ink} 墨留在原地` : '';
+      const exit = `Y · 退到村门外${cost}`;
+      if (retreat === 'chosen') promptText = `起身后退到村门外${cost}`;
+      else if (awaitingRise) promptText = `Enter · 原地再战\n${exit}`;
+      else promptText = alive ? `保护结束前还可以撤离\n${exit}` : `即将原地起身\n${exit}`;
+    } else if (awaitingRise) promptText = 'Enter · 准备好再起身';
     this.setKeys('prompt', this.el.prompt, promptText,speech);
   }
 

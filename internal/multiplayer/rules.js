@@ -400,6 +400,8 @@ var Rules = (() => {
       regenPerSecond: 11,
       /** Seconds of invulnerability after respawning. */
       respawnGrace: 2,
+      /** Minimum time between a defeat and standing again, even across a reload. */
+      deathPause: 1.2,
       /** Share of held ink dropped on death, recoverable where you fell. design: half */
       deathInkShare: 0.5,
       dropPickupRadius: 2.5,
@@ -5192,7 +5194,7 @@ var Rules = (() => {
   }
 
   // src/world/state.ts
-  var SAVE_VERSION = 21;
+  var SAVE_VERSION = 22;
   function createWorldState(id, seed, name = "\u65B0\u4E16\u754C") {
     return {
       version: SAVE_VERSION,
@@ -5390,15 +5392,35 @@ var Rules = (() => {
   }
   var SaveError = class extends Error {
   };
+  function savedScene(s) {
+    return (s == null ? void 0 : s.kind) === "wild" || (s == null ? void 0 : s.kind) === "city" && typeof s.id === "string" && s.id.length > 0;
+  }
+  function savedPlayer(json) {
+    const p = json.player;
+    if (!p || !savedScene(p.scene) || ![p.x, p.y, p.z, p.yaw].every(Number.isFinite)) return null;
+    const _a2 = p, { defeat } = _a2, position = __objRest(_a2, ["defeat"]);
+    if (json.version < 22 || !defeat || !validInkSite(p) || !validInkSite(json.drop) || !Number.isFinite(json.drop.ink) || !sameScene(p.scene, json.drop.scene)) return position;
+    const { choice } = defeat;
+    if (choice === "standing") {
+      const { grace, hp } = defeat;
+      if (p.scene.kind === "city" && Number.isFinite(grace) && grace > 0 && grace <= TUNING.combat.respawnGrace && Number.isFinite(hp) && hp > 0)
+        return __spreadProps(__spreadValues({}, position), { defeat: { choice, grace, hp } });
+    } else if (choice === "wait" || choice === "rise" || choice === "withdraw" && p.scene.kind === "city") {
+      const { pause } = defeat;
+      if (Number.isFinite(pause) && pause >= 0 && pause <= TUNING.combat.deathPause)
+        return __spreadProps(__spreadValues({}, position), { defeat: { choice, pause } });
+    }
+    return position;
+  }
   function deserializeWorld(text) {
-    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v;
+    var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u;
     let json;
     try {
       json = JSON.parse(text);
     } catch (e) {
       throw new SaveError(`\u5B58\u6863\u4E0D\u662F\u6709\u6548\u7684 JSON\uFF1A${e.message}`);
     }
-    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== 15 && json.version !== 16 && json.version !== 17 && json.version !== 18 && json.version !== 19 && json.version !== 20 && json.version !== SAVE_VERSION)
+    if (json.version !== 1 && json.version !== 2 && json.version !== 3 && json.version !== 4 && json.version !== 5 && json.version !== 6 && json.version !== 7 && json.version !== 8 && json.version !== 9 && json.version !== 10 && json.version !== 11 && json.version !== 12 && json.version !== 13 && json.version !== 14 && json.version !== 15 && json.version !== 16 && json.version !== 17 && json.version !== 18 && json.version !== 19 && json.version !== 20 && json.version !== 21 && json.version !== SAVE_VERSION)
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5B58\u6863\u7248\u672C ${json.version}`);
     if (json.version >= 6 && ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].some((version) => version === json.terrainVersion))
       throw new SaveError(`\u4E0D\u652F\u6301\u7684\u5730\u5F62\u7248\u672C ${json.terrainVersion}`);
@@ -5468,30 +5490,30 @@ var Rules = (() => {
           }
         )
       ),
-      player: (_m = json.player) != null ? _m : null,
+      player: savedPlayer(json),
       clock,
       calendarOffset: Number.isFinite(json.calendarOffset) ? Math.max(0, json.calendarOffset) : 0,
       growth: validGrowth(json.growth),
-      discovered: ((_n = json.discovered) != null ? _n : []).filter((d) => typeof d === "string"),
+      discovered: ((_m = json.discovered) != null ? _m : []).filter((d) => typeof d === "string"),
       explored,
       marks,
       nextMark: Number.isInteger(json.nextMark) ? json.nextMark : 1,
       observing: json.observing === true && !validInkSite(json.infectedAt),
       infectedAt: validInkSite(json.infectedAt) ? json.infectedAt : null,
-      infectedPeople: new Map(Object.entries((_o = json.infectedPeople) != null ? _o : {}).filter(([, v2]) => validInkSite(v2)).map(([id, v2]) => [id, v2.defeated && !v2.lost && v2.returnedAt === void 0 ? __spreadProps(__spreadValues({}, v2), { returnedAt: clock }) : v2])),
-      inkAreas: new Map(Object.entries((_p = json.inkAreas) != null ? _p : {}).filter(([, v2]) => validInkSite(v2))),
-      inkPools: new Map(Object.entries((_q = json.inkPools) != null ? _q : {}).filter(([, p]) => validInkPool(p))),
-      rescueHomes: new Map(Object.entries((_r = json.rescueHomes) != null ? _r : {}).filter(([, v2]) => v2 && typeof v2.city === "string" && Number.isFinite(v2.since))),
-      wildOccupations: new Map(Object.entries((_s = json.wildOccupations) != null ? _s : {}).filter(([id, v2]) => wildId(id) && validOccupation(v2))),
+      infectedPeople: new Map(Object.entries((_n = json.infectedPeople) != null ? _n : {}).filter(([, v2]) => validInkSite(v2)).map(([id, v2]) => [id, v2.defeated && !v2.lost && v2.returnedAt === void 0 ? __spreadProps(__spreadValues({}, v2), { returnedAt: clock }) : v2])),
+      inkAreas: new Map(Object.entries((_o = json.inkAreas) != null ? _o : {}).filter(([, v2]) => validInkSite(v2))),
+      inkPools: new Map(Object.entries((_p = json.inkPools) != null ? _p : {}).filter(([, p]) => validInkPool(p))),
+      rescueHomes: new Map(Object.entries((_q = json.rescueHomes) != null ? _q : {}).filter(([, v2]) => v2 && typeof v2.city === "string" && Number.isFinite(v2.since))),
+      wildOccupations: new Map(Object.entries((_r = json.wildOccupations) != null ? _r : {}).filter(([id, v2]) => wildId(id) && validOccupation(v2))),
       hunted: new Map(
-        Object.entries((_t = json.hunted) != null ? _t : {}).filter((e) => Number.isFinite(e[1]))
+        Object.entries((_s = json.hunted) != null ? _s : {}).filter((e) => Number.isFinite(e[1]))
       ),
       heldWells: new Set((Array.isArray(json.heldWells) ? json.heldWells : []).filter((id) => /^w-?\d+_-?\d+$/.test(id))),
-      garrisonLosses: new Map(Object.entries((_u = json.garrisonLosses) != null ? _u : {}).filter((e) => GARRISON_POST.test(e[0]) && Number.isFinite(e[1]))),
+      garrisonLosses: new Map(Object.entries((_t = json.garrisonLosses) != null ? _t : {}).filter((e) => GARRISON_POST.test(e[0]) && Number.isFinite(e[1]))),
       cleansed: new Map(
-        Object.entries((_v = json.cleansed) != null ? _v : {}).filter((e) => Number.isFinite(e[1]))
+        Object.entries((_u = json.cleansed) != null ? _u : {}).filter((e) => Number.isFinite(e[1]))
       ),
-      drop: json.drop && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite) ? __spreadProps(__spreadValues({}, json.drop), { ink: Math.max(0, Math.floor(json.drop.ink)) }) : null
+      drop: json.drop && savedScene(json.drop.scene) && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite) ? __spreadProps(__spreadValues({}, json.drop), { ink: Math.max(0, Math.floor(json.drop.ink)) }) : null
     });
   }
 
@@ -7987,7 +8009,7 @@ var Rules = (() => {
   }
 
   // src/world/net/protocol.ts
-  var PROTOCOL = 27;
+  var PROTOCOL = 28;
   var DEFAULT_MAX_PLAYERS = 10;
   var VIEW_RANGE = 300;
   var GROUNDED = 1;

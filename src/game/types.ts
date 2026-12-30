@@ -10,7 +10,7 @@ import type { WeaponKey } from '@/content/weapons';
 import type { ArenaMode, ArenaState, Team } from '@/world/arena/match';
 import type { ActKind, PlayerInfo, RestMotion } from '@/world/net/protocol';
 import type { Patch, PatchResult } from '@/world/patch';
-import type { PlaceRef, SceneRef, WorldState } from '@/world/state';
+import type { DefeatSave, PlaceRef, SceneRef, WorldState } from '@/world/state';
 import type { Entrance, Wilderness } from '@/world/wilderness/generator';
 import type { EventBus, GameEvents } from './events';
 import type { Visitor } from '@/world/npc-attention';
@@ -245,6 +245,7 @@ export interface CombatApi {
   readonly alive: boolean;
   readonly retreat?: 'available' | 'chosen';
   readonly awaitingRise?: boolean;
+  readonly defeatSave?: DefeatSave;
   /** `melee`: a blow that shoves the player back and slows them for a moment. */
   damagePlayer(
     amount: number,

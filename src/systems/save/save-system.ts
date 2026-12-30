@@ -89,14 +89,17 @@ export class SaveSystem implements System {
     const { player, scenes, state } = this.ctx;
     const { ref } = scenes.active;
     // coordinates inside an instance mean nothing out here: keep where they went in
-    if (ref.kind !== 'arena')
+    if (ref.kind !== 'arena') {
+      const defeat = !this.ctx.net && !this.ctx.dungeons?.active && this.ctx.combat?.defeatSave;
       state.player = {
         scene: ref,
         x: player.position.x,
         y: player.position.y,
         z: player.position.z,
         yaw: player.yaw,
+        ...(defeat && { defeat }),
       };
+    }
     try {
       await this.store.save(state);
       return !(this.store instanceof LocalWorldStore) || this.store.isActive(state.id);

@@ -16,7 +16,7 @@ import type { Fix } from './fix';
 import { validCity, validPatch, validScene } from './validate';
 import { validKiteMotion, type KiteMotion } from './kite';
 
-export const PROTOCOL = 27;
+export const PROTOCOL = 28;
 export const DEFAULT_PORT = 5195;
 export const DEFAULT_MAX_PLAYERS = 10;
 /** Motion updates per second, each way. */

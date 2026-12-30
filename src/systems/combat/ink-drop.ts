@@ -52,8 +52,10 @@ export class InkDropSystem implements System {
     const drop = this.ctx.state.drop;
     const here =
       drop && this.ctx.combat.alive && sceneKey(drop.scene) === sceneKey(this.ctx.scenes.active.ref);
-    this.marker.visible = !!here;
-    if (!here || !drop) return;
+    // Choosing Enter then Y must have the same cost as withdrawing directly.
+    // Leave the bag at the site for the entire retreat window.
+    this.marker.visible = !!here && drop.ink > 0 && !this.ctx.combat.retreat;
+    if (!here || !drop || this.ctx.combat.retreat) return;
     this.marker.position.set(drop.x, drop.y, drop.z);
     const camera = this.ctx.renderer.camera;
     this.flags.update(dt, camera.position, camera.zoom);
@@ -61,7 +63,7 @@ export class InkDropSystem implements System {
     if (Math.hypot(p.x - drop.x, p.z - drop.z) > TUNING.combat.dropPickupRadius || Math.abs(p.y - drop.y) > 3)
       return;
     const ink = drop.ink;
-    if (this.ctx.apply({ kind: 'recover' }).ok) this.ctx.events.emit('toast', { text: `捡回了 ${ink} 墨` });
+    if (this.ctx.apply({ kind: 'recover' }).ok && ink > 0) this.ctx.events.emit('toast', { text: `捡回了 ${ink} 墨` });
   }
 
   dispose(): void {

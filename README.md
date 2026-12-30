@@ -30,7 +30,7 @@ npm test        # 只跑测试
 
 游戏和 WebSocket 共用一个 Go 进程与端口。前端资源 `dist` 由现有的 `npm run build` 生成。构建游戏服需要 Go 及支持 cgo 的 C++ 工具链，运行游戏服只需编译好的程序、静态资源和 PostgreSQL。
 
-此处的存档导入示例使用外层 v1、内层 v10 的联机 JSON 文件。当前游戏存档为 v21，联机协议为 v27，详见[开发指南](docs/EXTENDING.md)。在空的演练数据库中初始化表结构，设置指向该库的 `DATABASE_URL` 后运行：
+此处的存档导入示例使用外层 v1、内层 v10 的联机 JSON 文件。当前游戏存档为 v22，联机协议为 v28，详见[开发指南](docs/EXTENDING.md)。在空的演练数据库中初始化表结构，设置指向该库的 `DATABASE_URL` 后运行：
 
 ```sh
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f internal/save/migrations/001_world_saves.sql

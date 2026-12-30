@@ -198,6 +198,8 @@ export const TUNING = {
     regenPerSecond: 11,
     /** Seconds of invulnerability after respawning. */
     respawnGrace: 2,
+    /** Minimum time between a defeat and standing again, even across a reload. */
+    deathPause: 1.2,
     /** Share of held ink dropped on death, recoverable where you fell. design: half */
     deathInkShare: 0.5,
     dropPickupRadius: 2.5,

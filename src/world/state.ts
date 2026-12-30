@@ -14,12 +14,12 @@ import { TERRAIN_VERSION, type TerrainVersion } from './wilderness/terrain-versi
 import { PLANET_CIRCUMFERENCE, PlanetSurface } from './planet/surface';
 import { recordFootprint, validFootprint } from './planet/footprints';
 
-import { type PlayerInfection, type InkSite, type InfectedPerson, validInkSite } from './infection';
+import { type PlayerInfection, type InkSite, type InfectedPerson, sameScene, validInkSite } from './infection';
 import { type WildOccupation, validOccupation, wildId, occupationAmount } from './wilderness/occupation';
 
 import { validInkPool, type InkPool } from './infection';
 import { validCounterattack, type Counterattack } from './counterattack';
-export const SAVE_VERSION = 21;
+export const SAVE_VERSION = 22;
 export interface RescueHome { city: string; since: number }
 
 /** A place in the open world: what saves and shared changes may name. */
@@ -43,12 +43,18 @@ export interface InkMark {
   z: number;
 }
 
+/** Solo only. The death patch and its losses have already been settled. */
+export type DefeatSave =
+  | { choice: 'wait' | 'rise' | 'withdraw'; pause: number }
+  | { choice: 'standing'; grace: number; hp: number };
+
 export interface PlayerSave {
   scene: SceneRef;
   x: number;
   y: number;
   z: number;
   yaw: number;
+  defeat?: DefeatSave;
 }
 
 export interface WorldState {
@@ -433,6 +439,32 @@ export function serializeWorld(state: WorldState): string {
 
 export class SaveError extends Error {}
 
+// Some old saves predate the generated c(X)_(Z) ids. Keep those names,
+// but a missing or invalid scene cannot be restored or compared safely.
+function savedScene(s: SceneRef | undefined): boolean {
+  return s?.kind === 'wild' || (s?.kind === 'city' && typeof s.id === 'string' && s.id.length > 0);
+}
+
+function savedPlayer(json: WorldJson): PlayerSave | null {
+  const p = json.player;
+  if (!p || !savedScene(p.scene) || ![p.x, p.y, p.z, p.yaw].every(Number.isFinite)) return null;
+  const { defeat, ...position } = p;
+  if (json.version < 22 || !defeat || !validInkSite(p) || !validInkSite(json.drop) ||
+    !Number.isFinite(json.drop.ink) || !sameScene(p.scene, json.drop.scene)) return position;
+  const { choice } = defeat;
+  if (choice === 'standing') {
+    const { grace, hp } = defeat;
+    if (p.scene.kind === 'city' && Number.isFinite(grace) && grace > 0 &&
+      grace <= TUNING.combat.respawnGrace && Number.isFinite(hp) && hp > 0)
+      return { ...position, defeat: { choice, grace, hp } };
+  } else if (choice === 'wait' || choice === 'rise' || (choice === 'withdraw' && p.scene.kind === 'city')) {
+    const { pause } = defeat;
+    if (Number.isFinite(pause) && pause >= 0 && pause <= TUNING.combat.deathPause)
+      return { ...position, defeat: { choice, pause } };
+  }
+  return position;
+}
+
 export function deserializeWorld(text: string): WorldState {
   let json: WorldJson;
   try {
@@ -461,6 +493,7 @@ export function deserializeWorld(text: string): WorldState {
     json.version !== 18 &&
     json.version !== 19 &&
     json.version !== 20 &&
+    json.version !== 21 &&
     json.version !== SAVE_VERSION
   )
     throw new SaveError(`不支持的存档版本 ${json.version}`);
@@ -547,7 +580,7 @@ export function deserializeWorld(text: string): WorldState {
             ],
       ),
     ),
-    player: json.player ?? null,
+    player: savedPlayer(json),
     clock,
     calendarOffset: Number.isFinite(json.calendarOffset) ? Math.max(0, json.calendarOffset!) : 0,
     growth: validGrowth(json.growth),
@@ -572,7 +605,7 @@ export function deserializeWorld(text: string): WorldState {
       Object.entries(json.cleansed ?? {}).filter((e): e is [string, number] => Number.isFinite(e[1])),
     ),
     drop:
-      json.drop && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite)
+      json.drop && savedScene(json.drop.scene) && [json.drop.x, json.drop.y, json.drop.z, json.drop.ink].every(Number.isFinite)
         ? { ...json.drop, ink: Math.max(0, Math.floor(json.drop.ink)) }
         : null,
   };

@@ -92,11 +92,7 @@ export function serverPatches(ctx: GameContext, rules: PatchContext) {
       const after = ctx.state.cities.get(patch.city);
       const restored = patch.kind === 'restoreAltar';
       if (after && !after.peaceful && after.completed === restored && (r.ok || fix?.city?.id === patch.city))
-        ctx.events.emit('patch:applied', {
-          patch,
-          remote: true,
-          ...(restored && typeof fix?.city?.reward === 'boolean' && { settled: true }),
-        });
+        ctx.events.emit('patch:applied', { patch, remote: true });
       return;
     }
     if (r.ok) ctx.events.emit('patch:applied', { patch, remote: true });

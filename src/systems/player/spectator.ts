@@ -136,7 +136,7 @@ export class PlayerFollowView implements System {
       busy = hands.aiming;
       this.walk += dt * (swim ? TUNING.player.swimStrokeRate : 6 * Math.min(1.5, stride));
       this.flight.update(dt, player.flying, yaw, player.speed, player.body.vel.y);
-      this.dying = combat.alive ? -1 : Math.min(1, Math.max(0, this.dying) + dt / 1.2);
+      this.dying = combat.alive ? -1 : Math.min(1, Math.max(0, this.dying) + dt / TUNING.combat.deathPause);
       const action = this.gesture;
       if (!swim && !player.flying && !player.gliding && !hands.aiming && !action && combat.alive)
         pace = THREE.MathUtils.smoothstep(speed, 0.6, TUNING.player.walkSpeed * 1.6);

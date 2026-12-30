@@ -189,7 +189,8 @@ export class ObjectiveSystem implements System {
     const { state, player, cities } = this.ctx;
     const p = player.position;
     const drop =
-      state.drop && sceneKey(state.drop.scene) === sceneKey(this.scenes.active.ref)
+      state.drop && this.ctx.combat.alive && !this.ctx.combat.retreat &&
+      sceneKey(state.drop.scene) === sceneKey(this.scenes.active.ref)
         ? { x: state.drop.x, z: state.drop.z, ink: state.drop.ink }
         : null;
     const scene = this.scenes.active;
