@@ -35,7 +35,12 @@ export class InkDropSystem implements System {
     // The gold point and bindings are visible even from the narrow side
     // of the pennant. Its fold and seal match the bookmark in the journal.
     const tip = new THREE.OctahedronGeometry(1);
-    g.mesh(tip, new THREE.Matrix4().makeScale(0.14, 0.23, 0.14).setPosition(0, 3.31, 0), color('yellow'), ALWAYS_COLOR);
+    g.mesh(
+      tip,
+      new THREE.Matrix4().makeScale(0.14, 0.23, 0.14).setPosition(0, 3.31, 0),
+      color('yellow'),
+      ALWAYS_COLOR,
+    );
     tip.dispose();
     for (const y of [2.12, 3.08]) {
       g.box({ x: -0.085, y, z: -0.085 }, { x: 0.085, y: y + 0.08, z: 0.085 }, solid(color('yellow')), always);

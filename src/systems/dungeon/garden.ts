@@ -246,12 +246,13 @@ export class Garden {
   private vine(x: number, y: number, z: number, length: number) {
     // Leave the sightline between the listening stone and the bell clear.
     // Moving the anchor preserves the seeded roll for every leaf.
-    if(this.kind===0){
-      const b=this.plan.lamps[2]!,d=Math.hypot(x-b.x,z-b.z);
-      if(d<3.78){
-        const a=Math.atan2(z-b.z,x-b.x);
-        x=b.x+3.78*cos(a);
-        z=b.z+3.78*sin(a);
+    if (this.kind === 0) {
+      const b = this.plan.lamps[2]!,
+        d = Math.hypot(x - b.x, z - b.z);
+      if (d < 3.78) {
+        const a = Math.atan2(z - b.z, x - b.x);
+        x = b.x + 3.78 * cos(a);
+        z = b.z + 3.78 * sin(a);
       }
     }
     const wind = this.rock.length;
@@ -288,8 +289,8 @@ export class Garden {
   private blossom(x: number, y: number, z: number, k: number) {
     // Keep the two reflected towers and the approach of the paper boat
     // readable. Discard petals only after their seeded positions were drawn.
-    const last=this.plan.lamps[2]!;
-    if(Math.abs(x-last.x-railSide(last))<3.22 && Math.abs(z-last.z-GLASS_Z)<4.3) return;
+    const last = this.plan.lamps[2]!;
+    if (Math.abs(x - last.x - railSide(last)) < 3.22 && Math.abs(z - last.z - GLASS_Z) < 4.3) return;
     const m = this.rock,
       g = this.glow;
     m.lathe(
@@ -870,8 +871,8 @@ export class Garden {
         this.tree(x, 0, z, r.range(1.01, 1.76), Math.sign(x) || 1);
       }
     } else {
-      const pier=this.plan.lamps[2]!;
-      const lightChannel=x===pier.x && z===pier.z-12;
+      const pier = this.plan.lamps[2]!;
+      const lightChannel = x === pier.x && z === pier.z - 12;
       if ((Math.abs(x) === 6 && z === 10) || (close && z !== 4 && r.chance(0.17) && !lightChannel)) {
         this.cliff(x, -1, z, 1.44, 1.21, 1.41, 0x54416b);
         this.tree(x, -0.12, z, r.range(1.12, 1.55), Math.sign(x) || 1);
@@ -968,8 +969,12 @@ export class Garden {
         sites.add(u + ',' + z);
 
         if (k === 2) {
-          const pier=this.plan.lamps[2]!;
-          if (((row === 15 && x === 0) || (row < 14 && r.chance(0.105))) && !(u===pier.x&&z===pier.z-12)) this.effects.push(['lotus', u, z]);
+          const pier = this.plan.lamps[2]!;
+          if (
+            ((row === 15 && x === 0) || (row < 14 && r.chance(0.105))) &&
+            !(u === pier.x && z === pier.z - 12)
+          )
+            this.effects.push(['lotus', u, z]);
           if (r.chance(0.24) || row === 15) this.effects.push(['koi', u, z, r.next() * tau]);
         }
       }

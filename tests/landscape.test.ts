@@ -129,13 +129,13 @@ it('hands off loaded chunks, keeps old coverage during rebuild, and releases obs
     const p = new THREE.Vector3(64, 30, 64);
     const ready = () => root.children.filter((o) => o.visible).length;
     land.update(p, detail);
-    const firstTiles = root.children.filter(o => o.name.startsWith('landscape:')) as THREE.Mesh[];
+    const firstTiles = root.children.filter((o) => o.name.startsWith('landscape:')) as THREE.Mesh[];
     expect(firstTiles.length).toBeGreaterThan(0);
     const handedOff = vi.fn();
     for (const mesh of firstTiles) mesh.geometry.addEventListener('dispose', handedOff);
     for (let i = 1; i < 400; i++) land.update(p, detail);
     expect(handedOff).toHaveBeenCalledTimes(firstTiles.length);
-    expect(firstTiles.every(o => !o.parent && o.geometry.index!.count > 0)).toBe(true);
+    expect(firstTiles.every((o) => !o.parent && o.geometry.index!.count > 0)).toBe(true);
     const expected = 49;
     expect(root.children.length).toBe(expected);
     expect(ready()).toBe(expected);

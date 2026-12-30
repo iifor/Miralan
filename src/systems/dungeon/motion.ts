@@ -203,10 +203,10 @@ export class Motion {
     chain.rod(0x57412d, [x, y, z], [x, 12, z], 0.065);
     chain.mount(this.rig, this.fx.stone);
     const bell = this.actor('bronze-bell', x, y, z, (o, t) => {
-      o.rotation.z = .081 * Math.sin(t * 1.64);
-      o.rotation.x = .033 * Math.sin(t * 1.21);
+      o.rotation.z = 0.081 * Math.sin(t * 1.64);
+      o.rotation.x = 0.033 * Math.sin(t * 1.21);
     });
-    castBell(bell,this.fx);
+    castBell(bell, this.fx);
   }
   // Each turning plane carries a sun bead. Their rotation quickens as the
   // guardian lights are awakened.

@@ -98,7 +98,9 @@ export class FlagCloth {
     for (let row = 0; row <= this.rows; row++) {
       const v = row / this.rows;
       for (let col = 0; col <= this.columns; col++) {
-        const cut = this.spec.pennant ? Math.max(0, col / this.columns - 0.625) * 0.64 * (1 - Math.abs(2 * v - 1)) : 0;
+        const cut = this.spec.pennant
+          ? Math.max(0, col / this.columns - 0.625) * 0.64 * (1 - Math.abs(2 * v - 1))
+          : 0;
         const u = col / this.columns - cut;
         const wave =
           lift === 0
