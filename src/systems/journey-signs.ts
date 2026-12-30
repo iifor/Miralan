@@ -330,7 +330,9 @@ type GuideState = { target?: Point; guiding?: boolean; corner?: boolean };
 type Notes = {
   book: Journal;
   canAnchor: boolean;
-  watching?: Point & { alarm: boolean };
+  watching?: Point & { alarm: boolean; lit?: boolean };
+  studying?: boolean;
+  aiming?: boolean;
   readonly night: boolean;
   wind?: { flight?: WindFlight };
 };
@@ -372,6 +374,7 @@ export class JourneySigns implements System {
   private little = this.mesh('reply-fish', carving('guide', 'carp'));
   private fin = this.mesh('reply-tail', carving('tail', 'carp'), this.little);
   private replyKind: FishKind = 'carp';
+  private replyGold = false;
   private replyAspect = 1;
   private nick = this.mesh('water-datum', waterline());
   private gifts?: DoorGifts;
@@ -386,6 +389,7 @@ export class JourneySigns implements System {
   private waves = Array.from({ length: 3 }, () => ({ ring: this.mesh('glint', ripple()), age: 1 }));
   private waveIn = 0;
   private paper?: FishKind;
+  private paperGold = false;
   private kite?: WindKite;
   private readonly kiteAnchor = new THREE.Vector3();
   private tassels?: Streamer[];
@@ -493,7 +497,7 @@ export class JourneySigns implements System {
     const f = this.notes.watching;
     this.waveIn -= dt;
     for (const w of this.waves) {
-      if (w.age >= 1 && f && this.waveIn <= 0) {
+      if (w.age >= 1 && f && !f.lit && !this.notes.studying && this.waveIn <= 0) {
         w.age = 0;
         w.ring.position.set(f.x, WATER_LEVEL + 0.052, f.z);
         w.ring.rotation.y = this.t;
@@ -526,13 +530,13 @@ export class JourneySigns implements System {
     this.sunlight.visible = both || !dark;
     this.moonlight.visible = both || dark;
   }
-  private refold(body: THREE.Mesh, tail: THREE.Mesh, kind?: FishKind) {
+  private refold(body: THREE.Mesh, tail: THREE.Mesh, kind?: FishKind, gold = false) {
     const species = FISH_SPECIES.find((s) => s.key === kind);
     tail.scale.x = species?.tail ?? 1;
     body.geometry.dispose();
     tail.geometry.dispose();
-    body.geometry = carving('guide', kind);
-    tail.geometry = carving('tail', kind);
+    body.geometry = carving('guide', kind, gold);
+    tail.geometry = carving('tail', kind, gold);
     return species ? 0.35 + 0.65 * species.height : 1;
   }
   private cutStone(s: CityScene | WildScene) {
@@ -616,6 +620,7 @@ export class JourneySigns implements System {
       !guiding ||
       !q ||
       this.notes.watching ||
+      this.notes.aiming ||
       p.flying ||
       p.gliding ||
       p.resting ||
@@ -623,9 +628,11 @@ export class JourneySigns implements System {
       this.ctx.input.suspended
     )
       return false;
-    if (this.paper !== this.notes.book.paper) {
+    const gold = !!this.notes.book.glints?.some((g) => g.fish === this.notes.book.paper);
+    if (this.paper !== this.notes.book.paper || this.paperGold !== gold) {
       this.paper = this.notes.book.paper;
-      this.aspect = this.refold(this.lead, this.tail, this.paper);
+      this.paperGold = gold;
+      this.aspect = this.refold(this.lead, this.tail, this.paper, gold);
     }
     const dx = q.x - pos.x,
       dz = q.z - pos.z;
@@ -675,9 +682,10 @@ export class JourneySigns implements System {
     this.tail.rotation.y = 0.52 * Math.sin(phase * 1.8);
     if (this.notes.book.letter?.paired) {
       const kind = this.notes.book.letter.fish ?? 'carp';
-      if (kind !== this.replyKind) {
+      if (kind !== this.replyKind || this.replyGold !== !!this.notes.book.letter.gold) {
         this.replyKind = kind;
-        this.replyAspect = this.refold(this.little, this.fin, kind);
+        this.replyGold = !!this.notes.book.letter.gold;
+        this.replyAspect = this.refold(this.little, this.fin, kind, this.replyGold);
       }
       // The smaller fish trails a turn, then catches the leader. Sweep its own
       // sightline so it cannot swim through a gatepost on the inside of a bend.

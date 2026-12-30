@@ -1,5 +1,6 @@
 import type { GameContext } from '@/game/types';
 import { TUNING } from '@/content/tuning';
+import { FISH_SPECIES } from '@/content/fish';
 import { RUINS } from '@/content/templates';
 import { WildScene } from '@/systems/wilderness/wild-scene';
 import { objective, villageControl, type Objective, type Point, type Situation } from '@/world/objectives';
@@ -246,11 +247,28 @@ function fishGuide(f: FieldNotes): Objective {
   const { scenes, wilderness, player } = f.ctx;
   const scene = scenes.active,
     p = player.position;
+  const known = f.book.fishAim === 'new' ? f.book.fish : undefined;
   if (scene instanceof WildScene) {
-    const school = scene.shoal(160, false);
+    if (f.watching && (!known || !known.includes(f.watching.key))) return { text: '', target: null };
+    const school = scene.shoal(160, false, known);
     if (school) {
+      if (school.alarm) return { text: '鱼群受惊了 · 往后退十来步', target: null };
       if (distance(p, school) < 22) return { text: '面朝鱼群，隔十来步停下看一会儿', target: school };
-      return { text: '水面有波纹 · 别惊动鱼群', target: school };
+      return { text: known ? '没画过的鱼影 · 隔十来步停下' : '水面有波纹 · 别惊动鱼群', target: school };
+    }
+  }
+  if (known) {
+    const missing = FISH_SPECIES.filter((s) => !known.includes(s.key));
+    if (missing.length && missing.every((s) => s.weights.sea > 0))
+      return { text: '去河口或海边，看看随潮来的鱼', target: null };
+    if (scene instanceof WildScene && scene.shoal(160, false)) {
+      const hint = missing.some((s) => s.key === 'koi') ? '村外的池塘' : '天凉的急流';
+      return {
+        text: missing.some((s) => s.key === 'koi' || s.key === 'trout')
+          ? '这一带的鱼画过了 · 换到' + hint + '试试'
+          : '这片水里的鱼画过了 · 换一处水湾试试',
+        target: null,
+      };
     }
   }
   const lane = Math.round((p.x - TUNING.world.chunkSize / 2 - RIVER_X) / RIVER_LANE);
@@ -394,20 +412,22 @@ export function chosenObjective(f: FieldNotes, s: Situation, fallback: Objective
   }
   // A real threat or a dropped purse can interrupt a walk without erasing the player's pin.
   if (
-    (s.drop?.ink && !f.ctx.dungeons?.trail.destination && (focus === 'auto' || distance(f.ctx.player.position, s.drop) < 24)) ||
+    (s.drop?.ink &&
+      !f.ctx.dungeons?.trail.destination &&
+      (focus === 'auto' || distance(f.ctx.player.position, s.drop) < 24)) ||
     c?.escaping ||
     (c?.threat?.count && !s.traveller && villageControl(c).owner === s.faction) ||
     s.nearbyWell?.threat.count
   )
     return fallback;
-  if (f.company?.active) return { text: '', target: null };
+  if (f.company?.active || f.aiming || f.studying) return { text: '', target: null };
   const echo = f.ctx.dungeons?.trail?.destination;
   if (echo) {
     const player = f.ctx.player;
     if (!f.city || player.flying || player.gliding) return { text: '', target: echo, compass: true };
     return { ...leave(f, '', echo), compass: true };
   }
-  if (focus === 'roam') return { text: '', target: null };
+  if (focus === 'roam' || (focus === 'auto' && f.watching)) return { text: '', target: null };
   const ferry = f.ctx.scenes.ferry;
   if (ferry && (focus === 'auto' || (focus === 'front' && !b.crossing))) {
     return {

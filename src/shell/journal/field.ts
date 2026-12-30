@@ -10,11 +10,14 @@ import { groundAt, type CityLayout } from '@/world/city/layout';
 import { calendarAt, calendarClock } from '@/world/climate/calendar';
 import { isNight, waitForLight } from '@/systems/clock/field-light';
 import { WATER_LEVEL } from '@/world/wilderness/water-level';
+import { wildernessPlaceAt } from '@/world/wilderness/place-names';
+import { FISH_SPECIES, type FishKind } from '@/content/fish';
+import { lookCloser } from '@/systems/player/water-study';
 import { ruinById } from '@/world/wilderness/ruins';
 import { isDeepWell } from '@/world/wilderness/realm-sites';
 import { RUINS } from '@/content/templates';
 import { rubbingFor } from '@/content/rubbings';
-import { knownRibbon } from '@/world/wind-line';
+import { BRAID, knownRibbon, windId } from '@/world/wind-line';
 import type { Point } from '@/world/objectives';
 import { identityOf } from '@/world/wording';
 import { chartAt } from '@/world/planet/surface';
@@ -25,6 +28,7 @@ import {
   type Thread,
   type Witness,
   type Journal,
+  type Letter,
   type Lamp,
   type Focus,
   type Sight,
@@ -61,6 +65,7 @@ export const letterSite = (l: CityLayout, at: 'well' | number) =>
   at === 'well' ? WELL_LABEL : gateLabel(l, at);
 const KEY = 'miralan:journal:';
 type Fish = NonNullable<ReturnType<WildScene['shoal']>>;
+export type Enclosure = 'fish' | 'stone' | 'knot';
 type Action = { label: string; do: () => void; accepting?: boolean; walk?: () => void };
 
 export class FieldNotes {
@@ -83,7 +88,89 @@ export class FieldNotes {
   prompt = '';
   watching?: Fish;
   private readonly toFish = new Vector3();
+  private readonly seeFish = (x: number, z: number) => {
+    const { eye, forward } = this.ctx.player;
+    this.toFish.set(x, WATER_LEVEL + 0.08, z).sub(eye);
+    const d = this.toFish.length();
+    return (
+      d > 0.01 &&
+      forward.dot(this.toFish.divideScalar(d)) > 0.64 &&
+      !this.ctx.scenes.active.physics.raycast(eye, this.toFish, d - 0.38, (b) => !!b.data.seeThrough)
+    );
+  };
   private lastSchool?: Fish['school'];
+  portrait?: FishKind;
+  private study?: { school: Fish['school']; held: number };
+  get studying() {
+    return !!this.study && this.study.held >= 0.24;
+  }
+  private stopStudy() {
+    if (!this.study) return;
+    this.study = undefined;
+    this.prompt = '';
+    lookCloser(this.ctx);
+  }
+  private casting?: WildScene;
+  get aiming() {
+    return !!this.casting;
+  }
+  get knowsLotus() {
+    return !!(this.book.fish.length || this.book.errand?.reply);
+  }
+  get inWild() {
+    return this.ctx.scenes.active instanceof WildScene;
+  }
+  get lanternOut() {
+    const scene = this.ctx.scenes.active;
+    return scene instanceof WildScene && !!scene.lotus?.out;
+  }
+  foldLotus() {
+    const s = this.ctx.scenes.active;
+    if (!this.knowsLotus || !(s instanceof WildScene))
+      return '出村到水边，再翻开这页。站稳或停船，低头选水面。';
+    // In solo play the book pauses a boat in mid-glide. Allow folding
+    // aboard, then wait for the hull to settle before offering the cast.
+    if (!this.ctx.player.pilotBoat && !this.steady()) return '靠岸站稳，或把船停在水面上。';
+    this.casting = s;
+    this.still = 0;
+    this.watching = undefined;
+    this.lastSchool = undefined;
+    this.revision++;
+  }
+  putAway() {
+    this.stopStudy();
+    if (!this.casting) return;
+    this.casting.lotus.cancelPreview();
+    this.casting = undefined;
+    this.prompt = '';
+    this.revision++;
+  }
+  private steady() {
+    const { player: p, scenes } = this.ctx;
+    if (p.pilotBoat) return scenes.active instanceof WildScene && scenes.active.steadyAtHelm;
+    return p.speed <= 0.45 && this.standing() && p.waterMode !== 'swimming';
+  }
+  private aim() {
+    const s = this.casting!;
+    const { input, scenes, player } = this.ctx;
+    if (scenes.active !== s || player.waterMode === 'swimming') return this.putAway();
+    if (!this.steady()) {
+      s.lotus.cancelPreview();
+      this.prompt = player.pilotBoat ? '等船停稳再放灯　L 收好' : '停稳再放灯　L 收好';
+      return;
+    }
+    const release = input.consume('talk');
+    const clear = s.lotus.aim(release);
+    if (clear && release) return this.putAway();
+    this.prompt = clear ? 'T · 在水纹处放灯　L 收好' : '望向近处水面 · 低头选落点　L 收好';
+  }
+  seekFish() {
+    if (this.book.fish.length === FISH_SPECIES.length) return false;
+    this.book.fishAim = 'new';
+    this.ctx.dungeons?.trail.cancel();
+    this.focusOn('fish');
+    return true;
+  }
   private readonly sites = new Map<string, Ruin | null>();
   private passed?: string;
   private addressee?: Witness;
@@ -344,11 +431,15 @@ export class FieldNotes {
     );
     const interrupt = () => {
       this.offer = undefined;
+      this.putAway();
       this.wind.stop(false);
     };
     this.release.push(
       ctx.events.on('player:hurt', interrupt),
       ctx.events.on('player:attack', interrupt),
+      ctx.events.on('interaction:activated', ({ key }) => {
+        if (key === 'interact') this.putAway();
+      }),
       ctx.events.on('ink:attack', ({ remote }) => {
         if (!remote) interrupt();
       }),
@@ -453,11 +544,14 @@ export class FieldNotes {
     this.ctx.events.emit('toast', { text, seconds, dialogue: true });
   }
   select(focus: Focus) {
+    this.book.fishAim = undefined;
     this.ctx.dungeons?.trail.cancel();
     this.focusOn(focus);
   }
   private focusOn(focus: Focus) {
     this.offer = undefined;
+    this.putAway();
+    if (focus !== 'fish') this.book.fishAim = undefined;
     this.book.redFlag = undefined;
     this.heldMoment = undefined;
     if (this.ctx.dungeons && (focus === 'roam' || focus === 'auto' || focus === 'echo'))
@@ -772,21 +866,34 @@ export class FieldNotes {
     this.select('light');
     return true;
   }
-  carry(enclosure: 'plain' | 'fish' | 'stone' | 'knot') {
-    if (!this.byLetter || this.book.letter) return false;
+  picking?: { kind: Enclosure; index: number };
+  enclosures(kind: Enclosure): Letter[] {
     const b = this.book;
-    const fish = b.paper ?? b.fish.at(-1);
-    const stone = [...b.stones].reverse().find((r) => r.light === 'both');
-    if ((enclosure === 'fish' && !fish) || (enclosure === 'stone' && !stone)) return false;
-    if (enclosure === 'knot' && (b.ribbon === undefined || !knownRibbon(b, b.ribbon))) return false;
-    b.letter =
-      enclosure === 'fish'
-        ? { fish }
-        : enclosure === 'stone'
-          ? { stone: stone!.id }
-          : enclosure === 'knot'
-            ? { tie: b.ribbon }
-            : {};
+    if (kind === 'fish')
+      return [...b.fish]
+        .reverse()
+        .sort((a, c) => Number(c === b.paper) - Number(a === b.paper))
+        .map((fish) => (b.glints?.some((g) => g.fish === fish) ? { fish, gold: true } : { fish }));
+    if (kind === 'stone')
+      return [...b.stones]
+        .reverse()
+        .filter((r) => r.light === 'both')
+        .map((r) => ({ stone: r.id }));
+    const knots = b.winds.map(windId).reverse();
+    if (knownRibbon(b, BRAID)) knots.unshift(BRAID);
+    return knots.sort((a, c) => Number(c === b.ribbon) - Number(a === b.ribbon)).map((tie) => ({ tie }));
+  }
+  turnEnclosure(delta: number) {
+    if (!this.picking) return;
+    const n = this.enclosures(this.picking.kind).length;
+    if (n) this.picking.index = (this.picking.index + delta + n) % n;
+  }
+  carry(enclosure: 'plain' | Enclosure, index = 0) {
+    if (!this.byLetter || this.book.letter) return false;
+    const choice = enclosure === 'plain' ? {} : this.enclosures(enclosure)[index];
+    if (!choice) return false;
+    this.book.letter = choice;
+    this.picking = undefined;
     this.mailFocus();
     this.say('信封上没写去处。下一座村子，交给谁都好。　L 看手记');
     return true;
@@ -1129,6 +1236,7 @@ export class FieldNotes {
     const key = this.book.fish.find((k) => k === value);
     if (!key) return false;
     this.book.paper = this.book.paper === key ? undefined : key;
+    this.portrait = this.book.paper;
     this.save();
     return true;
   }
@@ -1167,27 +1275,77 @@ export class FieldNotes {
 
   private fishAction(f: Fish, dt: number) {
     this.watching = f;
-    const moving = this.ctx.player.speed > 0.45 || f.alarm;
+    const moving = !this.steady() || f.alarm;
+    if (moving || this.study?.school !== f.school) this.stopStudy();
     this.still = moving || this.lastSchool !== f.school ? 0 : Math.min(2, this.still + dt);
     this.lastSchool = f.school;
     const known = this.book.fish.includes(f.key);
+    const glint = f.lit && !this.book.glints?.some((g) => g.fish === f.key);
+    const stroke = glint ? '描下灯边的鱼' : known ? '再看' + f.name : '描下鱼影';
     const label = f.alarm
       ? '鱼群受惊了 · 退开十来步'
-      : this.still < 2
-        ? '停步看鱼　' + Math.floor(50 * this.still) + '%'
-        : 'T · ' + (known ? '再看' + f.name : '描下鱼影');
+      : moving
+        ? this.ctx.player.pilotBoat
+          ? '停船看鱼'
+          : this.ctx.player.waterMode === 'swimming'
+            ? '到岸边看鱼'
+            : '停步看鱼'
+        : this.still < 2
+          ? (this.studying ? '等它游近' : '按住 T 细看') + '　' + Math.floor(50 * this.still) + '%'
+          : this.studying
+            ? known && !glint
+              ? '松开 T 结束细看'
+              : '松开 T ' + stroke
+            : 'T · ' + stroke + '　长按细看';
     return {
       label,
       do: () => {
-        if (this.still < 2) return;
-        if (!known) {
-          this.book.fish.push(f.key);
+        if (this.still < 2 || (this.studying && known && !glint)) return;
+        this.portrait = f.key;
+        if (!known || glint) {
+          if (!known) {
+            this.book.fish.push(f.key);
+            if (this.book.fishAim === 'new') {
+              this.book.fishAim = undefined;
+              if (this.book.focus === 'fish') this.book.focus = 'auto';
+            }
+          }
+          if (glint) {
+            const place = wildernessPlaceAt(this.ctx.wilderness, f.x, f.z).name;
+            (this.book.glints ??= []).push({ fish: f.key, place, ...this.date() });
+            this.ctx.events.emit('journal:paper', { touch: 'seal' });
+          }
           this.fresh = 'fish';
           this.save();
-          this.say(f.name + '游进手记。　L 查看鱼谱');
+          this.say(glint ? f.name + '沾了一点灯火。　L 看金边鱼画' : f.name + '游进手记。　L 查看鱼谱');
         } else this.open('fish');
       },
     };
+  }
+  /** A short tap still sketches. A held T narrows the view until release,
+   * following the school as a whole so darting fish don't drag the lens. */
+  private studyFish(f: Fish, action: Action, dt: number) {
+    const { input } = this.ctx;
+    if (input.pressed('talk') && input.consume('talk')) {
+      if (!f.alarm && this.steady()) this.study = { school: f.school, held: 0 };
+    } else if (this.study) {
+      if (!input.held('talk')) {
+        action.do();
+        this.stopStudy();
+        this.sampleIn = 0;
+      } else {
+        this.study.held += dt;
+        if (this.studying) {
+          const school = f.school;
+          const at = { x: school.x, z: school.z };
+          for (const member of school.members) {
+            at.x += member.x / school.members.length;
+            at.z += member.z / school.members.length;
+          }
+          lookCloser(this.ctx, at);
+        }
+      }
+    }
   }
   private outside(scene: WildScene, dt: number): Action | undefined {
     const gate = this.atGate();
@@ -1234,18 +1392,11 @@ export class FieldNotes {
         },
       };
     }
-    const fish = scene.shoal();
-    if (fish) {
-      const { eye, forward } = this.ctx.player;
-      this.toFish.set(fish.x, WATER_LEVEL + 0.08, fish.z).sub(eye);
-      const d = this.toFish.length();
-      if (
-        d > 0.01 &&
-        forward.dot(this.toFish.divideScalar(d)) > 0.64 &&
-        !scene.physics.raycast(eye, this.toFish, d - 0.38, (b) => !!b.data.seeThrough)
-      )
-        return this.fishAction(fish, dt);
-    }
+    // A nearer fish behind the pier must not hide the rest of the school.
+    const fish =
+      (this.book.fishAim && scene.shoal(21, true, this.book.fish, this.seeFish)) ||
+      scene.shoal(21, true, undefined, this.seeFish);
+    if (fish) return this.fishAction(fish, dt);
     this.lastSchool = undefined;
     this.still = 0;
     const lamp = this.ctx.scenes.ferry;
@@ -1270,6 +1421,7 @@ export class FieldNotes {
       this.ctx.arena?.inside
     ) {
       this.offer = undefined;
+      this.putAway();
       this.wind.stop(false);
       this.company.stop();
       this.prompt = '';
@@ -1279,6 +1431,7 @@ export class FieldNotes {
     }
     this.survey();
     this.spring.update();
+    if (this.casting) return this.aim();
     if (this.company.update(dt)) return;
     if (this.wind.flight) {
       if (this.wind.update(dt) === 'open') {
@@ -1291,7 +1444,7 @@ export class FieldNotes {
     this.sampleIn -= dt;
     if (this.sampleIn <= 0) this.checkJourney();
     const press = input.pressed('talk');
-    if (this.sampleIn > 0 && !press) return;
+    if (this.sampleIn > 0 && !press && !this.study) return;
     const elapsed = Math.min(0.2, 0.12 - this.sampleIn);
     this.sampleIn = 0.12;
     this.watching = undefined;
@@ -1305,17 +1458,23 @@ export class FieldNotes {
     if (!action?.accepting) this.offer = undefined;
     if (interactions.focused?.talk?.label()) {
       this.offer = undefined;
+      this.stopStudy();
       this.prompt = '';
       this.watching = undefined;
       this.lastSchool = undefined;
       return;
     }
-    if (!this.watching) this.lastSchool = undefined;
+    if (!this.watching) {
+      this.lastSchool = undefined;
+      this.stopStudy();
+    }
     this.prompt = action?.label ?? '';
+    if (action && this.watching) return this.studyFish(this.watching, action, dt);
     if (press && action && input.consume('talk')) (action.walk ?? action.do)();
   }
   dispose() {
     readingAltar.delete(this.ctx);
+    this.putAway();
     this.company.stop();
     this.wind.stop(false);
     this.spring.clear();

@@ -361,42 +361,92 @@ function correspondence(f: FieldNotes, place: string, where: string, ending: str
       : e.at === 'well'
         ? '我们这儿的井底多了一盏灯。你们打水的时候，桶里有什么？'
         : '我们这里走夜路的人，看见门边的灯就认得家。你们呢？';
-  if (!a) {
-    const fish = FISH_SPECIES.find((s) => s.key === (b.paper ?? b.fish.at(-1)));
-    const stone = [...b.stones].reverse().find((r) => r.light === 'both');
+  if (!a && !f.picking) {
+    const paintings = f.enclosures('fish'),
+      prints = f.enclosures('stone'),
+      knots = f.enclosures('knot');
+    const fish = FISH_SPECIES.find((s) => s.key === paintings[0]?.fish);
     const add =
-      (fish ? action('carry-fish', '夹一幅鱼画') : '') +
-      (stone ? action('carry-stone', '附一张石拓') : '') +
-      (b.ribbon !== undefined ? action('carry-knot', '系一段' + ribbonName(b.ribbon)) : '');
+      (fish
+        ? action(
+            'carry-fish',
+            paintings.length > 1 ? '挑一幅鱼画' : paintings[0]?.gold ? '夹金边鱼画' : '夹一幅鱼画',
+          )
+        : '') +
+      (prints.length ? action('carry-stone', prints.length > 1 ? '挑一张石拓' : '附一张石拓') : '') +
+      (knots.length
+        ? action('carry-knot', knots.length > 1 ? '挑一段风绦' : '系一段' + ribbonName(knots[0]!.tie!))
+        : '');
     return {
       art: riverPrint(e.at === 'well' ? 'light' : 'gate'),
       title: '灯穗上系着一封信',
       text: '「' + request + '」',
       controls: '<div class="tj-mail-memory">' + ending + cross + '</div>',
       fixedHint: true,
-      hint: '信封没写名字。带到别村，再挑收信人。' + (fish ? '画夹里有一张' + fish.name + '。' : ''),
+      hint:
+        '信封没写名字。带到别村，再挑收信人。' +
+        (fish && paintings.length === 1 ? '画夹里有一张' + fish.name + '。' : ''),
       actions: action('carry-plain', add ? '只带信' : '捎上这封信', true) + add,
     };
   }
-  const to = a.to;
-  const fish = FISH_SPECIES.find((s) => s.key === a.fish);
-  const site = a.stone && f.site(a.stone);
+  const choices = f.picking && f.enclosures(f.picking.kind);
+  const letter = a ?? choices?.[f.picking!.index] ?? {};
+  const fish = FISH_SPECIES.find((s) => s.key === letter.fish);
+  const site = letter.stone && f.site(letter.stone);
   const spec = site && rubbingFor(site.template);
-  const tie = a.tie;
+  const tie = letter.tie;
   const enclosure = fish
-    ? fish.name + '小绘'
+    ? fish.name + (letter.gold ? ' · 灯下描金' : '小绘')
     : spec
       ? '石拓「' + spec.both.title + '」'
       : tie !== undefined
         ? '笺上系着' + ribbonName(tie)
-        : '素笺一纸';
+        : letter.stone
+          ? '石拓「日月合印」'
+          : '素笺一纸';
   const art = fish
-    ? fishPrint(fish.key)
+    ? fishPrint(fish.key, letter.gold)
     : spec
       ? stonePrint(spec, 'both')
       : tie !== undefined
         ? kitePlate(tie === BRAID ? weave(b)[0]! : Math.floor(tie / 2), tie === BRAID ? weave(b) : [])
-        : riverPrint('post');
+        : riverPrint(letter.stone ? 'stone' : 'post');
+  if (!a) {
+    const pick = f.picking!;
+    const title = fish ? '哪一尾鱼替我捎信？' : tie !== undefined ? '把哪阵风系在信上？' : '挑一张日月合印';
+    const memory = fish && b.glints?.find((g) => g.fish === fish.key);
+    const breeze = tie !== undefined && b.winds.find((w) => windId(w) === tie);
+    const detail = memory
+      ? escapeText(memory.place) +
+        '，' +
+        SEASONS[memory.season]!.name +
+        (memory.night ? '夜' : '日') +
+        '的荷灯下。'
+      : fish
+        ? fishNotes[fish.key]
+        : spec
+          ? spec.both.finding
+          : letter.stone
+            ? '纸上两层墨，一层深，一层浅。'
+            : breeze
+              ? escapeText(breeze.place) + ' · 风往' + COMPASS[breeze.direction] + '。'
+              : '四道颜色，照着遇见它们的次序编在一起。';
+    return {
+      title,
+      art,
+      caption: `<div class="tj-index tj-picker">
+       <button data-act="previous-slip" aria-label="上一件">‹</button>
+       <span aria-live="polite">${enclosure}　${pick.index + 1} / ${choices!.length}</span>
+       <button data-act="next-slip" aria-label="下一件">›</button></div>`,
+      text: detail,
+      hint:
+        '封好信，就带这件出发。' +
+        (fish ? '领路的纸鱼照旧。' : tie !== undefined ? '身上的风绦照旧。' : '拓片的底稿还在手记里。'),
+      fixedHint: true,
+      actions: action('seal-slip', '封好信', true) + action('leave-slip', '换件别的'),
+    };
+  }
+  const to = a.to;
   const history =
     '<details class="tj-history"><summary>当时的灯</summary><p>' +
     (e.joint ? '和' + escapeText(e.name) + '合扎的灯，一方一圆。' : '') +
@@ -450,7 +500,9 @@ function correspondence(f: FieldNotes, place: string, where: string, ending: str
         '收下了信。' +
         (onWater ? '纸沉了下去，浮上来时，已经换了另一道折痕。' : '「先别拆。回去，把信纸对着那盏灯。」'),
       caption: time + '　·　' + enclosure,
-      hint: '回到' + home + '，借挂灯的光拆信。' + (passage ? '井水还记得回去的路。' : ''),
+      hint: f.byLetter
+        ? '把纸举到灯前，折痕里隐隐透出几行字。'
+        : '回到' + home + '，借挂灯的光拆信。' + (passage ? '井水还记得回去的路。' : ''),
       controls: cross,
       actions: f.byLetter
         ? action('unfold', '对着灯拆信', true)
@@ -461,8 +513,10 @@ function correspondence(f: FieldNotes, place: string, where: string, ending: str
             : '') + action('reply-road', passage ? '沿路走回去' : '寻路回灯下', !passage),
     };
   const opening = fish
-    ? '你画的' + fish.name + '，游到纸背去了。我照着折了一条小的。'
-    : spec
+    ? a.gold
+      ? '你画的' + fish.name + '，金边蹭在信纸上了。我沿着金线折了一条小鱼。'
+      : '你画的' + fish.name + '，游到纸背去了。我照着折了一条小的。'
+    : letter.stone
       ? '你送来的石拓，翻个面，还有石头的凹痕。我沿着凹痕折了一条鱼。'
       : tie !== undefined
         ? '拆信时，风从结里跑了出来。我把它系在一条纸鱼的尾巴上，托它回去找你。'
@@ -868,7 +922,7 @@ function frontier(f: FieldNotes) {
   const controls =
     other +
     (entries ? '<div class="tj-roads" role="group" aria-label="选择去处">' + entries + '</div>' : '') +
-    windLink(f) +
+    paperLinks(f, false) +
     villageHistory(f);
   // No generic pin here. Without a specific place a pin could silently
   // fall through to the nearest unrelated suggestion (for example a well).
@@ -1082,10 +1136,14 @@ function springPage(f: FieldNotes) {
       : '');
   return { title, text, hint, caption, art: springPlate(saved?.reading), actions, controls };
 }
-function windLink(f: FieldNotes) {
-  if (!f.wind || (!f.book.winds.length && f.wind.face < 0)) return '';
-  const prompt = f.book.winds.length ? '鱼鸢与风绦' : '风正好，去放鱼鸢';
-  return '<div class="tj-cross tj-kite-link">' + action('wind-open', prompt + ' ↗') + '</div>';
+function paperLinks(f: FieldNotes, byWater = true) {
+  const lotus =
+    byWater && f.knowsLotus
+      ? action('lotus', !f.inWild ? '荷灯怎么放？' : f.lanternOut ? '换个地方放灯' : '折一盏荷灯')
+      : '';
+  const prompt = f.book.winds?.length ? '鱼鸢与风绦' : '风正好，去放鱼鸢';
+  const kite = f.wind && (f.book.winds.length || f.wind.face >= 0) ? action('wind-open', prompt + ' ↗') : '';
+  return lotus || kite ? '<div class="tj-cross tj-kite-link">' + lotus + kite + '</div>' : '';
 }
 
 function winds(f: FieldNotes): Page {
@@ -1217,23 +1275,43 @@ export function pageFor(f: FieldNotes, id: Thread, offsets: readonly number[], h
         .map((key) => {
           const s = FISH_SPECIES.find((s) => s.key === key)!;
           const on = key === f.book.paper;
-          return `<div class="tj-species"><p><b>${s.name}</b>　${fishNotes[key]}</p>
+          const light = f.book.glints?.find((g) => g.fish === key);
+          const margin = light
+            ? '<small>' +
+              escapeText(light.place) +
+              ' · ' +
+              SEASONS[light.season]!.name +
+              (light.night ? '夜' : '日') +
+              '，荷灯下见。</small>'
+            : '';
+          return `<div class="tj-species"><p><button class="tj-specimen" data-act="study-${key}" aria-label="翻看${s.name}写生">${s.name}</button>　${fishNotes[key]}${margin}</p>
           <button aria-pressed="${on}" data-act="fold-${key}" aria-label="${on ? '换回朱红纸鱼' : '照着' + s.name + '折纸鱼'}">${on ? '换回原样' : '折成纸鱼'}</button></div>`;
         })
         .join('');
-      const portrait = f.book.paper ?? f.book.fish.at(-1);
+      const portrait = f.portrait ?? f.book.paper ?? f.book.fish.at(-1);
+      const gold = f.book.glints?.some((g) => g.fish === portrait);
+      const searching = f.book.fishAim === 'new';
+      const options = !!entries && f.book.fish.length < FISH_SPECIES.length;
+      const following = f.book.focus === 'fish';
+      const raining = f.inWild && f.ctx.renderer?.atmosphere?.weather?.rain > 0.22;
       return {
-        art: fishPrint(portrait),
+        art: fishPrint(portrait, gold),
         title: entries ? '我画过的鱼' : '水面一串碎银',
         caption: portrait
           ? FISH_SPECIES.find((s) => s.key === portrait)!.name +
-            (f.book.paper ? ' · 纸鱼的样子' : ' · 水边写生')
+            (gold ? ' · 灯下描金' : '') +
+            (f.book.paper === portrait ? ' · 纸鱼的样子' : ' · 水边写生')
           : '',
         text: entries ? '' : '追上去，它们就散。离远一点，静一静，几片银光又在水底拢到一起。',
         hint: entries
-          ? '照着鱼谱折一尾纸鱼。选一条线索，纸鱼会在前头领路。'
-          : '面朝鱼群，隔十来步停住两秒，再按 T 描下鱼影。也可以把船停在水上看。',
-        controls: windLink(f) + '<div class="tj-fish-list">' + entries + '</div>',
+          ? (raining ? '落灯的灯芯，雨里也亮。' : '折一尾纸鱼跟着走。') +
+            '把荷灯放在鱼群边上。按住 T 细看，松手落笔。'
+          : '面朝鱼群，隔十来步停住两秒，再按 T 描下鱼影。按住能细看，船停稳了也能画。',
+        controls: paperLinks(f) + '<div class="tj-fish-list">' + entries + '</div>',
+        actions: options
+          ? (searching ? action('pin', '看附近的鱼', true) : action('fish-new', '找没画过的鱼', true)) +
+            (following ? action('auto', '收起这条线索') : action('pin', '去看鱼群'))
+          : undefined,
       };
     }
   }

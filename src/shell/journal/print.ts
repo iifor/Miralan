@@ -122,7 +122,7 @@ export function riverPrint(kind: keyof typeof plates) {
 
 /** The same proportions and pigments used by the live shoal, redrawn as brush
  * lines. Before the first sighting there is only an empty pool to look at. */
-export function fishPrint(key?: FishKind) {
+export function fishPrint(key?: FishKind, gold = false) {
   const reeds = `<g fill="#446e60" opacity=".74">
     <path d="M54 155Q53 85 4 56Q51 75 54 155M57 154Q55 87 84 69Q61 101 57 154M61 154Q69 121 109 122Q79 126 61 154"/>
     <path d="M478 84Q514 52 530 15Q520 61 478 84M482 88Q502 68 548 68Q510 75 482 88"/>
@@ -191,8 +191,21 @@ export function fishPrint(key?: FishKind) {
     : 'M73 -3C44 -6 29 -30 2 -35Q13 -12 28 1Q14 14 4 35Q26 30 52 12L73 3Z';
   const fins = Array.from({ length: 9 }, (_, i) => `<path d="M${112 + i * 10} -20l${6 + i} -28"/>`).join('');
   const pattern = big || key === 'crucian' || key === 'seabream';
+  const lamp = gold
+    ? `<g transform="translate(106 51)" filter="url(#tj-grain)">
+    <g stroke="#a7792c" fill="none" stroke-width="1.2">
+      <path d="M-34 2q-53 13 24 15t47-14M-33 13q25 9 67-1M-17 22q13 4 38-1"/>
+    </g>
+    <path d="M-24 -2q24 7 48 0l-7 10h-33Z" fill="#9c5234"/>
+    <path d="M0 5Q-30 6-42-13Q-28-14-15-7L-24-28Q-5-23 0-9Q10-25 22-25L17-7Q29-16 40-11Q22 7 0 5" fill="#b44637" opacity=".93"/>
+    <path d="M0 4Q-26 0-28-20Q-9-13 0-3Q10-18 29-16Q20 0 0 4" fill="#df805e"/>
+    <path d="M0 2Q-16-9-9-26Q5-17 0 2M0 2Q-1-11 17-22Q16-4 0 2" fill="#edba80"/>
+    <path d="M0-12Q-11-21 3-34Q8-19 0-12" fill="#d7932c"/>
+  </g>`
+    : '';
   return plate(
     reeds +
+      lamp +
       `<defs>
     <linearGradient id="tj-wash" x2="0" y2="1"><stop stop-color="${back}"/><stop offset=".53" stop-color="${flank}"/><stop offset=".93" stop-color="${belly}"/></linearGradient>
     <clipPath id="tj-skin"><path d="${body}"/></clipPath>
@@ -210,6 +223,7 @@ export function fishPrint(key?: FishKind) {
     </g>
     <path d="M128 12Q124 35 101 37Q113 22 108 9M189 30Q177 52 150 48L160 22"/>
     <path fill="url(#tj-wash)" d="${body}"/>
+    ${gold ? '<path fill="none" stroke="#ad761c" stroke-width="2.4" d="' + body + '"/><path fill="none" stroke="#ffe184" stroke-width="1.6" d="M88-11Q140-35 171-36M176-37Q208-40 236-31M133 25Q188 45 233 28"/>' : ''}
     <g clip-path="url(#tj-skin)" stroke="none">${marks}
       ${pattern ? '<path fill="url(#tj-scales)" opacity=".71" d="M73 1Q156-49 234-24Q210 0 236 22Q161 47 73 1"/>' : ''}
       <path d="M69 2Q139 -3 230 -4" stroke="#f9f1da" stroke-width="1.5" stroke-dasharray="${big ? '3 4' : 'none'}" fill="none"/>
@@ -220,7 +234,7 @@ export function fishPrint(key?: FishKind) {
     ${big ? '<path d="M297 2q19 6 8 20m-13-16q-4 10-23 14" fill="none"/>' : ''}
     <g transform="translate(268 -6) scale(.93 ${1 / s.height})"><circle r="7.2" fill="#f0db9d"/><circle r="4.7" fill="#17322c" stroke="none"/><circle cx="1.5" cy="-1.8" r="1.5" fill="white" stroke="none"/></g>
   </g>`,
-    s.name + ' · 水边写生',
+    s.name + (gold ? ' · 荷灯下的金边鱼画' : ' · 水边写生'),
   );
 }
 

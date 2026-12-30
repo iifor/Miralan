@@ -610,10 +610,21 @@
   font: 17px/1.7 var(--serif);
   margin: 8px 0;
 }
-.tj-species p b {
+.tj-species p button.tj-specimen {
   color: #915335;
-  margin-right: 5px;
+  padding: 0;
+  border: none;
+  border-bottom: 1px dashed #b5834d;
+  font: bold 17px/1.5 var(--serif);
   white-space: nowrap;
+}
+.tj-species p small {
+  display: block;
+  font-size: 15px;
+  color: #805126;
+}
+.tj-cross.tj-kite-link:has(button + button) {
+  justify-content: space-evenly;
 }
 .tj-species button {
   padding: 5px 9px;

@@ -41,7 +41,7 @@ const pleats: Record<FishKind, ColorKey> = {
   seabream: 'clayTile',
   bluefin: 'blue',
 };
-export function carving(kind: 'dark' | 'sun' | 'guide' | 'tail' | 'bank', paper?: FishKind) {
+export function carving(kind: 'dark' | 'sun' | 'guide' | 'tail' | 'bank', paper?: FishKind, gilded = false) {
   const guide = kind === 'guide' || kind === 'tail';
   const { part, rod, build } = sculpt(guide ? PAPER_GLOW : undefined);
   const dark = kind === 'dark';
@@ -73,6 +73,7 @@ export function carving(kind: 'dark' | 'sun' | 'guide' | 'tail' | 'bank', paper?
         guide,
       );
       rod([base, 0, 0], [base - 0.215, s * 0.11, 0], 0.018, body);
+      if (gilded) rod([base - 0.09, s * 0.095, 0], [base - 0.32, s * 0.21, 0], 0.014, 'yellow', true);
     }
     if (kind === 'tail') return build();
   }
@@ -108,6 +109,14 @@ export function carving(kind: 'dark' | 'sun' | 'guide' | 'tail' | 'bank', paper?
   oval(0.05, 0, 0, 0.39, 0.148, 0.115, body, guide);
   oval(-0.24, 0, 0, 0.15, 0.068, 0.054, body, guide);
   for (const s of [-1, 1]) {
+    if (gilded) {
+      // The same fine lines as the original riverside drawing. Keep the
+      // spotted coat and the red eye; gild only the folds that caught light.
+      rod([-0.26, 0.03, s * 0.07], [-0.078, 0.086, s * 0.095], 0.014, 'yellow', true);
+      rod([-0.078, 0.086, s * 0.095], [0.16, 0.1, s * 0.086], 0.014, 'yellow', true);
+      rod([0.16, 0.1, s * 0.086], [0.277, 0.074, s * 0.075], 0.013, 'yellow', true);
+      rod([-0.105, -0.116, s * 0.067], [0.12, -0.132, s * 0.05], 0.012, 'yellow', true);
+    }
     oval(0.305, 0.025, 0.085 * s, 0.056, 0.056, 0.014, stripe);
     oval(0.31, 0.025, 0.096 * s, 0.033, 0.033, 0.016, 'ink');
     oval(0.32, 0.032, 0.11 * s, 0.012, 0.012, 0.007, 'cream', true);

@@ -574,13 +574,14 @@ export class Hud implements System {
           ? `${talk}\n${promptText}` : `${promptText}\n${talk}`;
       if (alt && holding === 'secondary') promptText = alt;
     }
-    const walking=this.objectives.field?.company?.active;
+    const field = this.objectives.field;
+    const walking = field?.company?.active;
     const said=this.spoken,feet=this.ctx.player.position;
     if(said && (flight||walking||!alive||arena||this.ctx.input.suspended||scene!==said.scene||
       hp<said.hp||t<this.attackUntil||said.until<this.ctx.state.clock||Math.hypot(feet.x-said.x,feet.z-said.z)>3.2))
       this.spoken=undefined;
-    if (flight || walking) promptText = '';
-    let aside = !arena && (flight || walking || !focused?.talk?.label()) && this.objectives.field?.prompt;
+    if (flight || walking || field?.studying || field?.aiming) promptText = '';
+    let aside = !arena && (flight || walking || !focused?.talk?.label()) && field?.prompt;
     let speech=this.spoken?.line;
     if(walking && aside && aside.includes('\n')){
       const split=aside.indexOf('\n');
@@ -592,7 +593,8 @@ export class Hud implements System {
     const { retreat, awaitingRise } = this.ctx.combat;
     const atLamp = !!focused && focused.pos === this.ctx.scenes.ferry?.pos;
     if(awaitingRise||retreat||(!walking && promptText && focused?.talk?.label()))speech=undefined;
-    this.el.prompt.classList.toggle('tj-prompt', !!speech || !!awaitingRise || !!retreat || atLamp || (!!aside && !promptText));
+    this.el.prompt.classList.toggle('tj-prompt', !!speech || !!awaitingRise || !!retreat || atLamp ||
+      (!!aside && (!promptText || !!field?.watching)));
     if (aside) promptText = promptText ? `${promptText}\n${aside}` : aside;
     if (retreat) {
       const ink = this.ctx.state.drop?.ink;

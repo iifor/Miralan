@@ -584,6 +584,67 @@ describe('hands-on field interactions', () => {
       f.dispose();
     },
   );
+  it.each(['fish', 'stone', 'knot'] as const)(
+    'previews a second %s without changing equipment and remembers only what was sealed',
+    (kind) => {
+      const { notes: f, greet, move, ctx, store } = village();
+      greet();
+      move(town.square);
+      expect(f.hang('well')).toBe(true);
+      expect(f.answer()).toBe(true);
+      const b = f.book;
+      b.fish = ['trout', 'koi'];
+      b.paper = 'koi';
+      b.glints = [{ fish: 'trout', place: '朝露原', season: 0, night: true }];
+      b.winds = [
+        { face: 0, high: false, direction: 0, sky: 0, night: false, season: 0, place: '青港' },
+        { face: 1, high: true, direction: 5, sky: 3, night: true, season: 1, place: '柳坡镇' },
+      ];
+      b.ribbon = 0;
+      b.stones = [
+        { id: 'r23_51', light: 'both' },
+        { id: 'r4_22', light: 'moon' },
+        { id: 'r2_38', light: 'both' },
+      ];
+      f.select('roam');
+      const page = () => pageFor(f, 'light', [0, 0]);
+      expect(page().actions).toContain('挑一幅鱼画');
+      expect(f.enclosures(kind)).toHaveLength(2);
+      expect(f.carry(kind, 2)).toBe(false);
+      f.picking = { kind, index: 0 };
+      expect(page().caption).toContain('1 / 2');
+      f.turnEnclosure(-1);
+      expect(page().caption).toContain('2 / 2');
+      if (kind === 'fish') expect(page().art).toContain('荷灯下的金边鱼画');
+      expect(b.letter).toBeUndefined();
+      expect(new FieldNotes(ctx, store, () => {}).picking).toBeUndefined();
+      expect(f.carry(kind, f.picking?.index)).toBe(true);
+      expect(f.picking).toBeUndefined();
+      expect(f.focus).toBe('roam');
+      expect([b.paper, b.ribbon]).toEqual(['koi', 0]);
+      const expected = { fish: { fish: 'trout', gold: true }, stone: { stone: 'r23_51' }, knot: { tie: 3 } };
+      expect(b.letter).toEqual(expected[kind]);
+      expect(f.fold('koi')).toBe(true);
+      expect(f.wind.wear(0)).toBe(true);
+      expect(new FieldNotes(ctx, store, () => {}).book.letter).toEqual(expected[kind]);
+      expect(JSON.stringify(page())).not.toContain('我沿着金线');
+      f.dispose();
+    },
+  );
+  it('does not gild a letter retrospectively or invent an undrawn lamp sketch', () => {
+    const { notes: f, greet, move } = village();
+    greet();
+    move(town.square);
+    f.hang('well');
+    f.answer();
+    f.book.fish.push('minnow');
+    expect(f.carry('fish')).toBe(true);
+    const saved = readJournal({ ...f.book, letter: { fish: 'minnow', gold: true } });
+    expect(saved.letter).toEqual({ fish: 'minnow' });
+    f.book.glints = [{ fish: 'minnow', place: '朝露原', season: 0, night: false }];
+    expect(readJournal(f.book).letter).toEqual({ fish: 'minnow' });
+    f.dispose();
+  });
   it.each(['plain', 'fish', 'stone', 'knot'] as const)(
     'carries one %s letter between real wells and opens it only back at the lamp',
     (enclosure) => {

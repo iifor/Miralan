@@ -50,6 +50,8 @@ export type FieldReport = {
  * who took it (or the body of water), even after that village changes hands. */
 export type Letter = {
   fish?: FishKind;
+  /** A later sketch cannot gild an impression already in an envelope. */
+  gold?: true;
   stone?: string;
   /** The piece tied to the envelope, independent of later wardrobe changes. */
   tie?: number;
@@ -89,6 +91,9 @@ export interface Journal extends WindBook {
   friends?: Companion[];
   visiting?: number;
   fish: FishKind[];
+  fishAim?: 'new';
+  /** First time this fish was drawn by the floating lantern. */
+  glints?: { fish: FishKind; place: string; season: number; night: boolean }[];
   paper?: FishKind;
   crossing?: { city: string; aim: FrontAim; as: Side };
   entries: FieldReport[];
@@ -311,6 +316,22 @@ export function readJournal(raw?: unknown): Journal {
     if (species && !book.fish.includes(species.key)) book.fish.push(species.key);
   }
   book.paper = book.fish.find((key) => key === r.paper);
+  if (focus === 'fish' && r.fishAim === 'new' && book.fish.length < FISH_SPECIES.length) book.fishAim = 'new';
+  for (const raw of items(r.glints)) {
+    const note = record(raw);
+    const fish = book.fish.find((k) => k === note.fish);
+    const { season, night } = note;
+    const place = short(note.place);
+    if (
+      !fish ||
+      !place ||
+      book.glints?.some((g) => g.fish === fish) ||
+      !(season === 0 || season === 1 || season === 2 || season === 3) ||
+      typeof night !== 'boolean'
+    )
+      continue;
+    (book.glints ??= []).push({ fish, place, season, night });
+  }
   for (const entry of items(r.stones).slice(-32)) {
     const { id, light } = record(entry);
     if (
@@ -376,8 +397,10 @@ export function readJournal(raw?: unknown): Journal {
     const letter: Letter = {};
     const fish = book.fish.find((f) => f === raw.fish);
     const stone = book.stones.find((s) => s.id === raw.stone && s.light === 'both');
-    if (fish) letter.fish = fish;
-    else if (stone) letter.stone = stone.id;
+    if (fish) {
+      letter.fish = fish;
+      if (raw.gold === true && book.glints?.some((g) => g.fish === fish)) letter.gold = true;
+    } else if (stone) letter.stone = stone.id;
     else if (typeof raw.tie === 'number' && knownRibbon(book, raw.tie)) letter.tie = raw.tie;
     const { id, face, name, city, village, night, season } = record(raw.to);
     if (

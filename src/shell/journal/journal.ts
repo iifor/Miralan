@@ -45,6 +45,7 @@ export class JournalSystem implements System {
       const btn = (e.target as Element).closest('button');
       if (btn?.dataset.page) {
         this.field.wind.reading = false;
+        this.field.picking = undefined;
         this.page = btn.dataset.page as Thread;
         this.render('nav');
       } else if (btn?.dataset.act) this.perform(btn.dataset.act);
@@ -92,6 +93,11 @@ export class JournalSystem implements System {
         return;
       }
       const vertical = e.code === 'ArrowUp' || e.code === 'ArrowDown';
+      if (horizontal && this.page === 'light' && this.field.picking) {
+        e.preventDefault();
+        this.perform(e.code === 'ArrowLeft' ? 'previous-slip' : 'next-slip');
+        return;
+      }
       const road = (e.target as Element).closest('.tj-roads button, .tj-souvenirs button');
       if (road && (horizontal || vertical)) {
         e.preventDefault();
@@ -116,6 +122,7 @@ export class JournalSystem implements System {
         this.move(this.offsets[this.fish]! + (vertical ? step : 0));
       } else {
         const pages = leaves(this.field);
+        this.field.picking = undefined;
         this.field.wind.reading = false;
         const current = pages.findIndex((item) => item.id === this.page);
         this.page = pages[(current + pages.length + step) % pages.length]!.id;
@@ -220,6 +227,12 @@ export class JournalSystem implements System {
       if (f.company.leave(f.company.making)) return this.close();
       return this.message('院子里有了变化，回到门前再看一眼。');
     }
+    if (key === 'lotus') {
+      const issue = f.foldLotus();
+      if (issue) return this.message(issue);
+      return this.close();
+    }
+    if (key === 'fish-new' && f.seekFish()) return this.close();
     if (key === 'wind-open' || key === 'wind-back') {
       f.wind.reading = key === 'wind-open';
       return this.render('main');
@@ -273,19 +286,35 @@ export class JournalSystem implements System {
       if (f.waitForMorning()) return this.close();
       return this.message('等天亮要在有炊烟的村井边。');
     }
+    if (key === 'previous-slip' || key === 'next-slip') {
+      f.turnEnclosure(key === 'previous-slip' ? -1 : 1);
+      this.ctx.events.emit('journal:paper', { touch: 'turn' });
+      this.render('main');
+      return;
+    }
+    if (key === 'leave-slip') {
+      f.picking = undefined;
+      return this.render('main');
+    }
+    if (key === 'seal-slip' && f.picking) {
+      if (f.carry(f.picking.kind, f.picking.index)) return this.close();
+      return this.message('得在那盏灯下把信折好。');
+    }
     if (key === 'carry-plain' || key === 'carry-fish' || key === 'carry-stone' || key === 'carry-knot') {
-      if (
-        f.carry(
-          key === 'carry-plain'
-            ? 'plain'
-            : key === 'carry-fish'
-              ? 'fish'
-              : key === 'carry-knot'
-                ? 'knot'
-                : 'stone',
-        )
-      )
-        return this.close();
+      const kind =
+        key === 'carry-plain'
+          ? 'plain'
+          : key === 'carry-fish'
+            ? 'fish'
+            : key === 'carry-stone'
+              ? 'stone'
+              : 'knot';
+      if (kind !== 'plain' && f.byLetter && f.enclosures(kind).length > 1) {
+        f.picking = { kind, index: 0 };
+        this.ctx.events.emit('journal:paper', { touch: 'turn' });
+        return this.render('main');
+      }
+      if (f.carry(kind)) return this.close();
       return this.message('得在那盏灯下把信折好。');
     }
     if (key === 'deliver' || key === 'unfold' || key === 'pair') {
@@ -349,6 +378,14 @@ export class JournalSystem implements System {
       if (f.routeLetter(key === 'to-gate' ? 'gate' : key === 'to-well' ? 'well' : 'voice'))
         return this.close();
       return this.render('main');
+    }
+    if (key.startsWith('study-')) {
+      f.portrait = b.fish.find((k) => k === key.slice(6));
+      if (!f.portrait) return;
+      this.ctx.events.emit('journal:paper', { touch: 'turn' });
+      this.render('main');
+      this.el.querySelector<HTMLElement>('.tj-leaf')?.focus({ preventScroll: true });
+      return;
     }
     if (key.startsWith('fold-') && f.fold(key.slice(5))) {
       const y = this.el.querySelector('.tj-leaf')!.scrollTop;
@@ -462,11 +499,13 @@ export class JournalSystem implements System {
     const p = pageFor(f, this.page, this.offsets, this.askedForHint);
     const pinned = f.book.focus === this.page;
     this.puzzle = !!p.puzzle;
-    const keys = this.puzzle
-      ? '方向键 对齐'
-      : (p.actions?.match(/<button /g)?.length ?? 0) > 1
-        ? 'Tab 选项'
-        : '方向键 翻页';
+    const keys = this.field.picking
+      ? '← → 挑选'
+      : this.puzzle
+        ? '方向键 对齐'
+        : (p.actions?.match(/<button /g)?.length ?? 0) > 1
+          ? 'Tab 选项'
+          : '方向键 翻页';
     this.el.dataset.fish = String(this.fish);
     this.el.dataset.page = this.page;
     this.el.classList.toggle('tj-puzzle', this.puzzle);
@@ -529,6 +568,10 @@ export class JournalSystem implements System {
     )
       return;
     this.field.company.stop();
+    if (this.field.aiming || this.field.studying) page = 'fish';
+    // A short T can still be waiting for key-up during this same frame.
+    // Offline, opening the journal pauses the simulation immediately.
+    this.field.putAway();
     if (this.field.wind.flight) {
       this.field.wind.stop();
       this.field.wind.reading = true;
@@ -554,6 +597,8 @@ export class JournalSystem implements System {
     if (relock) this.ctx.events.emit('journal:paper', { touch: 'fold' });
     window.clearTimeout(this.nameTimer);
     this.field.readingReport = undefined;
+    this.field.portrait = undefined;
+    this.field.picking = undefined;
     this.field.company.reading = undefined;
     this.field.company.making = undefined;
     this.field.wind.reading = false;
@@ -571,12 +616,16 @@ export class JournalSystem implements System {
   update(dt: number) {
     const { input, state } = this.ctx;
     if (input.suspended) {
+      this.field.putAway();
       this.field.company.stop();
       return;
     }
     if (input.consume('journal') || (state.observing && input.consume('character'))) this.show();
     else if (!this.panel.open) this.field.update(dt);
-    else this.field.company.stop();
+    else {
+      this.field.putAway();
+      this.field.company.stop();
+    }
   }
   dispose() {
     window.clearTimeout(this.nameTimer);
