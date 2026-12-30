@@ -90,7 +90,7 @@ export class TravelAltar {
       );
     }
     this.root.add(new THREE.Mesh(g.build(), material));
-    this.visuals = new AltarVisuals(this.root, at.yaw, material);
+    this.visuals = new AltarVisuals(this.root, at.yaw, material, ctx.player.eye);
     if (hasGrandGate(ctx.wilderness, layout.id, layout.chunks)) {
       // Grand cities house an inter-continent teleport gate with 4 standing monolith pillars & a taller beacon.
       this.beacon.root.scale.set(1.35, 1.5, 1.35);
@@ -265,7 +265,9 @@ export class TravelAltar {
     // Lift the floating stone above an arriving player's head, including
     // when the very first frame after a crossing is at the plinth's centre.
     const p = this.ctx.player.position, at = this.root.position;
-    const lift = 1 - THREE.MathUtils.smoothstep(Math.hypot(p.x - at.x, p.z - at.z), 1, 4);
+    const distance = Math.hypot(p.x - at.x, p.z - at.z);
+    this.beacon.approach(Math.hypot(distance, p.y - at.y - ALTAR_SURFACE));
+    const lift = 1 - THREE.MathUtils.smoothstep(distance, 1, 4);
     this.beacon.root.position.y = lift * (this.beacon.root.scale.y > 1 ? 0.85 : 1.45);
     this.visuals.update(dt, Math.max(this.charge, this.repair, this.baptism, this.vigil), this.vigil);
   }

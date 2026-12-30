@@ -18,6 +18,44 @@ import { cityStates } from '@/world/state';
 const seed = Array.from({ length: 100 }, (_, i) => i).find((i) => hasTravelAltar(i, 3))!;
 const city = generateCity('altar-city', seed, 3, 'nz', () => 3);
 
+it('folds the back emblem for an obstructed lens only and restores the full world transform', () => {
+  const h = headless();
+  const interactions = new InteractionSystem(h.ctx);
+  Object.assign(h.ctx, { interactions });
+  cityStates(h.ctx.state, city.id, city);
+  const altar = new TravelAltar(h.ctx, city, h.physics, new THREE.Group());
+  const lens = new THREE.PerspectiveCamera();
+  const shadow = new THREE.OrthographicCamera();
+  try {
+    altar.root.updateMatrixWorld(true);
+    for (const name of ['sun-wheel', 'ink-stronghold']) {
+      const mesh = altar.root.getObjectByName('altar:' + name) as THREE.Mesh;
+      const centre = new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld);
+      const original = mesh.matrixWorld.clone();
+      const scaleAt = (camera: THREE.Camera, x: number, z: number) => {
+        camera.position.copy(centre).add(new THREE.Vector3(x, 0, z));
+        camera.updateMatrixWorld(true);
+        const args = [{} as THREE.WebGLRenderer, new THREE.Scene(), camera, mesh.geometry,
+          mesh.material as THREE.Material, new THREE.Group()] as const;
+        mesh.onBeforeRender(...args);
+        const scale = new THREE.Vector3().setFromMatrixScale(mesh.matrixWorld).x;
+        mesh.onAfterRender(...args);
+        expect(mesh.matrixWorld).toEqual(original);
+        return scale;
+      };
+      h.ctx.player.eye.copy(centre).add(new THREE.Vector3(0, 0.32, -1.7));
+      expect(scaleAt(lens, 0, 0.55)).toBeLessThan(0.01);
+      expect(scaleAt(lens, 0, 2.65)).toBeLessThan(0.01);
+      expect(scaleAt(shadow, 0, 0.55)).toBeCloseTo(1);
+      expect(scaleAt(lens, 4.8, -1.8)).toBeCloseTo(1);
+      expect(scaleAt(lens, 0, -4.8)).toBeCloseTo(1);
+    }
+  } finally {
+    altar.dispose();
+    interactions.dispose();
+  }
+});
+
 it('gives dry villages of every size a liberation altar without changing their layout', () => {
   for (const chunks of [2, 3, 4])
     for (let seed = 0; seed < 12; seed++) {

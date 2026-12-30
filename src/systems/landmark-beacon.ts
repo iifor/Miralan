@@ -209,6 +209,13 @@ export class LandmarkBeacon {
     this.root.userData.faction = ink ? 'ink' : 'villager';
   }
 
+  /** At the destination the court itself takes over from its distant marker. */
+  approach(distance: number): void {
+    const scale = THREE.MathUtils.smoothstep(distance, 2.65, 5);
+    this.gem.visible = scale > 0.01;
+    this.gem.scale.setScalar(scale);
+  }
+
   sync(): void {
     let shown = true, attached = false;
     for (let node: THREE.Object3D | null = this.root; node; node = node.parent) {

@@ -201,6 +201,40 @@ function vigilCourt(g: GeometryBuilder) {
   }
 }
 
+/** The chase camera stops at the post but the petals reach well past it. Fold
+ * just the floating emblem back to its centre as this lens passes through it.
+ * Keep the shadow view, animation, player movement and aim untouched. */
+function foldAtLens(mesh: THREE.Mesh, radius: number, eye: THREE.Vector3): void {
+  const centre = new THREE.Vector3(), original = new THREE.Matrix4();
+  const sight = new THREE.Line3(), near = new THREE.Vector3();
+  let folded = false;
+  mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
+    centre.setFromMatrixPosition(mesh.matrixWorld);
+    sight.start.setFromMatrixPosition(camera.matrixWorld);
+    const distance = centre.distanceTo(sight.start);
+    if (distance > 7) return;
+    let scale = THREE.MathUtils.smoothstep(distance, radius + 0.45, radius + 2.25);
+    // In a wide shot the camera can clear the post while the flower is
+    // directly between the lens and the traveller's shoulders.
+    sight.end.copy(eye).y -= 0.32;
+    if (sight.distanceSq() > 0.5) {
+      sight.closestPointToPoint(centre, true, near);
+      const coverage = THREE.MathUtils.smoothstep(centre.distanceTo(near), 0.16, radius + 0.52);
+      const inFront = THREE.MathUtils.smoothstep(near.distanceTo(sight.end), 0, 0.58);
+      scale *= 1 - inFront * (1 - coverage);
+    }
+    if (scale >= 1) return;
+    original.copy(mesh.matrixWorld);
+    folded = true;
+    mesh.matrixWorld.scale(centre.setScalar(Math.max(0.0001, scale)));
+  };
+  mesh.onAfterRender = () => {
+    if (folded) mesh.matrixWorld.copy(original);
+    folded = false;
+  };
+}
+
 /** Each court is a static batch. Only the emblem, ripples and charge particles move.
  * All meshes belong to the travel altar and are released together by disposeTree. */
 export class AltarVisuals {
@@ -214,7 +248,7 @@ export class AltarVisuals {
   private readonly light = makeInkMaterial({ shadeBias: 0.18 });
   private time = 0;
 
-  constructor(parent: THREE.Group, yaw: number, stone: THREE.Material) {
+  constructor(parent: THREE.Group, yaw: number, stone: THREE.Material, eye: THREE.Vector3) {
     const mount = (name: string, build: (g: GeometryBuilder) => void, material: THREE.Material = this.light) => {
       const g = new GeometryBuilder();
       build(g);
@@ -238,6 +272,8 @@ export class AltarVisuals {
     this.sun.rotation.y = yaw;
     this.flower = mount('ink-stronghold', lotus);
     this.flower.position.set(rear.x, rear.h + 0.15, rear.z);
+    foldAtLens(this.sun, 0.58, eye);
+    foldAtLens(this.flower, 0.94, eye);
     this.waves = mount('ripples', ripples);
     this.motes = mount('charging-motes', sparks);
     this.motes.visible = false;
